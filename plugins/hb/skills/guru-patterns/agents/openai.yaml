@@ -1,0 +1,6 @@
+interface:
+  display_name: "Guru Patterns"
+  short_description: "Select a design pattern for a design problem"
+  default_prompt: "Use $guru-patterns to select and compare design patterns for this design problem."
+policy:
+  allow_implicit_invocation: false

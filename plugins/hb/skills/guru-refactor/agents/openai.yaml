@@ -1,0 +1,6 @@
+interface:
+  display_name: "Guru Refactor"
+  short_description: "Find code smells and refactor with named techniques"
+  default_prompt: "Use $guru-refactor to find the smells in this code and plan the refactoring steps."
+policy:
+  allow_implicit_invocation: false

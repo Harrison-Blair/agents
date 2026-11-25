@@ -1,6 +1,6 @@
 {
   "name": "hb",
-  "description": "Portable skills for coding agents: planning, orchestration, clear technical writing, pull request summaries, and terminal tools.",
+  "description": "Portable skills for coding agents: planning, orchestration, refactoring, design patterns, clear technical writing, pull request summaries, and terminal tools.",
   "author": {
     "name": "Harrison Blair"
   },
