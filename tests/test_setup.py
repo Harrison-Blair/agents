@@ -108,7 +108,7 @@ esac
 
 # The skills of the plugin hb in this repository.
 PLUGIN_SKILLS = (
-    "agnostic-skill", "asd-ste100", "gh-summarize-pr", "guru-patterns",
+    "agnostic-skill", "asd-ste100", "elicit", "gh-summarize-pr", "guru-patterns",
     "guru-refactor", "herdr-use", "interrogate", "mermaid", "orchestrate",
     "sketchboard",
 )

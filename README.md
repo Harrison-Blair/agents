@@ -40,8 +40,8 @@ it for Claude Code and for Codex.
 
 | Harness | What the plugin gives |
 | --- | --- |
-| Claude Code | The 10 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependency `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams). |
-| Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, and `hb:guru-refactor`. |
+| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependency `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams). |
+| Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
 Codex gives the same prefix to a skill that it reads from a link in
@@ -91,8 +91,8 @@ Limits:
   Windows, and whether a Codex install gets a later commit.
   The install from a local path is tested, with Claude Code 2.1.311 and 2.1.328
   and with codex-cli 0.170.0.
-- Codex shows 7 skills to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, and
-  `hb:guru-refactor`.
+- Codex shows 7 skills to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`,
+  `hb:guru-refactor`, and `hb:elicit`.
 - Claude Code loads a plugin in place when its catalog is a local path, so a
   pull of the clone updates the plugin. Codex copies the plugin to its cache.
 - The manifests and the catalog entries have no `version`, so each pushed

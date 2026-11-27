@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hb",
-  "description": "Portable skills for coding agents: planning, orchestration, refactoring, design patterns, clear technical writing, pull request summaries, and terminal tools.",
+  "description": "Portable skills for coding agents: planning, discovery interviews, orchestration, refactoring, design patterns, clear technical writing, pull request summaries, and terminal tools.",
   "author": {
     "name": "Harrison Blair"
   },
