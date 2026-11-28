@@ -4,6 +4,7 @@
 
 ## User Preferences
 
+- Interpret my usage-limit percentages as the share of my allowance that remains, wherever you see them. An unlabeled 20% means 20% remains. If a source explicitly says “20% used,” interpret that as 80% remaining.
 - I dictate with a speech-to-text tool that inserts text by pasting, so my messages often arrive as pasted content.
 - When a short request or a screenshot could mean two things, say which one you read it as. Ask first if the two readings lead to different work.
 - Explicit model or tool choices in the current request override stored defaults. If the requested choice is unavailable and a substitution is necessary, disclose it.
