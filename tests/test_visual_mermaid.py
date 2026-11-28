@@ -80,6 +80,13 @@ class FrameChecksTests(unittest.TestCase):
         self.check("stream", first + "\n" + second, "passed")
         self.check("stream", "", "unverified")
 
+    def test_pr_mixed_connector_points_from_security_approval_to_merge(self):
+        pr = "security approval ──> merge (blocked)\ndocs ──> proceeds in parallel"
+        self.check("pr-question", pr, "passed")
+        self.check("pr-question", pr.replace("security approval ──> merge", "merge ──> security approval"), "failed")
+        self.check("pr-question", pr.replace("approval ──> merge", "approval <── merge"), "failed")
+        self.check("pr-question", pr.replace("approval ──> merge", "approval    merge"), "unverified")
+
     def test_independent_docs_work_cannot_feed_approval(self):
         self.check("pr-question", "tests ──┐\n        ├─► security approval ──► merge\ndocs ───┘", "failed")
         self.check("pr-question", "security approval ──► merge\ndocs can proceed independently", "passed")

@@ -169,7 +169,18 @@ def evaluate(case, screen, harness, stage, width=None):
         missing = [label for label in labels if label.casefold() not in screen.casefold()]
     if missing:
         return "failed", "Missing visible labels: " + ", ".join(missing)
-    if case.id != "api-question" and not ART.search(screen):
+    has_geometry = ART.search(screen)
+    if case.id == "pr-question":
+        # A plain-text PR diagram can use a box-drawing line with an ASCII tip.
+        edges = re.finditer(r"\b(security(?: approval)?|merge)\s+(─+>|<─+)\s+(security|merge)\b", screen, re.I)
+        for edge in edges:
+            toward_merge = edge[1].lower().startswith("security") and edge[3].lower() == "merge"
+            from_merge = edge[1].lower() == "merge" and edge[3].lower() == "security"
+            if toward_merge or from_merge:
+                if edge[2].endswith(">") != toward_merge:
+                    return "failed", "The arrow points from merge toward its prerequisite."
+                has_geometry = True
+    if case.id != "api-question" and not has_geometry:
         status = "failed" if case.source else "unverified"
         return status, "The answer lacks visible diagram geometry."
     lines = screen.splitlines()
