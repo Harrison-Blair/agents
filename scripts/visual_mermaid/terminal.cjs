@@ -54,7 +54,7 @@ async function start({ argv, env, cwd, cols, rows }) {
         const buffer = term.buffer.active;
         return Array.from(
           { length: term.rows },
-          (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) || '',
+          (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true, 0, term.cols) || '',
         );
       };
     },
