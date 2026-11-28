@@ -58,6 +58,12 @@ class FrameChecksTests(unittest.TestCase):
         incorrect = art.replace("(1)", "(0..*)").replace("(0..many)", "(1)")
         self.check("er", incorrect, "failed")
 
+    def test_vertical_git_graph_preserves_main_and_feature_lanes(self):
+        art = "●   Merge (main) ⇐ feature\n├─┐\n│ ● Work (feature)\n├─┘\n●   Base"
+        self.check("git", art, "passed")
+        self.check("git", art.replace("├─┘", "├ ┘"), "failed")
+        self.check("git", art.replace("⇐", "⇒"), "failed")
+
     def test_visible_signature_is_complete_in_its_row(self):
         signature = "run(Source input, bool overwrite) ExportResult"
         screen = "│ ExportJob │\n│ -Path destination │\n│ " + signature + " │"

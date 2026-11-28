@@ -1,6 +1,7 @@
 """Inspect the assistant-only region of a terminal frame, after VT processing."""
 
 import re
+from textwrap import dedent
 
 
 RIGHT = "►▶→➜⟶>"
@@ -98,6 +99,15 @@ def _geometry(case_id, lines, text):
                     or any(len(row) <= corner or row[corner] != "│" for row in lines[out_row + 1:in_row])):
                 return f"Missing arrow from {start} toward {end}."
     if case_id == "git":
+        # Pi puts the latest commit first and the feature commit in a second column.
+        rows = dedent("\n".join(line.rstrip() for line in lines)).strip("\n").splitlines()
+        if len(rows) == 5 and "(main)" in rows[0]:
+            merge, fork, work, join, base = rows
+            if (re.fullmatch(r"● +Merge \(main\) ⇐ feature", merge) and fork == "├─┐"
+                    and re.fullmatch(r"│ ● +Work \(feature\)", work) and join == "├─┘"
+                    and re.fullmatch(r"● +Base", base)):
+                return None
+            return "The vertical Git diagram lacks its branch, feature commit, or merge into main."
         dots = "●•*"
         lanes = [next(line for line in lines if label in line) for label in ("main", "feature")]
         if sum(lanes[0].count(c) for c in dots) < 2 or not any(c in lanes[1] for c in dots):
