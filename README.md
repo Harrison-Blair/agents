@@ -100,54 +100,20 @@ Limits:
 
 ### Mermaid diagrams
 
-The `mermaid-render` mod draws the fenced `mermaid` blocks of a reply with
-`mermaid-ascii`, and it is the only installer of that renderer.
-`scripts/setup.sh` downloads nothing.
+The `mermaid-render` plugin draws Mermaid blocks in Claude Code's terminal.
+In an interactive reply, each closing fence displays its diagram while Claude
+continues writing. The saved transcript keeps the original Markdown. When you
+reopen a session, Claude draws the diagrams again at the terminal width.
 
-- While a session has found no renderer, each diagram looks for the renderer
-  and starts the installer, `sh <plugin root>/scripts/install-renderer.sh`, with
-  a limit of 120 seconds. Diagrams that get there during a run share that run.
-- With a renderer present, the diagram draws at once. The installer runs in the
-  background, one time in each session, and its result is not shown. When it
-  installs a new release, later diagrams draw with the new release, and a
-  diagram that is already drawn stays as it is. A failed background run changes
-  nothing.
-- With no renderer present, the diagram shows a placeholder and waits for the
-  installer. If no renderer is there after the run, the diagram shows its source
-  and a note with the reason and the manual command. The next diagram, and the
-  same diagram in a later message, start a new run.
-- The release is pinned in `mods/mermaid-render/scripts/install-renderer.sh`
-  (`VERSION`, now 1.6.2). A machine that has an older release moves to a new
-  pin in the background of the first diagram of a session; diagrams from the
-  next one draw with the new release.
-- The cache is `~/.cache/mermaid-render`: `bin/mermaid-ascii` (`.exe` on
-  Windows), `.mermaid-ascii-version`, and the marker `.agents-managed`. A cache
-  directory without the marker is not changed.
-- The download is checked against the checksum file of the release, and a
-  mismatch installs nothing. Each download has a connection limit of 10
-  seconds.
-- To install by hand: `sh mods/mermaid-render/scripts/install-renderer.sh`.
-  Exit status 0 means that the pinned release is installed. Each other result
-  is exit status 1 with one reason line on stderr; for a `curl` error, the line
-  has the first line of the `curl` text.
-- The installer needs `sh`, `curl`, `tar`, and `sha256sum` or `shasum`. On
-  Windows it needs Git Bash with `cygpath`, and `powershell`.
+The plugin bundles Termaid 0.14.1 and its MIT license. It needs Python 3.9 or
+later (`python3` or `python` on PATH). On Windows the streaming hook also
+needs Git Bash. Rendering works offline without pip.
+Without a suitable interpreter, Claude shows the original source. An unfinished
+fence also shows its source when the message ends.
 
-Limits:
-
-- On Windows, the automatic install needs `sh` on the `PATH` (Git Bash).
-  Otherwise the note gives the manual command.
-- On Windows, if a diagram is drawn at the moment when the background run
-  replaces `mermaid-ascii.exe`, the replacement fails and the next session
-  tries again.
-- When `sh` is bash and `LC_ALL` names a locale that the machine does not have,
-  the note for a failed install can show the locale warning of the shell as its
-  reason. The manual command in the note gives the real reason.
-- When the cache is removed while the mod stays installed (see
-  [Uninstalling](#uninstalling)), the mod installs the renderer again at the
-  first diagram of the next session. A session that has already drawn a diagram
-  starts no installer run; its new diagrams show their source and a note until
-  the session ends.
+Flowcharts, sequence diagrams, and ER diagrams show dependencies, calls, and
+data relationships. UML class diagrams retain fields and method signatures.
+State diagrams show transitions. Git graphs show branches and merges.
 
 ### Theme
 
@@ -276,7 +242,7 @@ absent:
   prunes a link there that points into this clone's `pi/` at something gone,
   such as an extension that was renamed.
 - Links no Claude Code mod and downloads no renderer. The `mermaid-render` mod
-  comes with the plugin and installs its renderer itself; see
+  bundles its renderer; see
   [Mermaid diagrams](#mermaid-diagrams).
 - Links `global/AGENTS.md` into `~/.agents` and each harness; see
   [AGENTS.md](#agentsmd).
@@ -513,7 +479,7 @@ Install the CI-only parsers and reference validator, then run the checks locally
 python3 -m pip install -r requirements-ci.txt
 python3 -B -m unittest discover -s tests -v
 python3 scripts/validate_repo.py
-shellcheck scripts/setup.sh mods/mermaid-render/scripts/install-renderer.sh
+shellcheck scripts/setup.sh
 claude plugin validate .
 claude plugin validate plugins/hb
 ```

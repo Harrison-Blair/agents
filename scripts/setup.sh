@@ -396,9 +396,8 @@ link_pi() {
   done
 }
 
-# The cache of the renderer the mermaid-render mod runs. The mod installs the
-# renderer itself, with mods/mermaid-render/scripts/install-renderer.sh, and
-# puts the marker there. This script only removes the cache, at --uninstall.
+# Older versions of mermaid-render marked their downloaded renderer cache.
+# Only uninstall removes it, after checking for other users.
 MERMAID_CACHE="$HOME/.cache/mermaid-render"
 MERMAID_MARK="$HOME/.cache/mermaid-render/.agents-managed"
 

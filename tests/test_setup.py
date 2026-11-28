@@ -5,11 +5,9 @@ changing HOME or touching the user's actual configuration. Windows command
 boundaries are simulated; native junction behavior needs a Git Bash smoke test.
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
@@ -1981,39 +1979,8 @@ link_agents_md
         self.assertEqual(toml.readlink(), self.base / "gone.toml")
 
 
-# Offline stand-ins for the renderer download. curl serves files from a fixture
-# directory and logs each URL; npm logs any call, which setup must not make.
-STUB_CURL = r"""#!/bin/sh
-out="$5"; url="$6"
-printf '%s\n' "$1 $2 $3 $4" >> "$AGENTS_TEST_HOME/curl-options"
-printf '%s\n' "$url" >> "$AGENTS_TEST_HOME/curl-log"
-cp "$AGENTS_CURL_FIXTURE/${url##*/}" "$out"
-"""
-
-# What curl prints when it cannot verify the certificate of the server.
-STUB_CURL_TLS_ERROR = r"""#!/bin/sh
-cat >&2 <<'EOF'
-curl: (60) SSL certificate problem: self-signed certificate
-More details here: https://curl.se/docs/sslcerts.html
-
-curl failed to verify the legitimacy of the server and therefore could not
-establish a secure connection to it. To learn more about this situation and
-how to fix it, please visit the webpage mentioned above.
-EOF
-exit 60
-"""
-
-STUB_NPM = r"""#!/bin/sh
-printf '%s\n' "$*" >> "$AGENTS_TEST_HOME/npm-log"
-"""
-
-INSTALLER = SOURCE / "mods/mermaid-render/scripts/install-renderer.sh"
-# The mermaid-ascii release the installer pins.
-PIN = "1.6.2"
-
-
 class ModTests(unittest.TestCase):
-    """Mods under mods/ and the renderer the mermaid-render mod installs."""
+    """Plugin setup and cleanup of renderer caches from older installations."""
 
     # The SetupTests fixture, without running its tests a second time.
     run_setup = SetupTests.run_setup
@@ -2027,47 +1994,19 @@ class ModTests(unittest.TestCase):
         (self.mod / ".claude-plugin").mkdir(parents=True)
         (self.mod / ".claude-plugin/plugin.json").write_text('{"name": "mermaid-render"}\n')
         self.cache = self.home / ".cache/mermaid-render"
-        fixture = self.base / "curl-fixture"
-        fixture.mkdir()
-        binary = self.base / "mermaid-ascii"
-        binary.write_text("#!/bin/sh\necho art\n")
-        lines = []
-        for os_name in ("Linux", "Darwin"):
-            for arch in ("x86_64", "arm64"):
-                asset = "mermaid-ascii_%s_%s.tar.gz" % (os_name, arch)
-                subprocess.run(["tar", "-czf", str(fixture / asset), "-C", str(self.base),
-                                "mermaid-ascii"], check=True)
-                digest = hashlib.sha256((fixture / asset).read_bytes()).hexdigest()
-                lines.append("%s  %s\n" % (digest, asset))
-        self.checksums = fixture / ("mermaid-ascii_%s_checksums.txt" % PIN)
-        self.checksums.write_text("".join(lines))
-        self.env["AGENTS_CURL_FIXTURE"] = str(fixture)
-        bin_dir = self.base / "bin"
-        for name, body in (("curl", STUB_CURL), ("npm", STUB_NPM)):
-            (bin_dir / name).write_text(body)
-            (bin_dir / name).chmod(0o755)
+        for name in ("curl", "npm"):
+            stub = self.base / "bin" / name
+            stub.write_text(f'#!/bin/sh\necho called >> "$AGENTS_TEST_HOME/{name}-log"\nexit 1\n')
+            stub.chmod(0o755)
+
+    def make_legacy_cache(self):
+        (self.cache / "bin").mkdir(parents=True)
+        (self.cache / "bin/mermaid-ascii").touch()
+        (self.cache / ".agents-managed").touch()
 
     def log(self, name):
         path = self.home / name
         return path.read_text().splitlines() if path.exists() else []
-
-    def run_installer(self):
-        """Run the mod's installer the way register.tsx runs it."""
-        return subprocess.run(
-            ["sh", str(INSTALLER)], env=dict(self.env, HOME=str(self.home)),
-            text=True, capture_output=True,
-        )
-
-    def install(self):
-        result = self.run_installer()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return result
-
-    def assert_refused(self, result, reason):
-        """Exit status 1, and one stderr line that has the reason."""
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
-        self.assertIn(reason, result.stderr)
 
     def test_setup_links_no_mod_and_downloads_nothing(self):
         self.run_setup()
@@ -2087,58 +2026,9 @@ class ModTests(unittest.TestCase):
         self.assertFalse(self.cache.exists())
         self.assertEqual(self.log("curl-log"), [])
 
-    def test_installer_installs_mermaid_ascii_once(self):
-        result = self.install()
-        self.assertEqual((self.cache / "bin/mermaid-ascii").read_text(), "#!/bin/sh\necho art\n")
-        self.assertEqual((self.cache / ".mermaid-ascii-version").read_text(), PIN + "\n")
-        self.assertTrue((self.cache / ".agents-managed").exists())
-        self.assertIn("installed: mermaid-ascii " + PIN, result.stdout)
-        self.assertFalse((self.cache / "download").exists())
-        # A repeat finds the version in place and downloads nothing.
-        downloads = len(self.log("curl-log"))
-        self.assertEqual(downloads, 2)
-        self.install()
-        self.assertEqual(len(self.log("curl-log")), downloads)
-        # A server that does not answer fails each download after 10 seconds.
-        self.assertEqual(self.log("curl-options"), ["-fsSL --connect-timeout 10 -o"] * 2)
-
-    def test_installer_replaces_another_release(self):
-        (self.cache / "bin").mkdir(parents=True)
-        (self.cache / ".agents-managed").touch()
-        (self.cache / "bin/mermaid-ascii").write_text("old\n")
-        (self.cache / ".mermaid-ascii-version").write_text("1.5.0\n")
-        self.install()
-        self.assertEqual((self.cache / "bin/mermaid-ascii").read_text(), "#!/bin/sh\necho art\n")
-        self.assertEqual((self.cache / ".mermaid-ascii-version").read_text(), PIN + "\n")
-
-    def test_a_failed_download_installs_nothing_and_a_later_run_installs(self):
-        checksums = self.checksums.read_text()
-        self.checksums.unlink()
-        self.assert_refused(self.run_installer(), "could not download")
-        self.assertFalse((self.cache / "bin/mermaid-ascii").exists())
-        self.assertFalse((self.cache / ".mermaid-ascii-version").exists())
-        self.assertFalse((self.cache / "download").exists())
-        self.checksums.write_text(checksums)
-        self.install()
-        self.assertTrue((self.cache / "bin/mermaid-ascii").is_file())
-
-    def test_a_curl_error_of_several_lines_gives_one_reason_line(self):
-        (self.base / "bin/curl").write_text(STUB_CURL_TLS_ERROR)
-        self.assert_refused(
-            self.run_installer(), "curl: (60) SSL certificate problem: self-signed certificate"
-        )
-
-    def test_a_checksum_mismatch_installs_nothing(self):
-        self.checksums.write_text(re.sub(r"^[0-9a-f]{64}", "0" * 64, self.checksums.read_text(),
-                                         flags=re.M))
-        self.assert_refused(self.run_installer(), "checksum mismatch")
-        self.assertFalse((self.cache / "bin/mermaid-ascii").exists())
-        self.assertFalse((self.cache / ".mermaid-ascii-version").exists())
-
     def test_an_unmanaged_cache_is_left_alone(self):
         self.cache.mkdir(parents=True)
         (self.cache / "mine").write_text("keep\n")
-        self.assert_refused(self.run_installer(), "not managed by mermaid-render")
         self.assertEqual(sorted(p.name for p in self.cache.iterdir()), ["mine"])
         self.assertEqual(self.log("curl-log"), [])
         self.run_setup("--uninstall")
@@ -2146,7 +2036,7 @@ class ModTests(unittest.TestCase):
 
     def test_uninstall_removes_old_mod_links_and_the_cache(self):
         self.run_setup()
-        self.install()
+        self.make_legacy_cache()
         # Links of an older setup: the mod, and a mod that is gone from the clone.
         mod_link = self.claude / "mermaid-render"
         mod_link.symlink_to(self.mod.resolve())
@@ -2162,7 +2052,7 @@ class ModTests(unittest.TestCase):
 
     def test_uninstall_keeps_the_cache_while_another_clone_links_the_mod(self):
         self.run_setup()
-        self.install()
+        self.make_legacy_cache()
         other = self.base / "other/mods/mermaid-render"
         other.mkdir(parents=True)
         (self.claude / "mermaid-render").symlink_to(other)
@@ -2171,7 +2061,7 @@ class ModTests(unittest.TestCase):
         self.assertTrue((self.cache / "bin/mermaid-ascii").is_file())
 
     def test_uninstall_keeps_the_cache_while_a_catalog_from_another_source_remains(self):
-        self.install()
+        self.make_legacy_cache()
         self.claude_state.mkdir()
         (self.claude_state / "list").write_text(
             '[{"name": "harrison-blair", "source": "github", "repo": "Harrison-Blair/agents"}]\n')
@@ -2180,7 +2070,7 @@ class ModTests(unittest.TestCase):
 
     def test_uninstall_keeps_the_plugin_and_the_cache_when_python_fails(self):
         self.run_setup()
-        self.install()
+        self.make_legacy_cache()
         # A python3 that is there and cannot start, as the Windows Store alias.
         python = self.base / "bin/python3"
         python.write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 49\n")
@@ -2192,7 +2082,7 @@ class ModTests(unittest.TestCase):
         self.assertTrue((self.cache / "bin/mermaid-ascii").is_file())
 
     def test_uninstall_without_claude_removes_the_cache(self):
-        self.install()
+        self.make_legacy_cache()
         self.hide_claude()
         self.run_setup("--uninstall")
         self.assertFalse(self.cache.exists())

@@ -46,14 +46,10 @@ python3 -B scripts/validate_repo.py
 bash -n scripts/setup.sh
 sh -n scripts/setup.sh
 shellcheck scripts/setup.sh
-sh -n mods/mermaid-render/scripts/install-renderer.sh
-bash -n mods/mermaid-render/scripts/install-renderer.sh
-shellcheck mods/mermaid-render/scripts/install-renderer.sh
 claude plugin validate .
 claude plugin validate plugins/hb
 claude plugin validate mods/mermaid-render
 claude plugin test mods/mermaid-render
-shellcheck mods/mermaid-render/tests/smoke.sh
 git diff --check
 ```
 
@@ -105,7 +101,7 @@ Test setup behavior with temporary fixtures. Keep tests separate from installed 
 Use a stub `claude` command in each test of `scripts/setup.sh`.
 A test must not run the real `claude` command against the installed configuration.
 The CI job `mods` runs `scripts/setup.sh` with the real `claude` command in a temporary home directory.
-The `mermaid-render` mod installs its renderer. Do not add a download to `scripts/setup.sh`.
+The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of setup.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
 Preserve local skills, unrelated configuration, and other live clones' installations.

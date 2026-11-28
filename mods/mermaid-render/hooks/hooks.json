@@ -1,1 +1,18 @@
-{ "modules": ["./register.tsx"] }
+{
+  "hooks": {
+    "MessageDisplay": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for py in python3 python; do command -v \"$py\" >/dev/null 2>&1 && \"$py\" -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/display.py\" && exit 0; done; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "modules": [
+    "./register.tsx"
+  ]
+}

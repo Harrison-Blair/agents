@@ -1,6 +1,8 @@
 {
   "name": "mermaid-render",
-  "description": "Render fenced mermaid blocks in replies as colored character art",
-  "author": { "name": "Harrison Blair" },
+  "description": "Draw Mermaid diagrams inline as Claude streams replies",
+  "author": {
+    "name": "Harrison Blair"
+  },
   "types": "./types/index.d.ts"
 }
