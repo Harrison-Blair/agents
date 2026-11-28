@@ -27,7 +27,7 @@ plugins/hb/              the plugin hb; no other plugin is in this folder
 hooks/claude.json        SessionStart entry merged into ~/.claude/settings.json
 hooks/codex.json         SessionStart entry merged into ~/.codex/hooks.json
 hooks/cursor.json        sessionStart entry merged into ~/.cursor/hooks.json
-pi/<name>/               Pi extensions (agents-autopull, ask-user-question, statusline), linked into ~/.pi/agent/extensions
+pi/<name>/               Pi extensions (agents-autopull, ask-user-question, mermaid, statusline), linked into ~/.pi/agent/extensions
 mods/<name>/             Claude Code mods (mermaid-render), each one a plugin in the Claude Code catalog
 statusline/              statusline renderer and its shared config.json
 scripts/setup.sh         one-time setup, and the --sync command the hooks run
@@ -99,6 +99,8 @@ Limits:
   commit is a release.
 
 ### Mermaid diagrams
+
+Pi setup links an extension that renders Git graphs and class diagrams with the same bundled Python renderer. Pi keeps the original Mermaid in the transcript.
 
 The `mermaid-render` plugin draws Mermaid blocks in Claude Code's terminal.
 In an interactive reply, each closing fence displays its diagram while Claude

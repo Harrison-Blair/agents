@@ -1,0 +1,56 @@
+// Draw the Mermaid families that Pi cannot consistently fit in its native TUI.
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const script = join(realpathSync(dirname(fileURLToPath(import.meta.url))), "render.py");
+
+export default function mermaid(pi: ExtensionAPI) {
+  const cache = new Map<string, string>();
+  pi.registerMarkdownTransformer((markdown, ctx) => {
+    if (ctx.messageType !== "assistant" || !markdown.includes("mermaid")) return markdown;
+    const lines = markdown.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const open = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(lines[i]);
+      if (!open) continue;
+      const end = new RegExp("^ {0,3}" + open[2][0] + "{" + open[2].length + ",}\\s*$");
+      const start = i;
+      while (++i < lines.length && !end.test(lines[i])) {}
+      if (i === lines.length || open[3].trim() !== "mermaid") continue;
+      const source = lines.slice(start + 1, i).join("\n");
+      if (!/^\s*(?:classDiagram|gitGraph)\b/.test(source)) continue;
+      const width = ctx.availableWidth - open[1].length;
+      const key = JSON.stringify([width, source]);
+      let result = cache.get(key);
+      if (result === undefined) {
+        for (const python of ["python3", "python"]) {
+          const run = spawnSync(python, ["-I", "-B", script, String(width)], {
+            input: source, encoding: "utf8", timeout: 3000, windowsHide: true,
+          });
+          if (run.status !== 0) continue;
+          result = run.stdout.trimEnd();
+          break;
+        }
+        result ??= "";
+        if (cache.size >= 128) cache.delete(cache.keys().next().value!);
+        cache.set(key, result);
+      }
+      if (result) {
+        const replacement = result.split("\n").map(line => open[1] + line);
+        // Pi's native transformer precedes this one. Discard its generated
+        // size warning only when the fallback successfully drew this block.
+        let after = i + 1;
+        while (after < lines.length && !lines[after].trim()) after++;
+        const warning = lines[after]?.replace(/\x1b\[[0-9;]*m/g, "");
+        if (warning && /^`Mermaid diagram not rendered: needs \d+ columns, \d+ available`  $/.test(warning)) {
+          i = after;
+        }
+        lines.splice(start, i - start + 1, ...replacement);
+        i = start + replacement.length - 1;
+      }
+    }
+    return lines.join("\n");
+  });
+}

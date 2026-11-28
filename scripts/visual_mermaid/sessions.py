@@ -88,6 +88,7 @@ class Session:
                         "hideThinkingBlock", "lastChangelogVersion") if k in prefs}
             (self.config / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
             self.base += ["--offline", "--no-extensions", "--no-mcp", "--no-context-files", "--no-skills",
+                          "-e", str(repo / "pi/mermaid"),
                           "--skill", str(skill), "--tools", "read", "--session-dir",
                           str(self.config / "sessions"), "--session-id", self.id]
         else:
