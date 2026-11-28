@@ -20,6 +20,7 @@ Use the question to choose what to draw.
 
 In a blocker diagram, draw an arrow only for a dependency. Put independent work on a separate line.
 For a class diagram, use the identifiers from the code. Include each relevant method's argument names, argument types, and return type when declared.
+When explaining one class's API, keep parameter and return types in the signature. Draw another class box only when its relationship is part of the question.
 Distinguish implementation, inheritance, ownership, and use when the code establishes those relationships.
 When the user asks for the full API, include all its declared members.
 
