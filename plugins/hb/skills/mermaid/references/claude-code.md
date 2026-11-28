@@ -1,16 +1,11 @@
-# Claude Code: mermaid-render
+# Claude Code rendering
 
-The `mermaid-render` mod draws each `mermaid` fenced code block in a reply. These notes describe how it draws them.
+When Claude Code loads this skill from the `hb` plugin, use a fenced `mermaid` block for all six diagram types.
+The Claude Code manifest for `hb` declares `mermaid-render` as a dependency. Treat that dependency as available by default.
 
-## Renderer
+For a standalone skill installation, use Mermaid if the viewer supports it. Otherwise use the shared skill's plain-text format.
 
-- The mod draws each diagram as character art with `mermaid-ascii`. It draws no images.
-- `mermaid-ascii` draws only `graph`, `flowchart`, `sequenceDiagram`, and `erDiagram`. For other types, the mod shows the source and a note.
+Close each fence before continuing the explanation. The plugin uses the closing fence to draw a complete diagram.
+The saved transcript keeps the Mermaid source.
 
-## Character art
-
-- The mod has room for the terminal width minus 4 columns.
-- If the art is wider than that room, the mod shows the source and a note with the two widths.
-- The mod removes `direction` lines inside subgraphs.
-- The mod uses wider spacing for diagrams with subgraphs. These diagrams are wider and taller.
-- `mermaid-ascii` does not parse the `-- label -->` edge form. Use `-->|label|`.
+When the user sees source in place of a drawing, use the plain-text format from the shared skill for the affected diagram.
