@@ -36,6 +36,10 @@ Keep accepted decisions, agent proposals, delegated details, and unresolved choi
 ## Explain each decision before asking
 
 Present a **decision brief in chat** before each question. Assume the user does not remember the project context.
+Start with the objective, the relevant approved choice, and what happened since that choice.
+Write for the engineer who owns the result and may return after the work has progressed.
+Explain each relevant component's job before using its name to explain the decision.
+The user must be able to judge the options without opening a file or reading earlier messages.
 
 Use these parts in this order:
 
@@ -46,6 +50,16 @@ Use these parts in this order:
 5. **Question.** Ask for the specific decision through the available question tool. Use numbered questions in chat when no tool exists.
 
 Give a full comparison before asking the user to choose. Match the detail to the decision. Explain unfamiliar mechanisms before comparing alternatives.
+
+When a defect needs a user decision, investigate it before you present the brief.
+In the opening paragraph, name the decision and explain why it matters to the user.
+Follow with the engineering or process details in the same message. End with the recommendation and the decision question.
+
+- Trace the user's actions from the starting state to the visible failure. For code, also trace the calls and state changes that produce it. For other work, trace the process that produced the result.
+- Identify who can encounter the failure and what they stand to lose. Assess how often the required conditions coincide in ordinary use. Cite the evidence and distinguish measured frequency from an estimate. If likelihood is unknown, explain what evidence is missing.
+- Compare the failure with the plan and its checks. Explain why the previous check could pass despite the failure. If the reason is unknown, identify the missing evidence. Identify any missing criterion, implementation error, or change in scope that the evidence supports.
+- Investigate two or three viable fixes when available. Trace each fix through the affected callers or process steps. Run a focused experiment when its result could change the recommendation. Distinguish what you checked from what you inferred. State any remaining uncertainty.
+- For each fix, explain what changes, how it prevents the failure, and how to check it. Compare the tradeoffs that affect the choice. Consider maintenance effort, architecture, dependencies, and the cost of reversing the decision. If only one fix is viable, explain why.
 
 Write in plain language and define unfamiliar terms. Keep sentences short without removing context the user needs. Do not impose a sentence limit on the whole explanation.
 
@@ -114,6 +128,13 @@ Briefly connect each new round to the relevant accepted decisions. Restore the c
 Show each settled area as a short section of the developing plan. Let the user correct it before building dependent decisions on it.
 
 Finish when design decisions have answers, explicit delegation, or explicit deferrals. End with one consolidated plan. Include the goal, chosen behavior, architecture, key implementation details, and acceptance checks where relevant. Record delegated details, assumptions, explicit deferrals, remaining unknowns, and "Not handled" edge cases.
+
+For every delivery plan, put the acceptance criteria under **Definition of done**.
+For each consequential outcome, state what the user can observe and how to check it.
+Include existing behavior that the change must preserve.
+Use a representative caller, record, or session to test the proposed criteria during planning.
+Could a check pass for that example while the user still gets the wrong result?
+If so, revise the check. If the expected result needs a user decision, show the example in the next question round.
 
 When the plan proposes agent delegation, include the agent workflow. For each agent, show its role, task, and effective model. Name the inherited model when known. Mark unknown models as unknown. Show when each agent starts, which tasks run in parallel, and which tasks depend on others. Mark conditional work and state what starts it. Bring meaningful model changes to the user as design decisions.
 

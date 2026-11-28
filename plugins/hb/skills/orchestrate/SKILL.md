@@ -17,6 +17,11 @@ Investigate the request and the current state before asking questions. Identify 
 
 Bring every design decision to the user, as interrogate defines it. Decide only mechanical details yourself. Present a consolidated plan with testable acceptance criteria. Get the user's approval before implementation. If the user changes an approved decision, update the affected plan before dependent work continues.
 
+When you receive an approved delivery plan, use its acceptance criteria as its definition of done, regardless of their heading.
+Check those criteria as [interrogate](../interrogate/SKILL.md) describes.
+If a missing criterion leaves the expected outcome unclear, settle that decision before you dispatch the affected work.
+Give each builder and reviewer the criteria that apply to its task.
+
 Include the agent workflow in the consolidated plan, as interrogate describes. Show the builders and independent reviewers, their dependencies, and parallel work. Show additional review rounds as conditional work. Do not predict how many rounds will be needed.
 
 ## Deliver
@@ -32,7 +37,9 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 - Before you stop, remove, or take control of an agent, pane, or process, check that this session started it.
 - Stop a worker when its task is complete: its work passed review, or you abandoned the task. A builder stays through the fix rounds. A reviewer stops after its report, because each round uses a new reviewer.
 - Before you stop work because of a failure, check the failure a second time with a different method.
-- Before you ask the user about a worker or reviewer finding, show the finding and your assessment. Combine questions about one decision.
+- Before asking the user to decide how to fix a defect, complete the defect investigation in [interrogate](../interrogate/SKILL.md#explain-each-decision-before-asking).
+  Get any missing evidence from the worker, reviewer, or project records. Present the investigation and recommendation before the question.
+  For other findings, show the finding and your assessment. Combine questions about one decision.
 
 When a worker returns a design decision, pause only the dependent work. If the decision is a mechanical detail, decide it yourself and state your choice in the next report. Bring every other decision to the user through [interrogate](../interrogate/SKILL.md).
 
@@ -61,6 +68,10 @@ Make each brief self-contained. A worker does not get your context. Each brief s
 Use independent review rounds until a round finds no actionable findings. An independent reviewer must not implement the work they review. In the first round, check the result against the acceptance criteria. Delegate fixes for actionable findings and the relevant checks. In each later round, check the fixes and the resulting work. Use a new reviewer for each round. Do not limit the number of rounds. After the second round, tell the user the round count and the open findings. Then continue.
 
 An actionable finding has a concrete, realistic failure case. It states the input or state, the wrong result, and why that input or state occurs in real use. Include this rule in each reviewer brief. Tell reviewers to drop a suspicion that has no such case. A structural recommendation needs no failure case, but it must state its concrete cost. Bring structural recommendations to the user as design decisions. Do not delegate fixes for them.
+
+Starting with the first actionable finding, record the failure case and explain why the previous check missed it.
+In the next reviewer brief, specify how to check for that failure after the fix.
+If the cause of the miss is unknown, say so and specify how to investigate it.
 
 A reviewer may change a scratch checkout of its own, such as a detached worktree. There it may break code on purpose to check that a test fails, and it may run live checks. This is not implementation of the reviewed work, so it does not conflict with the rule that a reviewer must not implement the work. The reviewer reverts or removes the scratch checkout. It never commits or pushes. Include this permission in each reviewer brief.
 
