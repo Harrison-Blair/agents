@@ -71,3 +71,35 @@ test('a machine without Python displays the transcript source', async ($, on) =>
   expect(calls).toEqual(['python3', 'python'])
   await ui.unmount()
 })
+
+test('a resized live drawing uses the original Mermaid and preserves surrounding prose', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  const widths: string[] = []
+  on('process.run', (_, e) => {
+    const width = e.init?.env?.COLUMNS ?? ''
+    widths.push(width)
+    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
+    return { value: {
+      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: width === '80' ? SHOWN : SOURCE } }),
+      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+    } }
+  })
+  await $.session.append({
+    door: 'response', uuid: 'm1', origin: { kind: 'model', model: 'fixture' },
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: SOURCE }] },
+  })
+  const wide = await $.ui.mount(message(SHOWN))
+  await clock.advance(1)
+  expect((await wide.find({ type: 'Text' }))?.text).toBe(SHOWN)
+  await wide.unmount()
+  const narrow = await $.ui.mount({ ...message(SHOWN), viewport: { columns: 48, rows: 24 } })
+  await clock.advance(1)
+  expect((await narrow.find({ type: 'Text' }))?.text).toBe(SOURCE)
+  expect(widths).toEqual(['80', '48'])
+  await narrow.unmount()
+  const partial = SHOWN.slice(0, SHOWN.indexOf('After.'))
+  const stillStreaming = await $.ui.mount({ ...message(partial), viewport: { columns: 48, rows: 24 } })
+  expect((await stillStreaming.find({ type: 'Text' }))?.text).toBe(partial)
+  await stillStreaming.unmount()
+})
