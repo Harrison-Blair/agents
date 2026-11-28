@@ -115,6 +115,38 @@ Flowcharts, sequence diagrams, and ER diagrams show dependencies, calls, and
 data relationships. UML class diagrams retain fields and method signatures.
 State diagrams show transitions. Git graphs show branches and merges.
 
+#### Automated visual pass
+
+Run the local visual audit with signed-in Claude Code, Codex, and Pi installations.
+It sends synthetic prompts to the configured providers and uses their normal model allowance.
+The default run sends nine prompts per harness, 27 total. Each case starts an
+interactive session in a temporary workspace.
+
+```sh
+npm ci --prefix scripts/visual_mermaid
+node scripts/visual_mermaid/node_modules/playwright/cli.js install chromium --only-shell --no-remove
+python3 scripts/visual_mermaid/run.py
+```
+
+The audit uses Python 3.11+, Node.js 22.18+, and Chromium. On platforms without a prebuilt
+node-pty binary, npm needs a C++ build toolchain. On Linux, Playwright may also need
+its native browser dependencies. The audit runs locally outside CI.
+
+Open the timestamped `report.md` under `test-results/mermaid-visual/`.
+Each row links the actual terminal cell dump and a Chromium screenshot of the
+xterm.js viewport. Fixed cases check six graph families, and two natural questions
+exercise the skill. A two-diagram reply checks streaming. The audit captures
+final output at 96 columns, resizes to 48 and back, and reopens the same session.
+It checks diagram labels, geometry, and visible ink in diagram text and connectors.
+It compares the saved assistant reply with each requested fixed fixture. A different
+fixture or a missing capture is unverified. Natural replies can vary between runs.
+The screenshots use a reference font and palette. They do not measure a host
+terminal's font substitution or display hardware.
+
+A nonzero exit means at least one observation failed or could not be verified.
+Use `--harness claude --case class` to repeat one case. Use `--help` for the other
+harness and case names. The report preserves each run separately.
+
 ### Theme
 
 The plugin ships one Claude Code color theme, Urple, in
