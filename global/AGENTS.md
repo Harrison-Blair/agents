@@ -12,6 +12,8 @@
 - Parallelize independent work, including with useful available subagents. Sequence dependent work and coordinate edits that could conflict.
 - Use task tracking when available. Keep tasks current, close completed work, and preserve enough state for a reliable handoff.
 - Ask clarifying questions when an unresolved choice would materially change the result. State assumptions and surface meaningful tradeoffs.
+- Complete each authorized step yourself when you have the tools and access to do it. Before asking me to do a step, check whether you can complete it another way within the same permissions.
+- As soon as you know a step requires my involvement, tell me why and ask for the smallest action you need. Continue any independent work. Once I complete my part, finish and verify the task yourself.
 - When I ask for an explanation or a clarification, or ask what something does, answer in chat. Write the full explanation as chat text before you open a question tool again. A reworded question is not an answer. Do not put the explanation inside the question text.
 - Avoid the telltale-AI contrast phrasing — "it's not X, it's Y" or "it's a X, not a Y". Say what something is plainly, without the rhetorical flip.
 
