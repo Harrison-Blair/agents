@@ -1,11 +1,12 @@
 ---
 name: mermaid
-description: Draw diagrams proactively when explaining PR blockers, dependencies, calls, data relationships, class APIs, state changes, or Git history. Use in replies and plans whenever a diagram can explain the answer, even when prose could explain it too.
+description: Use for any PR blocker or class API explanation, including brief answers. Show the blocker and independent work, or draw the class with its fields and full method signatures. Also draw diagrams proactively for dependencies, calls, data relationships, state changes, and Git history.
 ---
 
 # Mermaid
 
 Include the diagram in the first answer. Put it beside the conclusion it explains.
+For a brief answer, use a small diagram and a short caption.
 Use the question to choose what to draw.
 
 | Question | Diagram | Details to show |
@@ -17,6 +18,7 @@ Use the question to choose what to draw.
 | When can a job retry? | `stateDiagram-v2` | Label each transition with the event or condition that causes it. |
 | Which branch merged? | `gitGraph` | Show the branch point, relevant commits, and merge destination. |
 
+In a blocker diagram, draw an arrow only for a dependency. Put independent work on a separate line.
 For a class diagram, use the identifiers from the code. Include each relevant method's argument names, argument types, and return type when declared.
 Distinguish implementation, inheritance, ownership, and use when the code establishes those relationships.
 When the user asks for the full API, include all its declared members.
@@ -24,6 +26,7 @@ When the user asks for the full API, include all its declared members.
 ## Terminal output
 
 Claude Code with the `hb` plugin supports all six types. Use fenced `mermaid` blocks there. See [Claude Code rendering](references/claude-code.md).
+For Codex and Pi, check the [terminal rendering notes](references/codex-pi.md) before choosing a fence.
 Use a fenced `mermaid` block when the viewer can render the selected type.
 When support is unknown or unavailable, draw the same information with aligned characters in a fenced `text` block.
 Keep labels and arrow directions readable in either format.
