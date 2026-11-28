@@ -77,7 +77,7 @@ def _geometry(case_id, lines, text):
         # Some viewers annotate the outgoing edge beside each entity. Others
         # put both annotations between the boxes, in endpoint order.
         one = re.search(r"(?<![.\d])1(?![.\d])", text)
-        many = re.search(r"0\.\.(?:\*|many|n)", text, re.I)
+        many = re.search(r"0\.\.(?:\*|many|n)|^[ \t]*│[ \t]*\*[ \t]*$", text, re.I | re.M)
         if not one or not many or (one.start() < many.start()) != (positions[0] < positions[1]):
             return "The reader's one and the book's zero-to-many ends cannot be distinguished."
     if case_id == "state":

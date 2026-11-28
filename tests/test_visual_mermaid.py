@@ -47,6 +47,11 @@ class FrameChecksTests(unittest.TestCase):
         self.check("er", "READER\n │1\n │checks\n │0..*\nBOOK", "passed")
         self.check("er", "READER\n │0..*\n │checks\n │1\nBOOK", "failed")
 
+    def test_pi_star_on_connector_means_zero_to_many(self):
+        self.check("er", "READER\n │1\n │checks\n │*\nBOOK", "passed")
+        self.check("er", "READER\n │*\n │checks\n │1\nBOOK", "failed")
+        self.check("er", "READER\n │1\n │checks\n │1..*\nBOOK", "failed")
+
     def test_cardinality_annotation_can_leave_the_side_of_each_box(self):
         art = "│ READER │\n│        ├──(1) checks──┐\n│ BOOK   │              │\n│        ├──(0..many)───┘"
         self.check("er", art, "passed")
