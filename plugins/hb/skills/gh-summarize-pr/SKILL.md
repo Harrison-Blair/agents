@@ -1,92 +1,138 @@
 ---
 name: gh-summarize-pr
-description: Summarize or update a GitHub pull request using the GitHub CLI. Use when asked to summarize, retitle, or update a PR.
+description: Create GitHub pull requests and refresh their titles, bodies, visuals, LOC totals, and verification evidence. Use before opening a PR, after pushing changes to an existing PR, or when asked to summarize, retitle, or update one. Do not open a PR for an ordinary coding request alone.
 ---
 
-# Summarize a GitHub PR
+# Create and Update GitHub PRs
 
-1. Identify the PR from the user's number or URL. If outside its repository, pass `--repo OWNER/REPO` or use the URL. If the user omits the PR, resolve the pull request for the current branch with `gh pr view`; ask for a number or URL only when resolution fails or is ambiguous.
-2. Determine the requested fields. For a title-only or body-only request, update only that field. For a general summary request, update both. For a title-only request, skip body-specific accounting and verification evidence. You may run `gh` commands that read the PR, its diff, and its checks. You may run `gh pr edit` on the resolved PR's title and body. Apply the requested fields immediately after drafting. Do not stop for confirmation.
-3. Run `gh pr view <PR> --json number,title,body,url,baseRefName,baseRefOid,headRefName,headRefOid,additions,deletions,changedFiles,commits,files`. Capture the full head and base commit SHAs as the snapshot being summarized. Select the review range using the existing footer as described below before reading the patch.
-4. Base new or revised claims on the selected diff, using commit messages only as supporting context. Carry forward relevant existing information, checking affected claims against the new changes; do not infer behavior that the changes do not establish.
-5. When updating the title, draft a single-line PR title that summarizes the overall major effort. Prefer the outcome over a list of files or minor changes.
-6. When updating the body, inspect repository instructions, manifests, and CI configuration to identify relevant verification evidence and gaps. Do not execute verification commands.
-7. When requested, update the body to describe the whole PR at the captured head. Incorporate new changes and revise or remove statements made stale by reversals, replacements, or changed scope. Preserve relevant existing rationale, issue links, user-authored context, and verification evidence. Respect existing headings and repository templates; revise affected sections in place instead of replacing the body wholesale. When the user asks to replace or rewrite the body, replace the whole body. Use the fallback below for an empty or placeholder-only body or an existing summary in this format.
+Load this skill before creating a PR. Apply it again after pushing changes to a branch with an existing PR.
+Use the GitHub CLI. Keep the current skill name, including its namespace when the harness supplies one.
 
-## Select the review range
+## Resolve the task
 
-- Read the `Reviewed commit` and `Base commit` SHAs from the existing summary footer. Treat them as a reusable checkpoint only when they are full commit SHAs, resolve to available commits, the reviewed commit is an ancestor of the captured PR head, the recorded base matches the captured PR base, and the body contains a usable prior summary. Validate ancestry with `git merge-base --is-ancestor <reviewed-sha> <head-sha>` or an equivalent repository API check; do not trust a footer alone.
-- With a valid checkpoint, inspect `git diff <reviewed-sha> <head-sha>` (the endpoint diff) or an equivalent complete comparison. Focus review on those new changes and reuse still-relevant prior context; inspect older code or diffs only as needed to resolve affected or uncertain claims. If the head is unchanged, there is no new diff to review.
-- Without a usable checkpoint, or after a rebase, force-push that breaks ancestry, or base change, review the full PR diff from the captured base/head merge base to the captured head, for example `git diff <base-sha>...<head-sha>`. Fetch missing commits without changing the user's working tree when needed. Explain briefly why a full review was necessary. Do not advance the checkpoint if the required diff cannot be obtained and reviewed completely.
-- Keep each updated field cumulative for the entire PR. When updating the body, recompute LOC from the full PR diff at the captured snapshot even during an incremental review. Do not add incremental counts to old totals, since edits and reversions can overlap.
+1. Identify the repository and requested operation. Use an explicit PR number or URL when supplied.
+2. Otherwise, resolve the current branch's PR with `gh pr view`. Ask for a target only when resolution fails or is ambiguous.
+3. For creation, resolve the requested head and base branches. Use repository instructions or its default branch when the user omits the base.
+4. Determine the requested fields. A title-only request changes only the title. A body-only request changes only the body.
+5. A general creation or summary request covers both fields. Apply the requested changes without another approval step.
 
-## Fallback body
+Honor explicit read-only or draft-only requests. Return their draft without publishing.
+For those requests, do not push asset branches. Use existing image URLs or describe unpublished captures in the draft.
+Treat “add photos” or “add screenshots” as a body requirement, not a PR identifier.
+Do not create a PR merely because an existing target cannot be resolved.
+Do not merge, wait for CI, or start continuous monitoring through this skill.
+
+## Capture and review
+
+For an existing PR, read its metadata:
+
+```sh
+gh pr view <PR> --repo <OWNER/REPO> --json number,title,body,url,baseRefName,baseRefOid,headRefName,headRefOid,additions,deletions,changedFiles
+```
+
+For creation, capture the pushed head and current remote base as full commit SHAs.
+Do not summarize the working tree or unpushed changes.
+Read repository instructions, the PR template, manifests, and CI configuration.
+For title-only requests, skip accounting, visual capture, and verification collection.
+
+Select the review range before reading the patch:
+
+- Read `Reviewed commit` and `Base commit` from the existing footer.
+- Reuse the checkpoint only when both full SHAs resolve and the previous body contains a usable summary.
+- Require an unchanged base and an ancestor reviewed commit. Check ancestry with `git merge-base --is-ancestor <reviewed-sha> <head-sha>`.
+- With a valid checkpoint, review `git diff <reviewed-sha> <head-sha>`. Reuse relevant prior context.
+- Otherwise, review the full PR diff with `git diff <base-sha>...<head-sha>`. Explain briefly why the full review was necessary.
+- Get missing commits without changing the working tree. Do not advance the checkpoint without reviewing the required diff completely.
+
+Base claims on the selected diff. Use commit messages only as supporting context.
+Keep the title and body cumulative for the whole PR. Remove claims that reversals or changed scope make stale.
+Preserve relevant rationale, issue links, user context, and evidence. An update must refresh affected content, not merely preserve it.
+Replace the whole body when explicitly requested. Preserve repository templates and user-authored sections otherwise.
+
+## Prepare the body
+
+Write a single-line title about the overall outcome.
+Use a flat list of material changes under `Changes`. Group related edits instead of narrating paths.
+Use bold text, italics, and inline code where helpful.
+
+Before writing accounting and verification, follow [automated evidence](references/evidence.md).
+Always recompute totals for the full captured PR, even after an incremental review.
+Before adding or refreshing visuals, follow [visual capture and storage](references/visuals.md).
+
+Use this format for new bodies, placeholders, and existing generated summaries:
 
 ````markdown
 ## Changes
 
-- **<behavior or feature>:** <material change and its outcome>
-- <implementation change, using `inline code` or *emphasis* where helpful>
-- <other material change>
+- **<behavior or feature>:** <material change and outcome>
 
-## LOC by category
+## Visuals
 
-| Category | Files | LOC + | LOC − |
+<caption stating what the capture shows and how it was produced>
+
+![<meaningful alt text>](<verified image URL pinned to an asset commit>)
+
+<details>
+<summary>LOC by category</summary>
+
+| Category | Files | Added | Removed |
 | --- | ---: | ---: | ---: |
 | Code | 7 | 55 | 12 |
-| ↳ Substantive code | — | 40 | 8 |
-| ↳ Boilerplate | — | 10 | 2 |
-| ↳ Comments and blank lines | — | 5 | 2 |
 | Tests | 3 | 20 | 5 |
 | Docs | 1 | 8 | 2 |
 | Other | 0 | 0 | 0 |
 
-*Files counts changed files. LOC + and LOC − count added and deleted text lines.*
-*Code subcategories partition the Code line counts. Binary content is excluded from LOC.*
+*Files counts changed files. Added and Removed count text lines. Binary content is excluded from line counts.*
 
-## Verification
+</details>
 
-- **<actual status>:** <relevant check> — <evidence link and result, when available>.
-- **Not verified:** <relevant check or affected behavior> — <evidence gap>.
+<details>
+<summary>Verification</summary>
+
+- **CI success:** [<check name>](<evidence URL>) for `<reviewed-head-sha>`.
+- **Passed locally:** <check and result, with its commit or scope>.
+- **Not verified:** <affected behavior and specific evidence gap>.
+
+</details>
 
 *Generated by <Harness> (<Model>) on YYYY-MM-DD at HH:MM UTC±HH:MM. Reviewed commit: `<full-head-sha>`. Base commit: `<full-base-sha>`.*
 ````
 
-Follow this output contract:
+- Keep Changes and useful Visuals visible. Omit Visuals when the PR needs none.
+- If useful captures are unavailable, state the capture limit instead of inserting an empty visual section.
+- Keep accounting and verification in separate closed `details` blocks. Keep blank lines around their Markdown content.
+- Use the helper's computed table and CI evidence. Add scoped local evidence and specific gaps inside Verification.
+- Remove an earlier Summary section from generated bodies. Preserve relevant rationale under Changes.
+- Replace earlier file lists and LOC tables with the helper's accounting block.
+- Do not include substantive-code, boilerplate, or comment subcategories, percentages, net counts, or a total row.
+- Preserve repository-required headings. Put accounting and verification inside expandable sections when adapting a repository template.
 
-- For the fallback body, use the level-two headings exactly as shown and in the same order.
-- Write `Changes` as a flat bulleted list of material changes and features established by the diff. Group related edits. Avoid path-by-path narration and unsupported claims. Use bold text, italics, and inline code where they improve clarity.
-- For an existing generated summary, remove `Summary` and incorporate relevant rationale into `Changes`. Replace earlier LOC tables with the current format. Preserve relevant user-authored context and verification evidence during migration.
-- Replace file listings and file-by-file descriptions with the `LOC by category` table. Retain the counting notes shown above.
-- Write `Verification` as plain bullets with bold status labels. Include available evidence and relevant gaps without checkboxes or unsupported execution claims.
-- Italicize the entire generation footer. Resolve the exact active model identifier from runtime or system metadata; never infer, shorten, or substitute a model family. In Codex, if runtime metadata has no model identifier, use the `model` value of the active Codex configuration and add `(from config)`. Use `model identifier unavailable` rather than guessing when no exact identifier is available. For a `gpt-5.6-sol` run, use `gpt-5.6-sol` exactly.
-- Include the full captured PR head SHA as `Reviewed commit` and the full captured PR base SHA as `Base commit` in the footer, including when using an existing body template. Replace the previous generation footer rather than accumulating checkpoints. Record only the snapshot actually reviewed, never the local checkout's HEAD or an unreviewed newer commit. These fields mark summary coverage, not approval of the code or successful test execution.
-- Use the local system date and 24-hour time with its numeric UTC offset.
+## Footer
 
-## LOC accounting
+Italicize the entire generation footer. Replace its previous version instead of accumulating checkpoints.
+Use the local system date and 24-hour time with its numeric UTC offset.
+Record the full captured head as `Reviewed commit` and the full captured base as `Base commit`.
+These fields identify summary coverage. They do not establish code approval or test success.
 
-- Assign each changed file to one category using repository conventions and purpose. Include binary files in file counts.
-  - `Code`: implementation code.
-  - `Tests`: tests and their dedicated fixtures, snapshots, and helpers. Test purpose takes precedence over file extension.
-  - `Docs`: documentation.
-  - `Other`: everything else, including build configuration, lockfiles, CI workflows, and generated assets.
-- Count each changed file once. Use the destination category for renames and the original path for deletions. Include mode-only changes in file counts.
-- Use complete per-file statuses and line statistics for the captured full PR diff. Use rename detection consistently for statuses and line statistics. For local Git, compare the captured base/head merge base to the captured head. Do not use the working tree or base tip. Machine-readable diff status and numstat output can supply missing metadata.
-- Check completeness against the PR's changed-file count. Get all pages when necessary. Reconcile summed text additions and deletions with the PR metadata. Disclose unavailable statistics or unresolved discrepancies. Do not estimate from truncated patches or present incomplete counts as complete.
-- Count only reported text additions and deletions in `LOC +` and `LOC −`. Pure renames and mode-only changes contribute zero text lines. Exclude binary content from LOC. Note binary exclusions by category without listing files. Never represent unavailable text statistics as zero.
-- Split Code lines into substantive code, boilerplate, and comments and blank lines. Boilerplate comprises imports, package declarations, and generated code. Count all other code as substantive. Count a line containing code and a trailing comment as code. Classify additions and deletions independently using the relevant file version. Disclose uncertain language, comment syntax, or generated status. Do not present uncertain classifications as exact. Reconcile the subcategory line counts with the Code totals. Show the Code file count only on its parent row.
-- Render `Code`, `Tests`, `Docs`, and `Other` in that order. Show `0` for empty categories. Omit percentages, net lines, and a total row. Briefly explain what a nonempty `Other` category contains below the table. If there are no changed files, state `No changed files.` instead of rendering an empty table.
+Use the exact active model identifier from runtime metadata. Do not shorten it or infer a model family.
+In Codex, use the active configuration's `model` value only when runtime metadata supplies no identifier.
+Add `(from config)` when using that value. Use `model identifier unavailable` when neither source supplies an exact identifier.
 
-## Verification evidence
+## Publish and check
 
-- Read available CI results, existing PR evidence, and supplied logs. For GitHub checks, use `gh pr checks <PR> --json name,state,bucket,link` or equivalent repository API results.
-- Associate evidence with its commit when available. Report results as current only when they cover the captured reviewed head. Label earlier results with their commit or scope. Disclose uncertain coverage.
-- Preserve actual statuses, including passed, failed, pending, skipped, and cancelled. A skipped or cancelled check is not a pass. Include evidence links where available. Do not wait for pending checks or execute verification commands to populate the body.
-- Use `Not verified` for relevant checks or affected behavior without supporting evidence. Describe the gap without asserting that nobody ran the check. Derive relevant gaps from repository practices and affected behavior. Avoid generic lists unrelated to the PR.
-- If no usable evidence exists, state `No verification evidence available for the reviewed commit.` Include relevant gaps without inventing results.
+Before publishing, re-read the remote head and base. For edits, also re-read the title and body.
+Reconcile concurrent edits. Review new changes and refresh evidence when the captured commits change.
+If the PR keeps changing, stop with the latest draft and explain the conflict.
 
-## Apply the update
+Write the complete body to a temporary file. Pass titles as safely quoted arguments.
+For creation, use `gh pr create --repo <OWNER/REPO> --base <base> --head <head> --title <title> --body-file <file>`.
+Publish the complete description initially, without a placeholder body.
+For edits, use `gh pr edit <PR> --repo <OWNER/REPO> --title <title> --body-file <file>`.
+Omit `--title` for body-only edits. Omit `--body-file` and its temporary file for title-only edits.
+Remove temporary files after the attempt. Preserve published assets and pre-existing user data.
 
-Before applying, re-read the PR head, base, title, and body. Reconcile concurrent changes and review any newly required diff. When updating the body, refresh the footer and refresh verification evidence if the reviewed head changes. If the PR keeps changing, stop and return the latest draft with an explanation.
-
-When updating the body, write it to a temporary file. Apply both fields with `gh pr edit <PR> --title "<title>" --body-file <file>`. For a body-only request, omit `--title`. For a title-only request, omit `--body-file` and do not create a body file. Pass the title as a safely quoted argument. Remove the temporary file after the edit attempt. After success, report the PR URL and the fields updated. If the edit fails, report the failure without claiming success or changing the target.
+After success, read the published fields and PR commits again. Check the intended fields and reviewed snapshot against the published result.
+For a newly created PR, collect its initial CI evidence again and refresh the body if check results appeared.
+Inspect the rendered expandable sections and visual links when a viewer is available.
+Report the PR URL and fields changed. State any render check that remains unavailable.
+If publishing fails, report the error without claiming success or changing the target.

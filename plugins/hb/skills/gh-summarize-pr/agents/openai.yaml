@@ -1,4 +1,4 @@
 interface:
-  display_name: "Summarize GitHub PR"
-  short_description: "Update a GitHub pull request's title and body"
-  default_prompt: "Use $gh-summarize-pr to investigate PR #123 and automatically update its title and body."
+  display_name: "Create and Update GitHub PRs"
+  short_description: "Create or refresh PRs with visuals and collected evidence"
+  default_prompt: "Use $gh-summarize-pr to create or refresh this branch's PR with useful visuals and automated evidence."

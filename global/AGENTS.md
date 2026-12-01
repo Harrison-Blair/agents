@@ -10,6 +10,7 @@
 - Explicit model or tool choices in the current request override stored defaults. If the requested choice is unavailable and a substitution is necessary, disclose it.
 - Commits are allowed when authorized, but never add the agent as a co-author or include a `Co-Authored-By` trailer attributing work to an agent.
 - A request to commit with no scope means all current changes, except changes you were told to hold. List the files you included.
+- Before creating a GitHub PR, load `gh-summarize-pr` (including its namespaced form) and follow it. After pushing to an existing PR, use it to refresh the title and body. Honor explicit limits on publishing or fields.
 - Parallelize independent work, including with useful available subagents. Sequence dependent work and coordinate edits that could conflict.
 - Use task tracking when available. Keep tasks current, close completed work, and preserve enough state for a reliable handoff.
 - Ask clarifying questions when an unresolved choice would materially change the result. State assumptions and surface meaningful tradeoffs.
