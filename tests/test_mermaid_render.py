@@ -74,6 +74,29 @@ class MermaidDisplayTests(unittest.TestCase):
                 for label in labels:
                     self.assertIn(label, art)
 
+    def test_more_diagram_types_in_a_wide_pane(self):
+        self.env["COLUMNS"] = "104"
+        examples = [
+            ("block-beta\n columns 3\n A[\"Tasks\"] B[\"Details\"] C[\"Journal\"]", ("Tasks", "Details", "Journal")),
+            ("gantt\n title Migration\n dateFormat YYYY-MM-DD\n section Build\n Schema :a1, 2026-01-05, 3d\n Backfill :after a1, 4d", ("Migration", "Schema", "Backfill")),
+            ("pie title Review time\n \"Kernel\" : 60\n \"Fixtures\" : 30\n \"Manual\" : 10", ("Kernel", "Fixtures", "Manual")),
+            ("treemap-beta\n \"Repo\"\n  \"Kernel\": 60\n  \"Fixtures\": 30", ("Kernel", "Fixtures")),
+            ("mindmap\n Sync\n  Timing\n  Storage", ("Sync", "Timing", "Storage")),
+            ("xychart-beta\n title \"Build time\"\n x-axis [Mon, Tue, Wed]\n bar [30, 45, 20]", ("Build time", "Mon", "Wed")),
+            ("journey\n title First run\n section Install\n  Download: 5: User\n  Configure: 2: User", ("Download", "Configure")),
+            ("packet\n 0-15: \"Origin\"\n 16-31: \"Target\"", ("Origin", "Target")),
+            ("timeline\n title Release\n Monday : Freeze\n Tuesday : Verify\n Friday : Ship", ("Monday", "Freeze", "Friday", "Ship")),
+            ("kanban\n todo[Todo]\n  t1[Write spec]\n doing[Doing]\n  t2[Build parser]\n done[Done]\n  t3[Fix login]", ("Todo", "Doing", "Write spec", "Fix login")),
+            ("quadrantChart\n title Effort and value\n x-axis Low effort --> High effort\n y-axis Low value --> High value\n quadrant-1 Plan\n quadrant-2 Do now\n quadrant-3 Skip\n quadrant-4 Delegate\n Cache: [0.3, 0.8]\n Rewrite: [0.8, 0.4]", ("Cache", "Rewrite", "Delegate")),
+            ("architecture-beta\n group api(cloud)[API]\n service db(database)[Database] in api\n service server(server)[Server] in api\n db:L -- R:server", ("Database", "Server")),
+        ]
+        for source, labels in examples:
+            with self.subTest(kind=source.splitlines()[0]):
+                art = self.batch("```mermaid\n" + source + "\n```")
+                self.assertNotIn("```mermaid", art)
+                for label in labels:
+                    self.assertIn(label, art)
+
     def test_hook_without_python_preserves_source(self):
         self.env["PATH"] = self.env["TMPDIR"]
         source = "```mermaid\n" + CLASS + "\n```"

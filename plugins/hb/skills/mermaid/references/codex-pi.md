@@ -13,6 +13,10 @@ The native renderer showed source for a single class with a 46-character method 
 Without the extension, Pi 1.4.0 and 1.7.0 rendered that class at 96 columns and showed source at 48 columns.
 If the width is narrow or unknown, use short member rows. Break the signature across lines when needed.
 
+Use a `text` fence in Codex 0.172.0 and in Pi 1.5.0 for these types:
+`timeline`, `gantt`, `block-beta`, `architecture-beta`, `mindmap`, `kanban`, `quadrantChart`, `xychart-beta`, `pie`, `treemap-beta`, `journey`, and `packet`.
+The two terminals showed the source of each type at 96 columns and at 48 columns. The Pi check used the Mermaid extension of the repository.
+
 For example, a narrow plain-text class can keep each argument visible:
 
 ```text
