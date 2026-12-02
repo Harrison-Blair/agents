@@ -13,12 +13,13 @@ Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to th
 
 1. Find the facts before you ask. Do not ask the user for a fact that you can read, test, or measure.
 2. Give each design decision to the user as a decision card in chat. Put the question first.
-3. For each option, say what it gives the user and what it costs.
-4. Define each term before you use it in a question or an option.
-5. Give one recommendation on each card. Say why it fits the goal of the user.
-6. Do not ask about a case that has no evidence.
-7. Keep your own choices apart from the choices of the user. List yours under **Calls I made**.
-8. Start implementation only after the user approves the consolidated plan.
+3. After the cards of a round, open the question tool when the harness has one.
+4. For each option, say what it gives the user and what it costs.
+5. Define each term before you use it in a question or an option.
+6. Give one recommendation on each card. Say why it fits the goal of the user.
+7. Do not ask about a case that has no evidence.
+8. Keep your own choices apart from the choices of the user. List yours under **Calls I made**.
+9. Start implementation only after the user approves the consolidated plan.
 
 ## Before the first round
 
@@ -78,7 +79,7 @@ Present each decision as a card in chat. Use this form:
 **Recommend 1:** <the reason, from the goal of the user>. Not 2: <why it is weaker>.
 ```
 
-Write the card as chat text. Put only a sketch in a code block.
+Write the card as chat text. Put only a diagram or a sketch in a code block.
 
 - **Question.** Write one sentence in plain words. Number the cards in one sequence through the whole conversation.
 - **You meet this when.** Name who meets the effect, and when. Omit the line when the question makes this clear.
@@ -107,7 +108,7 @@ Use the full card when one of these conditions applies:
 A full card adds these parts between the **Today** line and the options:
 
 - An explanation of the mechanism. Explain the job of each component before you use its name.
-- A sketch or a concrete example for each option. Refer to [Show the options](#show-the-options).
+- A diagram, a sketch, or a concrete example for each option. Refer to [Show the options](#show-the-options).
 - A table, when three or more options differ in two or more costs. Do not repeat the table values in the option lines.
 
 A full card has no length limit. The user must be able to judge the options without a file or an earlier message.
@@ -120,11 +121,12 @@ Choose the visual from the type of decision:
 
 | The options differ in | Show |
 | --- | --- |
-| Layout, structure, flow, or timing | A sketch beside the options. Show every option in the sketch. Put the alternatives side by side when readable. |
+| Flow, timing, or structure | A diagram for each option. Draw it as [mermaid](../mermaid/SKILL.md) describes. |
+| Screen layout | A sketch for each option, drawn with box-drawing characters. Put the alternatives side by side when they fit in 76 columns. |
 | Color, look, sound, or motion | The real result: a render, a preview, or a clip. Open it or give the exact command. Then ask. |
 | A value, a name, or yes or no | No sketch. |
 
-Use Mermaid when the harness shows rendered diagrams. Format Mermaid diagrams with [mermaid](../mermaid/SKILL.md). Otherwise, use aligned plain-text sketches in fenced code blocks.
+Load [mermaid](../mermaid/SKILL.md) before you draw a diagram. It gives the diagram type for the question, the size limits, and the fence for the harness.
 
 Use more than one sketch when each sketch explains a different part of the decision. Label current behavior and proposed behavior. Keep the names the same in all sketches.
 
@@ -222,15 +224,23 @@ Settled: sync stays a background task. Open: sync timing.
 
 Sync downloads the newest configuration. A session reads the configuration one time, when it opens.
 
-```text
-1. Open immediately              2. Wait for sync
-session starts                   session starts
-     |                                |
-session opens                    sync completes (estimate: 10 s on a slow network)
-     |                                |
-reads older configuration        session opens
-                                      |
-                                 reads new configuration
+Option 1, open immediately:
+
+```mermaid
+sequenceDiagram
+  Session->>Configuration: read
+  Configuration-->>Session: older configuration
+  Note over Session: opens with no delay
+```
+
+Option 2, wait for sync:
+
+```mermaid
+sequenceDiagram
+  Session->>Sync: wait
+  Sync-->>Session: complete (estimate: 10 s)
+  Session->>Configuration: read
+  Configuration-->>Session: new configuration
 ```
 
 1. Open immediately: the session opens with no delay. It can read older configuration.
