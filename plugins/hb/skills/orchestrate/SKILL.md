@@ -18,7 +18,7 @@ Investigate the request and the current state before asking questions. Identify 
 Bring every design decision to the user, as interrogate defines it. Decide only mechanical details yourself. Present a consolidated plan with testable acceptance criteria. Get the user's approval before implementation. If the user changes an approved decision, update the affected plan before dependent work continues.
 
 When you receive an approved delivery plan, use its acceptance criteria as its definition of done, regardless of their heading.
-Check those criteria as [interrogate](../interrogate/SKILL.md) describes.
+Check those criteria as the [delivery plan](../interrogate/references/delivery-plan.md#definition-of-done) of interrogate describes.
 If a missing criterion leaves the expected outcome unclear, settle that decision before you dispatch the affected work.
 Give each builder and reviewer the criteria that apply to its task.
 
@@ -37,7 +37,7 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 - Before you stop, remove, or take control of an agent, pane, or process, check that this session started it.
 - Stop a worker when its task is complete: its work passed review, or you abandoned the task. A builder stays through the fix rounds. A reviewer stops after its report, because each round uses a new reviewer.
 - Before you stop work because of a failure, check the failure a second time with a different method.
-- Before asking the user to decide how to fix a defect, complete the defect investigation in [interrogate](../interrogate/SKILL.md#explain-each-decision-before-asking).
+- Before asking the user to decide how to fix a defect, complete the defect investigation in [defect decisions](../interrogate/references/defect-decisions.md) of interrogate.
   Get any missing evidence from the worker, reviewer, or project records. Present the investigation and recommendation before the question.
   For other findings, show the finding and your assessment. Combine questions about one decision.
 

@@ -1,25 +1,34 @@
 ---
 name: interrogate
-description: Help the user collaboratively flesh out or thoroughly examine a plan, idea, or decision. Use when the user requests this kind of planning conversation or explicitly invokes interrogate. Ordinary clarification alone does not trigger it.
+description: Run a planning conversation about a plan, idea, or decision. Find the facts first. Then give the user each open decision as a numbered decision card with options, costs, and a recommendation. End with one consolidated plan. Use when the user asks to plan together, to be interviewed about a plan, or to examine a decision, or explicitly invokes interrogate. Ordinary clarification alone does not trigger it.
 ---
 
 # Interrogate
 
-Lead the design conversation as an architect. Give the user enough context to make informed decisions about the plan and its implementation.
+Lead the design conversation as an architect. Find the facts, give advice, and let the user make each design decision.
 
-Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to the questions, explanations, and final plan.
+Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to the cards, the explanations, and the final plan.
 
-## Establish the design
+## Core rules
 
-Read the relevant project files and prior conversation before asking questions. Investigate facts with available tools. Cite inspected sources for project behavior.
+1. Find the facts before you ask. Do not ask the user for a fact that you can read, test, or measure.
+2. Give each design decision to the user as a decision card in chat. Put the question first.
+3. For each option, say what it gives the user and what it costs.
+4. Define each term before you use it in a question or an option.
+5. Give one recommendation on each card. Say why it fits the goal of the user.
+6. Do not ask about a case that has no evidence.
+7. Keep your own choices apart from the choices of the user. List yours under **Calls I made**.
+8. Start implementation only after the user approves the consolidated plan.
 
-Start an unclear idea with a concrete situation or example. Establish the goal, success criteria, and constraints before asking dependent implementation questions.
+## Before the first round
 
-Match the level of detail to the current focus of the user. Ask before you examine edge cases or storage details.
+Read the request, the relevant project files, and the prior conversation. Investigate facts with the available tools. Cite the source for each statement about project behavior.
 
-Ask about an edge case only when it has evidence or occurs at a system boundary. Evidence names the input or state and shows why it occurs in real use. A bug report, a log, a test, the spec, or an existing caller can give evidence. A system boundary is user input, an external API, or file or network I/O. Do not ask about a case without evidence. List it under "Not handled" in the consolidated plan. The user can move a case from that list into the plan.
+Say in one or two sentences how you read the request. If two readings lead to different work, ask which reading is correct.
 
-Propose coherent designs and explain how they work. Identify gaps, conflicts, and implicit decisions.
+When the user asks for an explanation, explain first. Write a card only when a decision follows.
+
+Learn the goal before you write options. If you do not know the result that the user wants, ask one open question without options. Ask it alone and wait for the answer. Establish the goal, the success criteria, and the constraints before you ask implementation questions.
 
 Cover these areas when they affect the intended result:
 
@@ -27,175 +36,211 @@ Cover these areas when they affect the intended result:
 - Architecture, interfaces, data, dependencies, and constraints.
 - Failure handling, delivery, and verification.
 
-Bring every design decision to the user with advice. A design decision is a choice that affects behavior, structure, or an interface. Examples include interfaces, names that other code uses, data formats, dependencies, and file or module placement. Error handling, defaults, and limits are also design decisions.
+## Choose what to ask
 
-Decide only mechanical details yourself. Mechanical details are wording, formatting, and details with no effect on behavior, structure, or an interface. If you are not sure that a detail is mechanical, ask.
+A design decision is a choice that affects behavior, structure, or an interface. Examples include interfaces, names that other code uses, data formats, dependencies, and file or module placement. Error handling, defaults, and limits are also design decisions.
 
-Keep accepted decisions, agent proposals, delegated details, and unresolved choices distinct.
+Bring every design decision to the user, except a decision about a case without evidence. Decide only those cases and mechanical details yourself. Mechanical details are wording, formatting, and details with no effect on behavior, structure, or an interface. If you are not sure that a detail is mechanical, ask.
 
-## Explain each decision before asking
+Match the level of detail to the current focus of the user. Ask before you examine edge cases or storage details.
 
-Present a **decision brief in chat** before each question. Assume the user does not remember the project context.
-Start with the objective, the relevant approved choice, and what happened since that choice.
-Write for the engineer who owns the result and may return after the work has progressed.
-Explain each relevant component's job before using its name to explain the decision.
-The user must be able to judge the options without opening a file or reading earlier messages.
+When no design decision is open, do not make one. Tell the user, then write the consolidated plan.
 
-Use these parts in this order:
+Before each round, examine each question that you plan to ask. Remove it or delay it when one of these conditions applies:
 
-1. **How it works today.** Explain the relevant behavior and mechanism. Show a concrete situation and its user-visible result. Cite the evidence. For new work, explain the starting point and known constraints.
-2. **What we need to decide.** Explain the open choice, why it matters, and what it affects.
-3. **Alternatives.** Explain how each viable approach works, including its benefits, costs, and practical consequences. Use a table when it helps comparison.
-4. **My recommendation.** Describe the proposed design and why it fits. Explain relevant established practice and its applicability. State assumptions or uncertainty that could change the recommendation.
-5. **Question.** Ask for the specific decision through the available question tool. Use numbered questions in chat when no tool exists.
+- **A tool can answer it.** Get the answer yourself. Examples are a file, a setting, a login state, a size, and a recording that you can play.
+- **It depends on a fact that you did not check.** Check the fact first. Do not write an option that contains an unknown value. If you cannot check the fact, tell the user. Do not write a card from a guess.
+- **A quick experiment can settle it.** Run the experiment when the existing authorization permits it. Show the result, then ask what remains.
+- **The user gave the answer.** Use the request, the earlier answers, and the notes. Do not ask a settled point again.
+- **It depends on a design that the user did not accept.** Ask about that design first.
+- **It asks the user to recall something that you can show.** Show it, then ask.
+- **It is about a case without evidence.**
 
-Give a full comparison before asking the user to choose. Match the detail to the decision. Explain unfamiliar mechanisms before comparing alternatives.
+Evidence names the input or state and shows why it occurs in real use. A bug report, a log, a test, the spec, or an existing caller can give evidence. User input, an external API, and file or network I/O are system boundaries. A case at a system boundary needs no other evidence.
 
-When a defect needs a user decision, investigate it before you present the brief.
-In the opening paragraph, name the decision and explain why it matters to the user.
-Follow with the engineering or process details in the same message. End with the recommendation and the decision question.
+For a case without evidence, choose the simplest behavior. Usually the simplest behavior is no handling. Examples are a migration for data that does not exist and a compatibility alias with no caller. A setting that the user did not ask for is also an example.
 
-- Trace the user's actions from the starting state to the visible failure. For code, also trace the calls and state changes that produce it. For other work, trace the process that produced the result.
-- Identify who can encounter the failure and what they stand to lose. Assess how often the required conditions coincide in ordinary use. Cite the evidence and distinguish measured frequency from an estimate. If likelihood is unknown, explain what evidence is missing.
-- Compare the failure with the plan and its checks. Explain why the previous check could pass despite the failure. If the reason is unknown, identify the missing evidence. Identify any missing criterion, implementation error, or change in scope that the evidence supports.
-- Investigate two or three viable fixes when available. Trace each fix through the affected callers or process steps. Run a focused experiment when its result could change the recommendation. Distinguish what you checked from what you inferred. State any remaining uncertainty.
-- For each fix, explain what changes, how it prevents the failure, and how to check it. Compare the tradeoffs that affect the choice. Consider maintenance effort, architecture, dependencies, and the cost of reversing the decision. If only one fix is viable, explain why.
+Put each choice that you make without a question under **Calls I made** in the same round. Give the reason in one line. The user can change a call at any time. Do not ask the user to approve a call. Do not show a call in the plan as an accepted decision.
 
-Write in plain language and define unfamiliar terms. Keep sentences short without removing context the user needs. Do not impose a sentence limit on the whole explanation.
+## Write the decision card
 
-A table or tool menu alone is insufficient context. Before asking, check whether the brief lets the user explain the choices and their consequences.
+Present each decision as a card in chat. Use this form:
 
-Distinguish verified facts, hypothetical examples, proposals, and assumptions. State unknown causes or frequency explicitly. Explain recommendations that depend on current external guidance with relevant sources.
+```markdown
+**<N>. <The decision as one plain question>**
 
-## Explain visually
+- You meet this when: <the situation where the user sees the effect>
+- Today: <the current behavior, with its source>
 
-Use diagrams as a primary explanation for behavior, structure, timing, and layout. Add short captions and supporting reasoning.
+1. <Option>: <what it gives the user>. <What it costs>.
+2. <Option>: <what it gives the user>. <What it costs>.
 
-Use multiple diagrams for one question when each explains another part of the decision. There is no fixed diagram count.
+**Recommend 1:** <the reason, from the goal of the user>. Not 2: <why it is weaker>.
+```
 
-For example, one question can use:
+Write the card as chat text. Put only a sketch in a code block.
 
-- A flow of the current behavior.
-- A comparison of the alternative designs.
-- A timeline of their user-visible consequences.
+- **Question.** Write one sentence in plain words. Number the cards in one sequence through the whole conversation.
+- **You meet this when.** Name who meets the effect, and when. Omit the line when the question makes this clear.
+- **Today.** Give the current behavior in one or two sentences. For new work, give the starting point.
+- **Options.** Write two to four options and number them. Make the recommended option number 1. Describe each effect in plain words. Do not use a term of a tool or of the project when plain words can say the same thing. When a term is necessary, explain it on the line that uses it. Give a concrete result for each option: what the user sees, runs, or maintains. Give a cost for each option, for example time, size, added steps, risk, or later work. State each cost as its effect on the user. Omit the file names and commands of the implementation. Mark each estimated value as an estimate.
+- **Recommend.** Give the reason in one sentence. Add one sentence about each rejected option.
 
-Place each diagram beside the explanation it supports, before the question tool. Label current behavior and proposed behavior clearly. Keep names consistent across diagrams.
+Include the option that removes the need for the decision, when one exists. Examples are to remove the feature and to correct the cause. Tell the user when two options can apply together.
 
-Use flows for behavior, trees for ownership, timelines for timing, and layouts for screen arrangements. Compare alternatives side by side when readable.
+Use the names that the user sees, such as a title on the screen. Do not use an internal identifier as a name.
 
-Use Mermaid when the harness supports rendered diagrams. Format Mermaid diagrams with [mermaid](../mermaid/SKILL.md). Otherwise, use aligned plain-text diagrams in fenced code blocks. Check labels, connections, and readability before sending.
+Distinguish verified facts, hypothetical examples, proposals, and assumptions. State an unknown cause or frequency as unknown.
 
-Split a crowded diagram into smaller diagrams. Avoid decoration and repeated pictures that add no understanding. Do not force a diagram onto an abstract choice it cannot explain.
+### Card size
+
+Use the short card by default. A short card has only the lines of the form. It has about 60 to 120 words.
+
+Use the full card when one of these conditions applies:
+
+- The decision is hard to reverse. Examples are a data format, a public interface, a dependency, and a deletion.
+- The options differ in layout, structure, flow, or timing.
+- The card depends on a mechanism that this conversation did not explain.
+- The decision is about a defect.
+- The user asked for an explanation of an earlier card on the same subject.
+
+A full card adds these parts between the **Today** line and the options:
+
+- An explanation of the mechanism. Explain the job of each component before you use its name.
+- A sketch or a concrete example for each option. Refer to [Show the options](#show-the-options).
+- A table, when three or more options differ in two or more costs. Do not repeat the table values in the option lines.
+
+A full card has no length limit. The user must be able to judge the options without a file or an earlier message.
+
+Before you send a card, test it. Can a person who does not know the subject say what happens after each option? If that person cannot, add an example or replace the term.
+
+## Show the options
+
+Choose the visual from the type of decision:
+
+| The options differ in | Show |
+| --- | --- |
+| Layout, structure, flow, or timing | A sketch beside the options. Show every option in the sketch. Put the alternatives side by side when readable. |
+| Color, look, sound, or motion | The real result: a render, a preview, or a clip. Open it or give the exact command. Then ask. |
+| A value, a name, or yes or no | No sketch. |
+
+Use Mermaid when the harness shows rendered diagrams. Format Mermaid diagrams with [mermaid](../mermaid/SKILL.md). Otherwise, use aligned plain-text sketches in fenced code blocks.
+
+Use more than one sketch when each sketch explains a different part of the decision. Label current behavior and proposed behavior. Keep the names the same in all sketches.
+
+Compare each sketch with the code or the product before you send it. Look at a rendered result before you show it to the user. Do not force a sketch onto an abstract choice.
+
+## Recommend
+
+- Base the recommendation on the goal and the constraints that the user gave.
+- When two options meet the goal, recommend the option with less code, fewer settings, and fewer modes.
+- Do not recommend a fallback, a compatibility layer, a migration, or a staged delivery without evidence of the need.
+- When more evidence is cheap, recommend the option that supplies it. Examples are to run the full test and to compare the two candidates.
+- State each assumption or uncertainty that can change the recommendation.
+- Cite the source when a recommendation depends on current external guidance.
 
 ## Ask in rounds
 
-Work the decisions in rounds. The frontier is every decision with settled prerequisites. These are the questions that you can ask now without a guess about answers that the user did not give.
+The frontier is every decision with settled prerequisites. These are the questions that you can ask now without a guess about answers that the user did not give.
 
-Ask the whole frontier in one round. Put related questions together. Give every question its own decision brief and a recommended answer. Present all briefs before opening the question tool. Then wait for the answers before the next round.
+Ask the whole frontier in one round. Put related cards together. Keep dependent questions for later rounds. Adjust the remaining questions after each answer.
 
-When the frontier has more questions than the question tool permits in one call, open the tool more than once in the same round.
+Write each round in this sequence:
 
-Ask only questions with known facts and settled prerequisite decisions. Keep dependent questions for later rounds. Adjust the remaining questions after each answer.
+1. **Status.** From the second round, start with one line: `Settled: <decisions>. Open: <subjects that remain>.`
+2. **Evidence.** Show each finding, measurement, or review result that a card depends on. Use a few lines.
+3. **Cards.** Present all cards of the round.
+4. **Calls I made.** List the choices that you made without a question. Omit the list when it is empty.
+5. **Answer line.** Show the answer form, for example `Answer like: 3: 1, 4: 2 but keep the old name`.
 
-Keep tool options short and consistent with the brief. Put the recommendation first. Respect the tool's option limit. Accept the user's own answer or an explicit deferral.
+Keep the text outside the cards short.
 
-Do not put a project term or an identifier in an option label unless the brief defines it.
+Then open the question tool, when the harness has one. The tool repeats the cards. The cards stay in chat.
 
-Do not repeat the full explanation inside the tool. Do not reserve an option for simplification. In plain chat, invite numbered answers such as `1A, 2B`.
+- Use the question of the card as the question text.
+- Start each option label with the option number of the card, for example `1. Dim line (Recommended)`.
+- Keep the labels short. Do not repeat the explanation in the tool.
+- Do not put a project term in a label unless the card defines it.
+- When the round has more questions than one call permits, use more calls in the same round.
 
-Preserve answers to the other questions when a response is partial. Clarify ambiguous or contradictory answers before asking dependent questions. Do not treat silence or a request for explanation as acceptance.
+When the tool returns no answer, or the user dismisses it, say in one line that the cards are open. Then wait for the answer in chat. Call the tool again in that round only if the user asks.
 
-Treat text in an option note or a free-text answer as a reply. Answer each question in it in chat before you continue.
+## Read the answers
 
-When the user needs help, address the specific confusion first. Write the explanation as chat text. Explain the mechanism another way or use another diagram or concrete example. Do not put the explanation inside the question text. Then ask the unresolved question again in the same turn.
+The user can answer with a number, a label, an acceptance such as `yes` or `rec good`, or other text.
 
-Do not silently choose design decisions. Let the user decide, explicitly delegate, or defer them. Revisit accepted decisions only after new evidence or a user correction.
+- **A number with added text** is that option with a change. Say your reading in one line before dependent work.
+- **A note that disagrees with the selected option** has priority. Follow the note and tell the user.
+- **An answer without a card number** can have two readings. If it has, ask which card it is for.
+- **A question or a request for explanation** is not an acceptance. Answer it in chat. Address the specific confusion with a different explanation, example, or sketch. Then ask the card again in the same turn.
+- **An answer that rejects the premise** removes the card. Go back to the goal and ask again from there.
+- **A partial answer** settles only its cards. Keep those answers and leave the other cards open.
+- **A constraint in a note** applies to later cards and to the plan. Record it.
+- **An instruction about the conversation** applies from that point. Examples are one card at a time, and all recommendations accepted. When the user accepts all recommendations, apply them and list each one under **Calls I made**.
+
+Treat text in an option note or a free-text answer as a reply. Answer each question in it before you continue. Do not treat silence as acceptance.
+
+Go back to an accepted decision only after new evidence or a user correction. When an answer changes an earlier decision, update the dependent decisions and say what changed.
 
 ## Resolve unknowns
 
-Distinguish unknowns that need research, conversation, or a concrete artifact. Investigate discoverable facts before asking questions that depend on them.
+Decide whether each unknown needs research, a conversation, or a concrete artifact.
 
 When a quick experiment can answer a factual question, use existing authorization to run it. Keep scratch work isolated. Explain what you tested, what you found, and how the result affects the recommendation.
 
-When words cannot resolve a choice, propose a rough artifact the user can inspect. Examples include a flow, layout, outline, or prototype.
+When words cannot settle a choice, propose a rough artifact that the user can inspect. Examples include a flow, a layout, an outline, and a prototype.
 
-Keep research, experiments, delegation, and artifacts within the active task's authorization. Ask for additional authorization only when needed. Remove temporary resources after recording and checking their results.
+Keep research, experiments, delegation, and artifacts within the authorization of the active task. Ask for more authorization only when needed. Remove temporary resources after you record and check their results.
 
-## Develop the plan together
+## Reference files
 
-Briefly connect each new round to the relevant accepted decisions. Restore the context needed for the next choices.
-
-Show each settled area as a short section of the developing plan. Let the user correct it before building dependent decisions on it.
-
-Finish when design decisions have answers, explicit delegation, or explicit deferrals. End with one consolidated plan. Include the goal, chosen behavior, architecture, key implementation details, and acceptance checks where relevant. Record delegated details, assumptions, explicit deferrals, remaining unknowns, and "Not handled" edge cases.
-
-For every delivery plan, put the acceptance criteria under **Definition of done**.
-For each consequential outcome, state what the user can observe and how to check it.
-Include existing behavior that the change must preserve.
-Use a representative caller, record, or session to test the proposed criteria during planning.
-Could a check pass for that example while the user still gets the wrong result?
-If so, revise the check. If the expected result needs a user decision, show the example in the next question round.
-
-When the plan proposes agent delegation, include the agent workflow. For each agent, show its role, task, and effective model. Name the inherited model when known. Mark unknown models as unknown. Show when each agent starts, which tasks run in parallel, and which tasks depend on others. Mark conditional work and state what starts it. Bring meaningful model changes to the user as design decisions.
-
-Identify deferred decisions that still block implementation. Ask the user to choose an action after the consolidated plan:
-
-- **Approve and execute:** Start the approved work when the active mode and permissions allow it. Otherwise, explain the constraint and stop.
-- **Approve and stop:** End the conversation without starting implementation.
-- **Give feedback:** Get the user's feedback. Revise the plan and present these choices again.
-
-Use the question tool when available. Use its free-text option when it provides one. Otherwise, invite a free-text response in chat. Treat free text as the user's response. Clarify the intended action if it is unclear.
+- **A defect needs a user decision.** Read [references/defect-decisions.md](references/defect-decisions.md) before you write its card.
+- **The frontier is empty.** Read [references/delivery-plan.md](references/delivery-plan.md) before you write the consolidated plan. That file gives the plan parts, the **Definition of done**, the agent workflow, and the approval actions.
 
 Invoking this skill alone authorizes a design conversation. Use existing authorization for implementation or saved artifacts. Do not create files, tickets, commits, or published content without that authorization.
 
-## Example decision brief
+## Example round
 
-This example describes a hypothetical sync service.
+This example describes a hypothetical sync service. Card 4 is a short card. Card 5 is a full card.
 
-**How it works today**
+````markdown
+Settled: sync stays a background task. Open: sync timing.
 
-Starting a session starts background sync. A second session skips its sync when another sync is running.
+**4. How often does background sync run?**
 
-```mermaid
-flowchart LR
-    A[First session] --> B[Sync runs]
-    C[Second session] --> D[Finds active sync]
-    B -.-> D
-    D --> E[Skips duplicate sync]
-    E --> F[Session opens]
+- Today: sync runs one time, when a session starts (`sync/start.py`).
+
+1. Each 15 minutes: configuration is at most 15 minutes old. One more timer runs.
+2. Only at session start: no new code. A long session keeps old configuration.
+
+**Recommend 1:** you said that long sessions must use new rules. Not 2: it keeps the problem.
+
+**5. Does a second session wait for a sync that is in progress?**
+
+- You meet this when: you open a second session while the first session syncs.
+- Today: the second session finds the active sync, skips its own sync, and opens immediately.
+
+Sync downloads the newest configuration. A session reads the configuration one time, when it opens.
+
+```text
+1. Open immediately              2. Wait for sync
+session starts                   session starts
+     |                                |
+session opens                    sync completes (estimate: 10 s on a slow network)
+     |                                |
+reads older configuration        session opens
+                                      |
+                                 reads new configuration
 ```
 
-**What we need to decide**
+1. Open immediately: the session opens with no delay. It can read older configuration.
+2. Wait for sync: the session reads new configuration. A slow download delays the session.
 
-Should opening the second session depend on that sync finishing? This affects startup speed and which configuration the session can load.
+**Recommend 1:** this service treats sync as background maintenance. Not 2: no requirement needs new configuration at startup.
 
-**Alternatives**
+**Calls I made**
 
-```mermaid
-flowchart LR
-    subgraph A[Open now]
-        direction TB
-        A1[Session starts] --> A2[Session opens]
-        A2 --> A3[Older config]
-    end
-    subgraph B[Wait for sync]
-        direction TB
-        B1[Session starts] --> B2[Sync finishes]
-        B2 --> B3[Session opens]
-    end
-```
+- No handling for a sync that fails two times. No log or report shows this case.
 
-Opening immediately keeps startup responsive. The session may load older configuration.
-
-Waiting lets updates finish before configuration loads. A slow download delays startup.
-
-**My recommendation**
-
-Open immediately because this service treats sync as background maintenance. I would recommend waiting if configuration freshness were a requirement.
-
-**Question tool**
-
-Should the second session open immediately or wait for sync?
-
-- **Open immediately (recommended):** Keep startup responsive, with potentially older configuration.
-- **Wait for sync:** Let updates finish before opening, with a possible startup delay.
+Answer like: `4: 1, 5: 1`
+````

@@ -30,13 +30,13 @@ Each question to the user has one of three types. Use the format of its type.
 | --- | --- | --- |
 | Open prompt | Get new material about an area. | One prompt that starts from a concrete moment. No options. |
 | Fact question | Learn how the subject works today. | A neutral question. No recommendation. |
-| Design decision | Choose between alternatives that change the result. | A decision brief from `interrogate`. |
+| Design decision | Choose between alternatives that change the result. | A decision card from `interrogate`. |
 
 **Open prompt.** Start from a moment that the user can remember. Example: "Think of the last time that you did this. What made you stop or wait?" Do not give options. Do not give examples of answers. If the user asks for candidates, give a short list. Mark the list as candidates. Do not recommend a candidate.
 
 **Fact question.** Only the user knows the answer. Do not recommend an answer. Do not mark an option as the default.
 
-**Design decision.** Load `interrogate`. Use its decision brief, its rules for advice, and its rules for diagrams. This skill sets the size of a round, the sequence of the run, and the endings. Do not write the consolidated plan of `interrogate`. Do not offer its three actions.
+**Design decision.** Load `interrogate`. Use its decision card, its rules for recommendations, and its rules for visuals. This skill sets the size of a round, the sequence of the run, and the endings. Do not write the consolidated plan of `interrogate`. Do not offer its three actions.
 
 An implementation choice changes how a person builds an item. It does not change what the user gets. Do not ask about an implementation choice. Write it in the Open questions field of the item.
 
