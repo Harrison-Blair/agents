@@ -57,15 +57,15 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
   return seen
 }
 
-test('mermaid-render draws a shown document at the width of the pane', async ($, on) => {
+test('mermaid-render draws a shown document one column narrower than the pane', async ($, on) => {
   const seen = engine(on, { [PLAN]: '# Plan\n\nStep one.' })
   const ran = await show($, PLAN, 'Plan')
   expect(ran.result).toBe('The display area shows "Plan".')
-  expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar' }])
+  expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
 
   const ui = await $.ui.mount(pane(60))
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('# Plan\n\nStep one.')
-  expect(seen.columns).toEqual([60])
+  expect(seen.columns).toEqual([59])
   expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
   await ui.unmount()
 })
@@ -147,7 +147,7 @@ test('from 110 columns the command opens the pane beside the chat, with the newe
   files[PLAN] = 'Second text.'
 
   await $.command.run(command(110))
-  expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar' })
+  expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' })
   const ui = await $.ui.mount(pane(48))
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Second text.')
   await ui.unmount()
