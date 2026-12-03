@@ -79,4 +79,12 @@ export const register: Register = on => {
     const display = await displayAt($, text, columns)
     return next({ ...e, props: { ...e.props, text: display } })
   })
+  // Another mod draws a Markdown document through this component, so that
+  // each Mermaid block has one renderer. `columns` is the width it draws into.
+  on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e) => {
+    const { Markdown } = $.ui.resolve(e)
+    const { text, columns } = e.props
+    const isDrawn = e.surface === 'terminal' && mermaidFence.test(text)
+    return <Markdown text={isDrawn ? await displayAt($, text, columns) : text} />
+  })
 }
