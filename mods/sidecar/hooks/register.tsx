@@ -66,7 +66,8 @@ async function refresh($: EngineInterface, path: string) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'sidecar', description: 'Open the display area of Sidecar' })
+    // The command runs at once, also during a turn. It adds no text to the conversation.
+    await $.command.register({ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true })
     await $.tool.register({
       name: 'show',
       description: 'Show a Markdown file in the display area beside the chat. The section "Display area" of the system prompt gives the rule and the procedure.',
