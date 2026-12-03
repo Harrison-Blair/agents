@@ -7,6 +7,8 @@ const TITLE = 'Sidecar'
 const DOCK_COLUMNS = 110
 // A drawing shows the first 100,000 characters of its text.
 const MAX_CHARACTERS = 100_000
+// The docked pane has the background of the chat. The line of the dock is the only separator.
+// One empty column keeps the document, and the border of a diagram, away from that line.
 
 // The documents that this session showed, one tab each, and the path of the one in view.
 const docs = atom({ plugin: 'sidecar', key: 'docs' } as const, [], { shape: 'docs-1' })
@@ -91,7 +93,7 @@ export const register: Register = on => {
       list.some(one => one.path === path) ? list.map(one => (one.path === path ? doc : one)) : [...list, doc],
     )
     await update($, shown, () => path)
-    const opened = await $.ui.open({ id: PANE, title: TITLE })
+    const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
     return {
       result: opened.isPlaced
         ? `The display area shows "${title}".`
@@ -119,7 +121,7 @@ export const register: Register = on => {
     if (e.presentation.columns < DOCK_COLUMNS) {
       await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
     } else {
-      await $.ui.open({ id: PANE, title: TITLE })
+      await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
     }
     return {}
   })
@@ -138,14 +140,14 @@ export const register: Register = on => {
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
     const body = await $.ui.render({
       plugin: 'mermaid-render', component: 'document',
-      props: { text: doc.text, columns: e.props.bodyColumns },
+      props: { text: doc.text, columns: e.props.bodyColumns - 1 },
     })
     const select = async (next: string) => {
       await refresh($, next)
       await update($, shown, () => next)
     }
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" paddingLeft={1}>
         {list.length > 1 && (
           <Box flexWrap="wrap" columnGap={2} marginBottom={1}>
             {list.map(one => (

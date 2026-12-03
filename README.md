@@ -170,6 +170,10 @@ document. You can also ask Claude to show a document there.
   On a narrower terminal, the chat names the command `/sidecar`. That command
   opens the document in the full window, and Esc closes it.
 - `/sidecar` also opens the pane again after you close it.
+- To change the width of the pane, drag the line between the chat and the pane
+  with the mouse. When the pane has the keyboard (`Ctrl+X Tab`), `Ctrl+X Left`
+  makes the pane wider and `Ctrl+X Right` makes it narrower. The pane uses at
+  most 45% of the terminal width. Claude Code keeps the width that you set.
 - A new session starts with an empty display area. The files stay, and
   uninstall does not remove `~/.claude/sidecar/`.
 
