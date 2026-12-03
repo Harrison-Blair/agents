@@ -189,12 +189,13 @@ test('the engine runs the command at once during a turn', async ($, on) => {
     return { value: { command: e.name } }
   })
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
+  on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start(START)
   expect(commands).toEqual([{ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true }])
 })
 
-test('the system prompt gives the rule and the document folder of the project', async ($, on) => {
+test('the tool description gives the procedure and the document folder of the project', async ($, on) => {
   const paths = [
     '/home/u/.claude/projects/-home-u-app/s1.jsonl',
     'C:\\Users\\u\\.claude\\projects\\C--Users-u-app\\s1.jsonl',
@@ -202,19 +203,26 @@ test('the system prompt gives the rule and the document folder of the project', 
     '/home/u/projects/.claude/projects/-home-u-app/s1/subagents/a1.jsonl',
   ]
   let asked = 0
+  const descriptions: string[] = []
   on('session.info', () => ({ value: { transcriptPath: paths[asked++] } }))
-  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' }] }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('tool.register', (_, e) => {
+    descriptions.push(e.description)
+    return { value: { tool: e.name } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  for (const _ of paths) await $.session.start(START)
 
-  const input = {
+  expect(descriptions[0]).toContain('Procedure:')
+  expect(descriptions[0]).toContain(`Put a new document in ${FOLDER}.`)
+  expect(descriptions[1]).toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
+  expect(descriptions[2]).toContain('Put a new document in /home/u/projects/.claude/sidecar/-home-u-app.')
+})
+
+test('the mod adds no section to the system prompt', async ($, on) => {
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' }] }))
+  const composed = await $.prompt.compose({
     model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [],
-  } as const
-  const first = (await $.prompt.compose(input)).sections
-  expect(first.map(section => section.id)).toEqual(['intro', 'sidecar:rule'])
-  expect(first[1]?.scope).toBe('session')
-  expect(first[1]?.text).toContain('Always use it for a plan.')
-  expect(first[1]?.text).toContain(`Put a new document in ${FOLDER}.`)
-  expect((await $.prompt.compose(input)).sections[1]?.text)
-    .toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
-  expect((await $.prompt.compose(input)).sections[1]?.text)
-    .toContain('Put a new document in /home/u/projects/.claude/sidecar/-home-u-app.')
+  })
+  expect(composed.sections).toEqual([{ id: 'intro', text: 'Intro.', scope: 'shared' }])
 })

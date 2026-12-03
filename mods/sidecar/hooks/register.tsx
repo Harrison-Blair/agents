@@ -22,20 +22,14 @@ function folderOf(transcriptPath: string) {
   return folder
 }
 
-// The system prompt holds the rule. With Code Mode on, the model does not read a tool description.
-function rule(folder: string) {
+// The description of the tool gives the procedure and the document folder of the project.
+// The rule for when to use the tool is in the instruction file of the person.
+// The mod adds no text to the system prompt.
+function procedure(folder: string) {
   return [
-    '# Display area',
-    '',
-    'The tool `mcp__sidecar__show` shows a Markdown document in a pane beside the chat. The person reads the document there while the conversation continues.',
-    '',
-    'Use the tool for a document that is complete in itself, is longer than about 15 lines, and that the person will probably read again. Examples are a plan, a design, a report, and a long reference. Always use it for a plan. Also use it when the person asks for it. Keep a short answer, a question, and a step of a conversation in the chat.',
-    '',
-    'An instruction from the person or from a skill about where to write has priority over this rule.',
-    '',
-    'Procedure:',
+    'Show a Markdown file in the display area beside the chat. Procedure:',
     `1. Write the document as a Markdown file. Put a new document in ${folder}. To show a Markdown file that exists, use its path.`,
-    '2. Call `mcp__sidecar__show` with the absolute `path` of the file and a short `title`.',
+    '2. Call this tool with the absolute `path` of the file and a short `title`.',
     '3. In the chat, write one line that names the document. Do not repeat its content.',
     '',
     'To change a document that is shown, edit its file. The display area then shows the new text. A Mermaid block in the document shows as a diagram.',
@@ -68,9 +62,10 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // The command runs at once, also during a turn. It adds no text to the conversation.
     await $.command.register({ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true })
+    const { transcriptPath } = await $.session.info()
     await $.tool.register({
       name: 'show',
-      description: 'Show a Markdown file in the display area beside the chat. The section "Display area" of the system prompt gives the rule and the procedure.',
+      description: procedure(folderOf(transcriptPath)),
       inputSchema: {
         type: 'object',
         properties: {
@@ -82,12 +77,6 @@ export const register: Register = on => {
       isDeferred: false,
     })
     return next(e)
-  })
-
-  on('prompt.compose', async ($, e, next) => {
-    const { sections } = await next(e)
-    const { transcriptPath } = await $.session.info()
-    return { sections: [...sections, { id: 'sidecar:rule', text: rule(folderOf(transcriptPath)), scope: 'session' }] }
   })
 
   on('tool.run', { tool: 'mcp__sidecar__show' }, async ($, e) => {
