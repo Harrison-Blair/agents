@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const SOURCE = 'Before.\n``` mermaid\nflowchart LR\n A --> B\n```\nAfter.'
@@ -102,4 +103,60 @@ test('a resized live drawing uses the original Mermaid and preserves surrounding
   const stillStreaming = await $.ui.mount({ ...message(partial), viewport: { columns: 48, rows: 24 } })
   expect((await stillStreaming.find({ type: 'Text' }))?.text).toBe(partial)
   await stillStreaming.unmount()
+})
+
+// A second mod that draws a document in its pane through the component.
+// The test kit loads `register` apart from this file, so the pane title carries the text.
+const HOST: Plugin = {
+  name: 'host',
+  register: on => {
+    on('ui.render', { component: 'Pane', requestId: 'host' }, async ($, e) => {
+      const { Box } = $.ui.resolve(e)
+      const document = await $.ui.render({
+        plugin: 'mermaid-render', component: 'document',
+        props: { text: e.props.title, columns: e.props.bodyColumns },
+      })
+      return <Box flexDirection="column">{document}</Box>
+    })
+  },
+}
+
+function hostPane(surface: 'terminal' | 'desktop') {
+  return {
+    plugin: 'host', surface, component: 'Pane', requestId: 'host',
+    props: {
+      title: SOURCE, isFocused: false, bodyColumns: 60, placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 }, view: {},
+    },
+  } as const
+}
+
+test('another mod draws a document through the component, at its own width', { plugins: [HOST] }, async ($, on) => {
+  const clock = mock.clock(on)
+  const widths: string[] = []
+  on('process.run', (_, e) => {
+    widths.push(e.init?.env?.COLUMNS ?? '')
+    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
+    return { value: {
+      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: SHOWN } }),
+      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+    } }
+  })
+  const ui = await $.ui.mount(hostPane('terminal'))
+  await clock.advance(1)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(SHOWN)
+  expect(widths).toEqual(['60'])
+  await ui.unmount()
+})
+
+test('the component passes the document through on a surface that is not the terminal', { plugins: [HOST] }, async ($, on) => {
+  let calls = 0
+  on('process.run', () => {
+    calls += 1
+    return { deny: 'unexpected process' }
+  })
+  const ui = await $.ui.mount(hostPane('desktop'))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(SOURCE)
+  expect(calls).toBe(0)
+  await ui.unmount()
 })

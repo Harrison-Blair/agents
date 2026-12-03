@@ -106,6 +106,8 @@ The `mermaid-render` plugin draws Mermaid blocks in Claude Code's terminal.
 In an interactive reply, each closing fence displays its diagram while Claude
 continues writing. The saved transcript keeps the original Markdown. When you
 reopen a session, Claude draws the diagrams again at the terminal width.
+The plugin also draws a Markdown document for a second mod: its component
+`document` takes the text and a width. [Sidecar](#sidecar) uses it.
 
 The plugin bundles Termaid 0.14.1 and its MIT license. It needs Python 3.9 or
 later (`python3` or `python` on PATH). On Windows the streaming hook also
