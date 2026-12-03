@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { Plugin } from 'claude-code/testing'
+import type { Engine, Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const SOURCE = 'Before.\n``` mermaid\nflowchart LR\n A --> B\n```\nAfter.'
@@ -121,11 +121,11 @@ const HOST: Plugin = {
   },
 }
 
-function hostPane(surface: 'terminal' | 'desktop') {
+function hostPane(surface: 'terminal' | 'desktop', text = SOURCE, bodyColumns = 60) {
   return {
     plugin: 'host', surface, component: 'Pane', requestId: 'host',
     props: {
-      title: SOURCE, isFocused: false, bodyColumns: 60, placement: 'dock',
+      title: text, isFocused: false, bodyColumns, placement: 'dock',
       scroll: { offset: 0, bodyRows: 20 }, view: {},
     },
   } as const
@@ -158,5 +158,55 @@ test('the component passes the document through on a surface that is not the ter
   const ui = await $.ui.mount(hostPane('desktop'))
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe(SOURCE)
   expect(calls).toBe(0)
+  await ui.unmount()
+})
+
+// With its borders, this table is 52 columns wide: (10 + 3) + (35 + 3) + 1.
+// "Dock width" has 10 characters. The longest cell has 35 characters as Claude Code draws it.
+const TABLE = [
+  '| Setting | What it changes |',
+  '| --- | :-- |',
+  '| Dock width | The width for the pane \\| chat split |',
+  '| Limit | 45 percent |',
+].join('\n')
+
+function drawn($: Engine, on: On, surface: 'terminal' | 'desktop', text: string, bodyColumns: number) {
+  on('process.run', () => ({ deny: 'unexpected process' }))
+  return $.ui.mount(hostPane(surface, text, bodyColumns))
+}
+
+test('a table that is wider than the pane becomes one list for each row', { plugins: [HOST] }, async ($, on) => {
+  const ui = await drawn($, on, 'terminal', `Before.\n\n${TABLE}\n\nAfter.`, 51)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe([
+    'Before.',
+    '',
+    '- **Setting:** Dock width',
+    '- **What it changes:** The width for the pane | chat split',
+    '',
+    // The second row has a different marker. Claude Code draws two lists with the same marker as one list.
+    '* **Setting:** Limit',
+    '* **What it changes:** 45 percent',
+    '',
+    'After.',
+  ].join('\n'))
+  await ui.unmount()
+})
+
+test('a table that fits in the pane does not change', { plugins: [HOST] }, async ($, on) => {
+  const ui = await drawn($, on, 'terminal', TABLE, 52)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(TABLE)
+  await ui.unmount()
+})
+
+test('a wide table in a code block does not change', { plugins: [HOST] }, async ($, on) => {
+  const text = `~~~text\n${TABLE}\n~~~`
+  const ui = await drawn($, on, 'terminal', text, 20)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(text)
+  await ui.unmount()
+})
+
+test('a wide table does not change on a surface that is not the terminal', { plugins: [HOST] }, async ($, on) => {
+  const ui = await drawn($, on, 'desktop', TABLE, 20)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(TABLE)
   await ui.unmount()
 })

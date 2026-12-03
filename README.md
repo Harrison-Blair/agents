@@ -108,6 +108,9 @@ continues writing. The saved transcript keeps the original Markdown. When you
 reopen a session, Claude draws the diagrams again at the terminal width.
 The plugin also draws a Markdown document for a second mod: its component
 `document` takes the text and a width. [Sidecar](#sidecar) uses it.
+In the terminal, a table that is wider than that width shows as one list for
+each row. Claude Code draws a table for the width of the terminal, also in a
+pane that is narrower.
 
 The plugin bundles Termaid 0.14.1 and its MIT license. It needs Python 3.9 or
 later (`python3` or `python` on PATH). On Windows the streaming hook also
@@ -169,6 +172,7 @@ document. You can also ask Claude to show a document there.
   pane cuts the longest titles.
 - `mermaid-render` draws each document, so a Mermaid block shows as a diagram
   at the width of the pane. `sidecar` has no renderer of its own.
+- A table that is wider than the pane shows as one list for each row.
 - In the fullscreen layout, the pane docks beside the chat from 110 columns.
   On a narrower terminal, the chat names the command `/sidecar`. That command
   opens the document in the full window, and Esc closes it.
