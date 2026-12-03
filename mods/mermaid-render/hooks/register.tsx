@@ -51,6 +51,66 @@ async function displayAt($: EngineInterface, text: string, columns: number) {
   return text
 }
 
+const fence = /^\s*(`{3,}|~{3,})/
+const delimiterRow = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
+
+// The cells of a table row. A pipe after a backslash is text of the cell.
+function cellsOf(row: string) {
+  const inner = row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
+  return inner.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'))
+}
+
+// Claude Code draws a table for the width of the terminal, also in a pane
+// that is narrower. A table that does not fit in `columns` becomes one list
+// for each row. A table in a code block does not change.
+function listWideTables(text: string, columns: number) {
+  const lines = text.split('\n')
+  const out: string[] = []
+  let open = ''
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? ''
+    const mark = fence.exec(line)?.[1]
+    if (open) {
+      if (mark?.[0] === open[0] && mark.length >= open.length && /^\s*[`~]+\s*$/.test(line)) open = ''
+      out.push(line)
+      continue
+    }
+    if (mark) {
+      open = mark
+      out.push(line)
+      continue
+    }
+    const below = lines[i + 1] ?? ''
+    const names = line.includes('|') && delimiterRow.test(below) ? cellsOf(line) : []
+    if (names.length === 0 || cellsOf(below).length !== names.length) {
+      out.push(line)
+      continue
+    }
+    let end = i + 2
+    while (end < lines.length && lines[end]?.trim() && lines[end]?.includes('|')) end++
+    const rows = lines.slice(i + 2, end).map(cellsOf)
+    // Each column is as wide as its longest cell, with one space on each side and one border.
+    const width = names.reduce(
+      (sum, name, at) => sum + Math.max(3, [...name].length, ...rows.map(row => [...(row[at] ?? '')].length)) + 3,
+      1,
+    )
+    if (width <= columns) {
+      out.push(...lines.slice(i, end))
+    } else {
+      const indent = /^\s*/.exec(line)?.[0] ?? ''
+      // Claude Code draws two lists with the same marker as one list, with no empty line between them.
+      // The marker changes with each row, so each row is a list of its own.
+      out.push(rows.map((row, nth) =>
+        names.map((name, at) =>
+          `${indent}${nth % 2 ? '*' : '-'} ${name ? `**${name}:** ` : ''}${row[at] ?? ''}`.trimEnd(),
+        ).join('\n'),
+      ).join('\n\n'))
+    }
+    i = end - 1
+  }
+  return out.join('\n')
+}
+
 export const register: Register = on => {
   // A live row keeps MessageDisplay's drawing, even after a resize. The
   // response append and its terminal row share the same transcript UUID.
@@ -81,10 +141,13 @@ export const register: Register = on => {
   })
   // Another mod draws a Markdown document through this component, so that
   // each Mermaid block has one renderer. `columns` is the width it draws into.
+  // A table that is wider than `columns` becomes lists.
   on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e) => {
     const { Markdown } = $.ui.resolve(e)
-    const { text, columns } = e.props
-    const isDrawn = e.surface === 'terminal' && mermaidFence.test(text)
+    const { columns } = e.props
+    const isTerminal = e.surface === 'terminal'
+    const text = isTerminal ? listWideTables(e.props.text, columns) : e.props.text
+    const isDrawn = isTerminal && mermaidFence.test(text)
     return <Markdown text={isDrawn ? await displayAt($, text, columns) : text} />
   })
 }
