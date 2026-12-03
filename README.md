@@ -382,6 +382,11 @@ After the steps, setup prints the list `mods:` with one line for each mod in
 catalog `harrison-blair`, and `not installed` when it does not. For this list,
 setup runs `claude plugin list --json` one time. Sync does not print the list.
 
+In a terminal, setup and uninstall end with the line
+`Press any button to continue...` and wait for one key. Thus a window that
+closes with the script stays open. Without a terminal, for example in CI or
+with the output in a file, they do not wait. Sync never waits.
+
 Setup reports each step; sync is quiet on stdout and prints only warnings. One
 run happens at a time: each holds `.sync.lock` in the clone, a directory
 reclaimed only once it is older than ten minutes. A sync that finds the lock

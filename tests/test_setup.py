@@ -8,6 +8,7 @@ boundaries are simulated; native junction behavior needs a Git Bash smoke test.
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
 import tempfile
@@ -1270,6 +1271,8 @@ link_claude_skills "$1"
         result = self.run_setup()
         self.assertIn("mods:\n  alpha: installed\n  beta: not installed\n", result.stdout)
         self.assertEqual(self.claude_calls(), [self.install_call(), "plugin list --json"])
+        # The run has no terminal, so it does not wait for a key.
+        self.assertNotIn("Press any button", result.stdout)
 
     def test_sync_does_not_ask_claude_code_for_the_mods(self):
         self.add_mod("alpha")
@@ -1291,6 +1294,63 @@ link_claude_skills "$1"
         self.assertNotIn("mods:", result.stdout)
         self.assertIn("warn: could not read the plugins of Claude Code", result.stderr)
         self.assertIn("the plugin list is locked", result.stderr)
+
+    def run_in_terminal(self, mode, shell, key=None):
+        """Run the script with a terminal. Return its output and its exit code.
+
+        With a key, wait for the prompt, check that the run waits, then send the key.
+        """
+        import pty
+
+        pid, terminal = pty.fork()
+        if pid == 0:
+            os.execvpe(shell, [shell, str(self.script), mode], self.env)
+        output = b""
+        prompt = b"Press any button to continue..."
+        sent = False
+        try:
+            while True:
+                ready, _, _ = select.select([terminal], [], [], 30)
+                self.assertTrue(ready, "no output for 30 seconds: %r" % output)
+                try:
+                    data = os.read(terminal, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                output += data
+                if key is not None and not sent and prompt in output:
+                    # The run waits: it has not ended, and it does not hold the lock.
+                    time.sleep(0.5)
+                    self.assertEqual(os.waitpid(pid, os.WNOHANG), (0, 0))
+                    self.assertFalse((self.repo / ".sync.lock").exists())
+                    os.write(terminal, key)
+                    sent = True
+        finally:
+            os.close(terminal)
+        status = os.waitpid(pid, 0)[1]
+        return output.decode(), os.waitstatus_to_exitcode(status)
+
+    @unittest.skipIf(os.name == "nt", "the test needs a pseudo-terminal")
+    def test_in_a_terminal_setup_and_uninstall_wait_for_one_key_at_the_end(self):
+        shells = ["bash"] + (["dash"] if shutil.which("dash") else [])
+        for shell in shells:
+            for mode in ("setup", "--uninstall"):
+                with self.subTest(shell=shell, mode=mode):
+                    # One key with no Enter ends the wait.
+                    output, code = self.run_in_terminal(mode, shell, key=b"x")
+                    self.assertEqual(code, 0, output)
+                    self.assertTrue(
+                        output.rstrip().endswith("Press any button to continue..."), output
+                    )
+                    # The key is not shown.
+                    self.assertNotIn("...x", output)
+
+    @unittest.skipIf(os.name == "nt", "the test needs a pseudo-terminal")
+    def test_in_a_terminal_sync_does_not_wait_for_a_key(self):
+        output, code = self.run_in_terminal("--sync", "bash")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("Press any button", output)
 
     def set_dependencies(self, *names):
         """Write the manifest of the plugin with this dependency list."""
