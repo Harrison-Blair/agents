@@ -66,7 +66,8 @@ test('mermaid-render draws a shown document one column narrower than the pane', 
   const ui = await $.ui.mount(pane(60))
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('# Plan\n\nStep one.')
   expect(seen.columns).toEqual([59])
-  expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+  // One document has one tab.
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan '])
   await ui.unmount()
 })
 
@@ -82,6 +83,24 @@ test('the tool refuses a file that the display area cannot show', async ($, on) 
     expect(ran.deny).toContain(reason)
   }
   expect(seen.opens).toEqual([])
+})
+
+type Drawn = { type: string; props?: Record<string, unknown>; children?: Drawn[] }
+
+test('the tab row stays at the first row of the pane while the document scrolls', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  for (const offset of [0, 30]) {
+    const ui = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, scroll: { offset, bodyRows: 20 } } })
+    const parts = ((await ui.drawn()) as Drawn).children ?? []
+    const tabRow = parts.findIndex(part => JSON.stringify(part).includes('"Button"'))
+    expect(parts[tabRow]?.props).toMatchObject({ position: 'absolute', top: offset })
+    // The tab row is after the document, so it paints over the rows that scroll below it.
+    expect(tabRow).toBeGreaterThan(parts.findIndex(part => part.type === 'Markdown'))
+    // Four empty rows hold the place of the tab row at the start of the document.
+    expect(parts[0]).toEqual({ type: 'Box', props: { height: 4 } })
+    await ui.unmount()
+  }
 })
 
 test('each document has a tab, and a press shows that document', async ($, on) => {
