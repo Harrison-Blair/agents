@@ -42,6 +42,7 @@ REPO=""
 [ -f "$0" ] && REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 LOCK=""
 STAMP=""
+DEPS_RECORD=""
 MODE=setup
 FORCE=0
 LOCK_HELD=0
@@ -310,14 +311,38 @@ run_plugin_install() {
   { claude plugin install "$PLUGIN" --marketplace "$REPO" >/dev/null; } 2>&1
 }
 
+# The dependency list in the manifest of the plugin, as one line of JSON;
+# nothing when the plugin has no dependency.
+plugin_deps() {
+  local py=""
+  if command -v python3 >/dev/null 2>&1; then py=python3
+  elif command -v python >/dev/null 2>&1; then py=python
+  fi
+  [ -n "$py" ] || return 1
+  # No print: on Windows it ends a line with CR LF.
+  "$py" -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    deps = json.load(handle).get("dependencies")
+if deps:
+    sys.stdout.write(json.dumps(deps))
+' "$REPO/plugins/$PLUGIN/.claude-plugin/plugin.json"
+}
+
 # Claude Code: the plugin, then ~/.claude/skills. Setup always installs the
-# plugin. --sync installs it only while old links remain, because a pull is
-# enough to update a plugin that Claude Code loads in place.
+# plugin. A pull is enough to update a plugin that Claude Code loads in place,
+# but only an install adds a new dependency of the plugin. So --sync installs
+# the plugin while old links remain, and when the dependency list differs from
+# DEPS_RECORD: the list at the last successful install by this clone. With no
+# record, the recorded list is empty.
 setup_claude() {
-  local installed=0
-  if [ "$MODE" != --sync ] || [ -n "$(old_claude_links)" ]; then
+  local installed=0 deps
+  deps="$(plugin_deps)"
+  if [ "$MODE" != --sync ] || [ -n "$(old_claude_links)" ] ||
+    [ "$deps" != "$(cat "$DEPS_RECORD" 2>/dev/null)" ]; then
     install_plugin && installed=1
   fi
+  [ "$installed" = 1 ] && printf '%s\n' "$deps" > "$DEPS_RECORD"
   link_claude_skills "$installed"
 }
 
@@ -1341,6 +1366,7 @@ uninstall() {
   agents="$(unix_path "$AGENTS_SKILLS")"
   echo "repo: $REPO"
   remove_plugin || catalog_left=1
+  rm -f "${DEPS_RECORD:?}"
   if [ "$(link_target "$root")" = "$agents" ]; then
     # The pre-split whole-directory link; unlinking leaves the shared dir whole.
     unlink_dir "$root" && echo "removed: $root"
@@ -1396,6 +1422,7 @@ main() {
   looks_like_clone "$REPO" || bootstrap "$@" || exit 1
   LOCK="$REPO/.sync.lock"
   STAMP="$REPO/.sync-stamp"
+  DEPS_RECORD="$REPO/.plugin-deps"
   if ! acquire_lock; then
     # --sync runs at session start and must never fail one.
     [ "$MODE" = --sync ] && exit 0

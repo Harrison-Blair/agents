@@ -204,10 +204,10 @@ needed.
 That run installs one session-start hook per harness (Pi gets an extension
 instead), and the hook runs `scripts/setup.sh --sync` from this clone at each
 session start. Sync does everything setup does, except that it installs the
-Claude Code plugin only while a link of an older setup remains (see below). So
-later changes -- new skills, an edited `global/AGENTS.md` or hook template --
-arrive on their own; setup is needed again after moving or re-cloning the repo,
-and when the plugin step of the last setup was skipped or failed. After you
+Claude Code plugin only in two cases (see below). So later changes arrive on
+their own: new skills, a new dependency of the plugin, an edited
+`global/AGENTS.md` or hook template. Run setup again only after you move or
+re-clone the repo. After you
 move the clone, run
 `scripts/setup.sh` from the new path: it also replaces the Claude Code catalog
 that still names the old path. To sync by hand:
@@ -235,9 +235,17 @@ absent:
   Code 2.1.275 or later. The one command adds the catalog `harrison-blair` from
   the clone and installs `hb` and its dependency `mermaid-render`. Claude Code
   loads both in place from the clone, so a pull is enough to update them.
-  - Setup runs the command at each run. Sync runs it only while a link that an
-    older setup made remains in `~/.claude/skills`; with none left, sync does
-    not start `claude`.
+  - Setup runs the command at each run. Sync runs it in two cases only. In all
+    other cases, sync does not start `claude`.
+    - A link that an older setup made remains in `~/.claude/skills`.
+    - The dependency list of `hb` differs from the list in `.plugin-deps`.
+  - A pull does not install a new dependency of `hb`. Claude Code does not
+    load `hb` when one of its dependencies is absent. Thus sync runs the
+    install command one time after a pull adds a dependency.
+  - After each successful install, setup and sync write the dependency list of
+    `hb` to `.plugin-deps` in the clone. Git ignores that file. With no file,
+    the recorded list is empty. A setup from before this record wrote no file.
+    Thus the first sync on such a machine runs the install command one time.
   - After a successful install, the links that an older setup made are removed
     and reported as `removed`: each link in `~/.claude/skills` to a skill of
     this clone, and the `mermaid-render` mod link. An older whole-directory
@@ -247,12 +255,12 @@ absent:
   - Without `claude` on the `PATH`, the step prints one `skip:` line and the
     old links stay.
   - When the install fails, setup warns with the reason that `claude` gave and
-    the old links stay, so Claude Code loses no skill. While old links remain,
-    each sync tries the install again and prints the warning again.
-  - On a machine that has no old link, sync does not install the plugin. Run
-    `scripts/setup.sh` again when `claude` is on the `PATH`, or after you
-    correct the cause of a failed install. Until then Claude Code has no skill,
-    mod, or theme of this repository.
+    the old links stay, so Claude Code loses no skill. A failed install does
+    not fail a sync, and it does not change `.plugin-deps`.
+  - Until an install succeeds, each sync tries the install again and prints the
+    warning again. That is also true on a machine that has no old link,
+    because `hb` has a dependency. Until then Claude Code has no skill, mod, or
+    theme of this repository.
   - Claude Code refuses a catalog named `harrison-blair` that it already has
     from a different source: a second clone that still exists, or GitHub. Setup
     then warns and changes nothing. To use this clone in its place, run
@@ -424,6 +432,7 @@ the `AGENTS.md` links and managed copies (the harness files only while
 `~/.agents/AGENTS.md` is this clone's), the command wrappers in `~/.local/bin`
 that run its skills' commands, the hook entries running that clone's `--sync`,
 and Claude's and Cursor's `statusLine` when it runs that clone's statusline.
+It also deletes the record `.plugin-deps` in that clone.
 Codex's `[tui].status_line` is kept. It never removes a real directory, a
 link pointing anywhere else, a hook this repo did not write, or an entry for a
 different clone -- including a dead one, which belongs to whoever owns it. The
