@@ -8,8 +8,8 @@ Windows (Git Bash). One clone per machine is the source of truth. Machine-local
 skills can live alongside its links.
 
 The folder `plugins/hb` is a plugin named `hb`, in a catalog named
-`harrison-blair`. Claude Code gets the skills, the `mermaid-render` mod, and
-the Urple color theme from it, and a machine with no clone can install it on
+`harrison-blair`. Claude Code gets the skills, the mods `mermaid-render` and
+`sidecar`, and the Urple color theme from it, and a machine with no clone can install it on
 its own; see [The hb plugin](#the-hb-plugin).
 
 ## Layout
@@ -28,7 +28,7 @@ hooks/claude.json        SessionStart entry merged into ~/.claude/settings.json
 hooks/codex.json         SessionStart entry merged into ~/.codex/hooks.json
 hooks/cursor.json        sessionStart entry merged into ~/.cursor/hooks.json
 pi/<name>/               Pi extensions (agents-autopull, ask-user-question, mermaid, statusline), linked into ~/.pi/agent/extensions
-mods/<name>/             Claude Code mods (mermaid-render), each one a plugin in the Claude Code catalog
+mods/<name>/             Claude Code mods (mermaid-render, sidecar), each one a plugin in the Claude Code catalog
 statusline/              statusline renderer and its shared config.json
 scripts/setup.sh         one-time setup, and the --sync command the hooks run
 ```
@@ -40,7 +40,7 @@ it for Claude Code and for Codex.
 
 | Harness | What the plugin gives |
 | --- | --- |
-| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependency `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams). |
+| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar). |
 | Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
@@ -59,7 +59,7 @@ the Codex plugin is also installed on such a machine, codex-cli 0.170.0 lists
 each of the 7 skills two times, with the same name.
 
 On a machine with no clone, install the plugin from GitHub. That gives the
-skills and, in Claude Code, the mod and the theme. The global instructions, the
+skills and, in Claude Code, the mods and the theme. The global instructions, the
 hooks, the statusline, and the Pi extensions need a clone and setup.
 
 Claude Code 2.1.275 or later, from a shell:
@@ -74,8 +74,8 @@ Or in a session:
 /plugin install hb --marketplace Harrison-Blair/agents
 ```
 
-The one command adds the catalog and installs `hb` and its dependency
-`mermaid-render`.
+The one command adds the catalog and installs `hb` and its dependencies
+`mermaid-render` and `sidecar`.
 
 Codex:
 
@@ -150,6 +150,40 @@ terminal's font substitution or display hardware.
 A nonzero exit means at least one observation failed or could not be verified.
 Use `--harness claude --case class` to repeat one case. Use `--help` for the other
 harness and case names. The report preserves each run separately.
+
+### Sidecar
+
+The `sidecar` plugin gives Claude Code a display area: a pane beside the chat
+that shows a Markdown document. Claude puts each plan there. Claude also puts
+there a document that is complete in itself, is longer than about 15 lines, and
+that you will probably read again. The chat keeps a short note that names the
+document. You can also ask Claude to show a document there.
+
+- Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
+  `<project>` is the name that Claude Code gives the project in
+  `~/.claude/projects/`. Claude can also show a Markdown file that exists.
+- Each document of a session has a tab. When Claude writes or edits the file,
+  the pane shows the new text.
+- `mermaid-render` draws each document, so a Mermaid block shows as a diagram
+  at the width of the pane. `sidecar` has no renderer of its own.
+- In the fullscreen layout, the pane docks beside the chat from 110 columns.
+  On a narrower terminal, the chat names the command `/sidecar`. That command
+  opens the document in the full window, and Esc closes it.
+- `/sidecar` also opens the pane again after you close it.
+- A new session starts with an empty display area. The files stay, and
+  uninstall does not remove `~/.claude/sidecar/`.
+
+Limits:
+
+- The mod needs the event `tool.run`. Claude Code 2.1.334 has it, and 2.1.311
+  does not. The mod is tested on Linux with Claude Code 2.1.334 and 2.1.335.
+- The display area accepts a `.md` file of at most 100,000 characters.
+- Claude Code decides the width from which it docks a pane that you did not
+  open. Its documentation gives 144 columns, and 110 columns after you opened
+  the pane one time. In a test, the pane docked at 119 columns.
+- Not handled: edits and comments in the pane, document history, a file that a
+  different program changes, the documents of a resumed session, and the
+  desktop app, VS Code, and mobile.
 
 ### Theme
 
@@ -235,8 +269,9 @@ absent:
 - Installs the plugin `hb` for Claude Code when the `claude` command is on the
   `PATH`: `claude plugin install hb --marketplace <clone>`, which needs Claude
   Code 2.1.275 or later. The one command adds the catalog `harrison-blair` from
-  the clone and installs `hb` and its dependency `mermaid-render`. Claude Code
-  loads both in place from the clone, so a pull is enough to update them.
+  the clone and installs `hb` and its dependencies `mermaid-render` and
+  `sidecar`. Claude Code loads them in place from the clone, so a pull is enough
+  to update them.
   - Setup runs the command at each run. Sync runs it in two cases only. In all
     other cases, sync does not start `claude`.
     - A link that an older setup made remains in `~/.claude/skills`.
@@ -441,7 +476,8 @@ different clone -- including a dead one, which belongs to whoever owns it. The
 clone itself stays; delete it afterwards if you want it gone.
 
 For the plugin, uninstall runs `claude plugin uninstall hb@harrison-blair
---prune -y`, which also removes the dependency `mermaid-render`, and then
+--prune -y`, which also removes the dependencies `mermaid-render` and
+`sidecar`, and then
 `claude plugin marketplace remove harrison-blair`. A catalog `harrison-blair`
 from a different source is not from that clone: it stays with its plugins and
 is reported as `kept`. Without `claude` on the `PATH`, uninstall prints one

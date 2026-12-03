@@ -1,0 +1,179 @@
+import { expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+const FOLDER = '/home/u/.claude/sidecar/-home-u-app'
+const PLAN = `${FOLDER}/plan.md`
+const NOTES = `${FOLDER}/notes.md`
+const SHOW = 'mcp__sidecar__show'
+
+function pane(bodyColumns: number) {
+  return {
+    plugin: 'sidecar', surface: 'terminal', component: 'Pane', requestId: 'sidecar',
+    props: {
+      title: 'Sidecar', isFocused: false, bodyColumns, placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 }, view: {},
+    },
+  } as const
+}
+
+// Stands for the engine and for the mod mermaid-render. Records what the mod asked of each.
+// The model calls the tool.
+function show($: Engine, path: string, title: string) {
+  return $.tool.run({ tool: SHOW, tool_use_id: 'call', path, title })
+}
+
+// The person types the command in a terminal of this width.
+function command(columns: number) {
+  return {
+    command: 'sidecar', args: '', origin: { kind: 'composer' },
+    presentation: { isFullscreen: true, columns },
+  } as const
+}
+
+function engine(on: On, files: Record<string, string>, isPlaced = true) {
+  const seen = { opens: [] as unknown[], columns: [] as number[], reads: [] as string[] }
+  on('fs.read', (_, e) => {
+    seen.reads.push(e.path)
+    const text = files[e.path]
+    return text === undefined ? { deny: 'no such file' } : { value: text }
+  })
+  on('ui.open', (_, e) => {
+    seen.opens.push(e)
+    return { value: isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'the terminal is narrow' } }
+  })
+  on('ui.render', { plugin: 'mermaid-render', component: 'document' }, ($, e) => {
+    const { Markdown } = $.ui.resolve(e)
+    seen.columns.push(e.props.columns)
+    return <Markdown text={e.props.text} />
+  })
+  on('tool.call', () => ({ result: {} }))
+  return seen
+}
+
+test('mermaid-render draws a shown document at the width of the pane', async ($, on) => {
+  const seen = engine(on, { [PLAN]: '# Plan\n\nStep one.' })
+  const ran = await show($, PLAN, 'Plan')
+  expect(ran.result).toBe('The display area shows "Plan".')
+  expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar' }])
+
+  const ui = await $.ui.mount(pane(60))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('# Plan\n\nStep one.')
+  expect(seen.columns).toEqual([60])
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+  await ui.unmount()
+})
+
+test('the tool refuses a file that the display area cannot show', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'x'.repeat(100_001), '/home/u/app/main.py': 'print()' })
+  for (const [path, reason] of [
+    ['plan.md', 'is not the absolute path of a .md file'],
+    ['/home/u/app/main.py', 'is not the absolute path of a .md file'],
+    [`${FOLDER}/gone.md`, 'cannot read'],
+    [PLAN, 'has 100001 characters'],
+  ] as const) {
+    const ran = await show($, path, 'Plan')
+    expect(ran.deny).toContain(reason)
+  }
+  expect(seen.opens).toEqual([])
+})
+
+test('each document has a tab, and a press shows that document', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  // A second call for a shown file keeps one tab for it.
+  await show($, NOTES, 'Notes')
+
+  const ui = await $.ui.mount(pane(60))
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual(['Plan', 'Notes'])
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
+  await ui.press({ key: PLAN })
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await ui.unmount()
+})
+
+test('an edit of a shown file changes the document, and other files are not read', async ($, on) => {
+  const files = { [PLAN]: 'First text.' }
+  const seen = engine(on, files)
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(60))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('First text.')
+
+  files[PLAN] = 'Second text.'
+  await $.tool.call({ tool: 'Edit', file_path: PLAN, old_string: 'First', new_string: 'Second' })
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Second text.')
+
+  await $.tool.call({ tool: 'Write', file_path: '/home/u/app/README.md', content: 'x' })
+  expect(seen.reads).toEqual([PLAN, PLAN])
+  await ui.unmount()
+})
+
+test('on a narrow terminal the result names the command, and the command opens the full window', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.' }, false)
+  const ran = await show($, PLAN, 'Plan')
+  expect(ran.result).toContain('/sidecar opens "Plan"')
+
+  await $.command.run(command(109))
+  expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true })
+})
+
+test('a pane that the fullscreen terminal moved above the prompt draws one line', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
+
+  const narrow = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
+  expect((await narrow.find({ type: 'Text' }))?.text).toBe('Plan: /sidecar opens the document in the full window.')
+  expect(await narrow.find({ type: 'Markdown' })).toBeUndefined()
+  await narrow.unmount()
+
+  // The main screen has no dock: the pane above the prompt is the display area.
+  const main = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: false } })
+  expect((await main.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await main.unmount()
+})
+
+test('from 110 columns the command opens the pane beside the chat, with the newest text', async ($, on) => {
+  const files = { [PLAN]: 'First text.' }
+  const seen = engine(on, files)
+  await show($, PLAN, 'Plan')
+  files[PLAN] = 'Second text.'
+
+  await $.command.run(command(110))
+  expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar' })
+  const ui = await $.ui.mount(pane(48))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Second text.')
+  await ui.unmount()
+})
+
+test('the command says when the session has no document', async ($, on) => {
+  const seen = engine(on, {})
+  expect((await $.command.run(command(200))).text).toBe('Sidecar has no document in this session.')
+  expect(seen.opens).toEqual([])
+})
+
+test('the system prompt gives the rule and the document folder of the project', async ($, on) => {
+  const paths = [
+    '/home/u/.claude/projects/-home-u-app/s1.jsonl',
+    'C:\\Users\\u\\.claude\\projects\\C--Users-u-app\\s1.jsonl',
+    // A subagent has its transcript below the session folder.
+    '/home/u/projects/.claude/projects/-home-u-app/s1/subagents/a1.jsonl',
+  ]
+  let asked = 0
+  on('session.info', () => ({ value: { transcriptPath: paths[asked++] } }))
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' }] }))
+
+  const input = {
+    model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [],
+  } as const
+  const first = (await $.prompt.compose(input)).sections
+  expect(first.map(section => section.id)).toEqual(['intro', 'sidecar:rule'])
+  expect(first[1]?.scope).toBe('session')
+  expect(first[1]?.text).toContain('Always use it for a plan.')
+  expect(first[1]?.text).toContain(`Put a new document in ${FOLDER}.`)
+  expect((await $.prompt.compose(input)).sections[1]?.text)
+    .toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
+  expect((await $.prompt.compose(input)).sections[1]?.text)
+    .toContain('Put a new document in /home/u/projects/.claude/sidecar/-home-u-app.')
+})

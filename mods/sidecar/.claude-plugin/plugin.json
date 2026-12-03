@@ -1,0 +1,11 @@
+{
+  "name": "sidecar",
+  "description": "Show plans and long documents in a pane beside the chat",
+  "author": {
+    "name": "Harrison Blair"
+  },
+  "types": "./types/index.d.ts",
+  "dependencies": [
+    "mermaid-render"
+  ]
+}

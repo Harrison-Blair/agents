@@ -133,6 +133,7 @@ jobs:
           printf '%s\n' "$plugins"
           printf '%s\n' "$plugins" | grep -F '"id": "hb@harrison-blair"'
           printf '%s\n' "$plugins" | grep -F '"id": "mermaid-render@harrison-blair"'
+          printf '%s\n' "$plugins" | grep -F '"id": "sidecar@harrison-blair"'
           bash scripts/setup.sh --uninstall
           left="$(claude plugin list --json)"
           catalogs="$(claude plugin marketplace list --json)"
