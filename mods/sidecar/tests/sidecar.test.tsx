@@ -134,6 +134,18 @@ test('a document that fits in the pane has no scroll bar', async ($, on) => {
   await ui.unmount()
 })
 
+// The mobile app and VS Code have no `Client` element. They draw an empty Box for it.
+test('a surface with no Client element draws the document and its tab', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  for (const surface of ['mobile', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...pane(60), surface })
+    expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+    expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan '])
+    await ui.unmount()
+  }
+})
+
 // The test kit of Claude Code 2.1.334 cannot answer `$.ui.scroll`, so no test sees the scroll that a press asks for.
 // The scroll bar asks for an element at the first row of the window. This test checks the row of each such element.
 test('the pane has a mark at each row that the scroll bar can ask for', async ($, on) => {

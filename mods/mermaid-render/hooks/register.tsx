@@ -71,7 +71,7 @@ function listWideTables(text: string, columns: number) {
     const line = lines[i] ?? ''
     const mark = fence.exec(line)?.[1]
     if (open) {
-      if (mark?.[0] === open[0] && mark.length >= open.length && /^\s*[`~]+\s*$/.test(line)) open = ''
+      if (mark && mark[0] === open[0] && mark.length >= open.length && /^\s*[`~]+\s*$/.test(line)) open = ''
       out.push(line)
       continue
     }
