@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { Elements, EngineInterface, Register } from 'claude-code'
 
 const PANE = 'sidecar'
 const TITLE = 'Sidecar'
@@ -153,7 +153,8 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Client, Text } = $.ui.resolve(e)
+    // The types give `Client` to the terminal and the desktop app. Each other surface draws an empty Box for it.
+    const { Box, Button, Client, Text } = $.ui.resolve(e) as Elements['terminal']
     const list = await read($, docs)
     const path = await read($, shown)
     const doc = list.find(one => one.path === path)
