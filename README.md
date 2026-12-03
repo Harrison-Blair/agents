@@ -157,10 +157,15 @@ harness and case names. The report preserves each run separately.
 ### Sidecar
 
 The `sidecar` plugin gives Claude Code a display area: a pane beside the chat
-that shows a Markdown document. Claude puts each plan there. Claude also puts
-there a document that is complete in itself, is longer than about 15 lines, and
-that you will probably read again. The chat keeps a short note that names the
+that shows a Markdown document. The chat keeps a short note that names the
 document. You can also ask Claude to show a document there.
+
+The rule for when Claude uses the pane is the section "Display area" of
+`global/AGENTS.md`. Claude puts there each answer that is a document, such as
+a plan, a review, or a comparison, and other text that is longer than about 15
+lines. The description of the tool gives Claude the procedure and the document
+folder of the project. The mod adds no text to the system prompt. Without the
+global instructions, Claude uses the pane only when you ask for it.
 
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
