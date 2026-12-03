@@ -43,6 +43,7 @@ function rule(folder: string) {
 }
 
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
+// The button of a tab is its title with one space on each side, so the pointer highlights only that.
 // All tabs stay in one row. Titles that do not fit are cut, the longest first.
 function tabsOf(list: { path: string; title: string }[], width: number) {
   let cap = Math.max(...list.map(one => [...one.title].length))
@@ -177,9 +178,13 @@ export const register: Register = on => {
             <Box>
               <Text> </Text>
               {tabs.map(tab => (
-                <Button key={tab.path} plain onPress={() => select(tab.path)}>
-                  <Text dimColor={tab.path !== path}>│ <Text bold={tab.path === path}>{tab.label}</Text> │ </Text>
-                </Button>
+                <Box key={tab.path}>
+                  <Text dimColor={tab.path !== path}>│</Text>
+                  <Button key={tab.path} plain dimColor={tab.path !== path} onPress={() => select(tab.path)}>
+                    <Text bold={tab.path === path}>{` ${tab.label} `}</Text>
+                  </Button>
+                  <Text dimColor={tab.path !== path}>│ </Text>
+                </Box>
               ))}
             </Box>
             <Box>
