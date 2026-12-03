@@ -38,8 +38,11 @@ function procedure(folder: string) {
 
 // The rows of the document as the pane last drew it. The ruler measures them.
 let contentRows = 0
+// The first row of the document that is in view. The mod moves the document below the tab row.
+// The window of Claude Code stays at the first row of the pane, so the tab row and the scroll bar do not move.
+let top = 0
 
-// The tab row and the empty row below it. They stay at the top of the pane while the document scrolls.
+// The tab row and the empty row below it.
 const TAB_ROWS = 4
 
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
@@ -140,15 +143,26 @@ export const register: Register = on => {
   // The two modules of the scroll bar post here. Claude Code sends clicks and drags to them
   // also while a question dialog is open. It sends no wheel and no keys to the pane then.
   on('ui.message', async ($, e) => {
-    const data = (e.data ?? {}) as { rows?: unknown; page?: unknown; at?: unknown }
-    if (e.element === 'pane-ruler' && typeof data.rows === 'number') {
-      contentRows = data.rows
-      $.ui.invalidate('ui.render')
-    } else if (e.element === 'pane-bar' && (data.page === 1 || data.page === -1)) {
-      await $.ui.scroll({ in: PANE, to: { key: data.page === 1 ? 'pane-next' : 'pane-prev' }, block: 'start' })
-    } else if (e.element === 'pane-bar' && Number.isInteger(data.at)) {
-      await $.ui.scroll({ in: PANE, to: { key: `pane-at-${data.at}` }, block: 'start' })
-    }
+    const data = (e.data ?? {}) as { rows?: unknown; top?: unknown }
+    if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
+    else if (e.element === 'pane-bar' && typeof data.top === 'number') top = data.top
+    else return {}
+    $.ui.invalidate('ui.render')
+    return {}
+  })
+
+  // The wheel and the scroll keys ask Claude Code to move its window. The mod moves the document instead.
+  // Claude Code moves its window when the mod did not measure the document, or the document fits.
+  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    const viewRows = e.bodyRows - TAB_ROWS
+    const last = contentRows - viewRows
+    if (last <= 0) return next(e)
+    // Only the wheel gives a pointer. A page key asks for the rows of the window, and the mod moves one page.
+    // One page keeps two rows of the page before it. Home and End ask for all rows of the pane.
+    const rows = Math.abs(e.by)
+    const step = e.pointer ? rows : rows >= e.contentRows ? last : rows >= e.bodyRows ? Math.max(1, viewRows - 2) : rows
+    top = Math.max(0, Math.min(last, top + Math.sign(e.by) * step))
+    $.ui.invalidate('ui.render')
     return {}
   })
 
@@ -177,27 +191,15 @@ export const register: Register = on => {
       await refresh($, next)
       await update($, shown, () => next)
     }
-    const { offset, bodyRows } = e.props.scroll
-    // The last offset of the window. The document fits when this is 0.
-    const last = Math.max(0, contentRows - bodyRows)
-    const track = Math.max(1, bodyRows - 2)
-    // One page keeps two rows of the page before it.
-    const page = Math.max(1, bodyRows - TAB_ROWS - 2)
-    // The mod cannot set the offset of the window. It can bring an element to the first row.
-    // Each mark is an element at a row that the scroll bar can ask for.
-    const marks = last === 0 ? [] : [
-      { key: 'pane-prev', top: Math.max(0, offset - page) },
-      { key: 'pane-next', top: Math.min(last, offset + page) },
-      ...Array.from({ length: track }, (_, at) => ({
-        key: `pane-at-${at}`, top: track === 1 ? 0 : Math.round((last * at) / (track - 1)),
-      })),
-    ]
+    const { bodyRows } = e.props.scroll
+    // The rows of the pane below the tab row.
+    const viewRows = bodyRows - TAB_ROWS
+    // The last row that can be the first row in view. The document fits when this is 0.
+    const last = Math.max(0, contentRows - viewRows)
+    top = Math.min(top, last)
     return (
-      <Box flexDirection="column" paddingLeft={1} paddingRight={2}>
-        <Box height={TAB_ROWS} />
-        {body}
-        {/* The last child paints over the document, at the first row of the window. */}
-        <Box position="absolute" top={offset} left={1} width={width} flexDirection="column">
+      <Box flexDirection="column" paddingRight={2}>
+        <Box height={TAB_ROWS} paddingLeft={1} flexDirection="column">
           <Box>
             <Text> </Text>
             {tabs.map(tab => (
@@ -205,7 +207,6 @@ export const register: Register = on => {
                 <Text dimColor={tab.path !== path}>{`╭${'─'.repeat(tab.span)}╮ `}</Text>
               </Box>
             ))}
-            <Text>{' '.repeat(rest)}</Text>
           </Box>
           <Box>
             <Text> </Text>
@@ -218,7 +219,6 @@ export const register: Register = on => {
                 <Text dimColor={tab.path !== path}>│ </Text>
               </Box>
             ))}
-            <Text>{' '.repeat(rest)}</Text>
           </Box>
           <Box>
             <Text dimColor>─</Text>
@@ -232,17 +232,21 @@ export const register: Register = on => {
             ))}
             <Text dimColor>{'─'.repeat(rest)}</Text>
           </Box>
-          <Text>{' '.repeat(width)}</Text>
         </Box>
-        {marks.map(mark => (
-          <Box key={mark.key} position="absolute" top={mark.top} left={0} width={1} height={1} />
-        ))}
-        <Box position="absolute" top={0} bottom={0} left={0} width={1}>
-          <Client key="pane-ruler" module="./ruler.tsx" width={1} height="100%" />
+        {/* This Box cuts the document at the rows of the pane. The document moves up in it. */}
+        <Box flexDirection="column" overflow="hidden" height={last > 0 ? viewRows : undefined}>
+          <Box flexDirection="column" flexShrink={0} marginTop={0 - top} paddingLeft={1}>
+            {body}
+            <Box position="absolute" top={0} bottom={0} left={0} width={1}>
+              <Client key="pane-ruler" module="./ruler.tsx" width={1} height="100%" />
+            </Box>
+          </Box>
         </Box>
+        {/* Claude Code sends an arrow key as a scroll step only when the pane has more rows than the window. */}
+        {last > 0 && <Box height={1} />}
         {last > 0 && (
-          <Box position="absolute" top={offset} right={0} width={1}>
-            <Client key="pane-bar" module="./bar.tsx" props={{ offset, bodyRows, contentRows }} width={1} height={bodyRows} />
+          <Box position="absolute" top={0} right={0} width={1}>
+            <Client key="pane-bar" module="./bar.tsx" props={{ top, viewRows, contentRows, barRows: bodyRows }} width={1} height={bodyRows} />
           </Box>
         )}
       </Box>

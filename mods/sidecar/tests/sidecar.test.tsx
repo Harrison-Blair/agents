@@ -68,7 +68,8 @@ test('mermaid-render draws a shown document three columns narrower than the pane
   // One empty column is before the document. One empty column and the scroll bar are after it.
   expect(new Set(seen.columns)).toEqual(new Set([57]))
   // The text of the document stays out of the empty column and the column of the scroll bar.
-  expect(((await ui.drawn()) as Drawn).props).toMatchObject({ paddingLeft: 1, paddingRight: 2 })
+  expect(((await ui.drawn()) as Drawn).props).toMatchObject({ paddingRight: 2 })
+  expect((await partsOf(ui)).document?.props).toMatchObject({ paddingLeft: 1 })
   // One document has one tab.
   expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan '])
   await ui.unmount()
@@ -89,48 +90,145 @@ test('the tool refuses a file that the display area cannot show', async ($, on) 
 })
 
 type Drawn = { type: string; props?: Record<string, unknown>; children?: Drawn[] }
+type Mount = { drawn: () => Promise<unknown> }
 
-test('the tab row stays at the first row of the pane while the document scrolls', async ($, on) => {
-  engine(on, { [PLAN]: 'The plan.' })
-  await show($, PLAN, 'Plan')
-  for (const offset of [0, 30]) {
-    const ui = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, scroll: { offset, bodyRows: 20 } } })
-    const parts = ((await ui.drawn()) as Drawn).children ?? []
-    const tabRow = parts.findIndex(part => JSON.stringify(part).includes('"Button"'))
-    expect(parts[tabRow]?.props).toMatchObject({ position: 'absolute', top: offset })
-    // The tab row is after the document, so it paints over the rows that scroll below it.
-    expect(tabRow).toBeGreaterThan(parts.findIndex(part => part.type === 'Markdown'))
-    // Four empty rows hold the place of the tab row at the start of the document.
-    expect(parts[0]).toEqual({ type: 'Box', props: { height: 4 } })
-    await ui.unmount()
-  }
-})
+// The parts of the pane: the tab row, then the Box that cuts the document, with the document in it.
+async function partsOf(ui: Mount) {
+  const [tabRow, cut, ...rest] = ((await ui.drawn()) as Drawn).children ?? []
+  return { tabRow, cut, document: cut?.children?.[0], rest }
+}
 
-// The pane with a window of 20 rows, after the ruler measured a document of `contentRows` rows.
-async function measured($: Engine, offset: number, contentRows: number) {
-  const ui = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, scroll: { offset, bodyRows: 20 } } })
-  await ui.post({ rows: contentRows }, { in: 'pane-ruler' })
+// The first row of the document that is in view.
+async function topOf(ui: Mount) {
+  return 0 - Number((await partsOf(ui)).document?.props?.marginTop)
+}
+
+// The pane with a window of 20 rows, after the ruler measured a document of `rows` rows.
+// The tab row has 4 rows of the window. The document has the other 16 rows.
+async function measured($: Engine, rows: number) {
+  const ui = await $.ui.mount(pane(60))
+  await ui.post({ rows }, { in: 'pane-ruler' })
   return ui
 }
+
+// The wheel or a scroll key asks Claude Code to move the window of the pane by `by` rows.
+// A document that does not fit gives the pane 21 rows. Only the wheel gives the cell of the pointer.
+function scroll($: Engine, by: number, from: 'wheel' | 'key' = 'wheel') {
+  return $.ui.scroll({
+    component: 'Pane', requestId: 'sidecar', offset: by > 0 ? 1 : 0, by, bodyRows: 20, contentRows: 21,
+    origin: { kind: 'person' }, ...(from === 'wheel' ? { pointer: { row: 10, column: 5 } } : {}),
+  })
+}
+
+test('the tab row stays at the first row of the pane, and the document moves below it', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  const moved: unknown[] = []
+  on('ui.scroll', (_, e) => {
+    moved.push(e)
+    return {}
+  })
+  await show($, PLAN, 'Plan')
+  const ui = await measured($, 96)
+  for (const top of [0, 30]) {
+    await scroll($, top)
+    const { tabRow, cut, document, rest } = await partsOf(ui)
+    // The tab row is the first part of the pane, at its place in the layout.
+    expect(JSON.stringify(tabRow)).toContain('"Button"')
+    expect(tabRow?.props).toEqual({ height: 4, paddingLeft: 1, flexDirection: 'column' })
+    // The document shows in the 16 rows below the tab row, from the row `top`.
+    expect(cut?.props).toMatchObject({ overflow: 'hidden', height: 16 })
+    expect(document?.children?.[0]?.type).toBe('Markdown')
+    expect(await topOf(ui)).toBe(top)
+    // One more row than the window: Claude Code then sends an arrow key as a scroll step.
+    expect(rest[0]).toEqual({ type: 'Box', props: { height: 1 } })
+  }
+  // The window of Claude Code did not move.
+  expect(moved).toEqual([])
+  await ui.unmount()
+})
+
+test('the wheel, the page keys, Home, and End move the document', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const ui = await measured($, 96)
+  // The first row in view can be row 0 to row 80: 96 rows less the 16 rows in view.
+  // One page is 14 rows: the 16 rows in view, less 2 rows that repeat.
+  for (const [from, by, top] of [
+    ['wheel', 3, 3],
+    // Fast steps of the wheel come as one sum.
+    ['wheel', 25, 28],
+    // An arrow key asks for one row.
+    ['key', 1, 29],
+    // A page key asks for the 20 rows of the window.
+    ['key', 20, 43],
+    // End asks for all 21 rows of the pane.
+    ['key', 21, 80],
+    ['wheel', 5, 80],
+    ['key', -20, 66],
+    // Home.
+    ['key', -21, 0],
+    ['key', -1, 0],
+  ] as const) {
+    await scroll($, by, from)
+    expect(await topOf(ui)).toBe(top)
+  }
+  await ui.unmount()
+})
 
 test('the scroll bar shows which part of the document is in view', async ($, on) => {
   engine(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
-  // The window shows 20 of 100 rows, so the thumb has 4 of the 18 rows of the track: 18 × 20 / 100 = 3.6.
-  // The window can start at rows 0 to 80. At row 40, the thumb is in the middle of the track.
-  for (const [offset, before, after] of [[0, 0, 14], [40, 7, 7], [80, 14, 0]] as const) {
-    const ui = await measured($, offset, 100)
+  const ui = await measured($, 96)
+  // The pane shows 16 of 96 rows, so the thumb has 3 of the 18 rows of the track: 18 × 16 / 96 = 3.
+  // The first row in view can be row 0 to row 80. At row 32, the thumb is at 15 × 32 / 80 = 6.
+  for (const [by, before, after] of [[0, 0, 15], [32, 6, 9], [48, 15, 0]] as const) {
+    await scroll($, by)
     const cells = (await ui.findAll({ type: 'Text', in: 'pane-bar' })).map(cell => cell.text).join('')
-    expect(cells).toBe(`▲${'│'.repeat(before)}████${'│'.repeat(after)}▼`)
-    await ui.unmount()
+    expect(cells).toBe(`▲${'│'.repeat(before)}███${'│'.repeat(after)}▼`)
   }
+  await ui.unmount()
 })
 
-test('a document that fits in the pane has no scroll bar', async ($, on) => {
+test('a press on an arrow moves one page, and a press or a drag on the track moves to that position', async ($, on) => {
   engine(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
-  const ui = await measured($, 0, 20)
+  const ui = await measured($, 96)
+  const pointer = async (type: 'down' | 'move', y: number, button?: 'left') => {
+    await ui.pointer({ type, x: 0, y, ...(button ? { button } : {}), in: 'pane-bar' })
+    return topOf(ui)
+  }
+  // The bar has the 20 rows of the window: an arrow at row 0 and at row 19, and 18 rows of track.
+  expect(await pointer('down', 19, 'left')).toBe(14)
+  expect(await pointer('down', 19, 'left')).toBe(28)
+  expect(await pointer('down', 0, 'left')).toBe(14)
+  // The 18 rows of the track divide rows 0 to 80 in equal steps: 80 × 8 / 17 = 37.6.
+  expect(await pointer('down', 9, 'left')).toBe(38)
+  expect(await pointer('move', 18, 'left')).toBe(80)
+  // A drag can go past the ends of the bar.
+  expect(await pointer('move', 25, 'left')).toBe(80)
+  expect(await pointer('move', -3, 'left')).toBe(0)
+  expect(await pointer('move', 5, 'left')).toBe(19)
+  // The pointer moves with no button down.
+  expect(await pointer('move', 12)).toBe(19)
+  await ui.unmount()
+})
+
+test('a document that fits has no scroll bar, and Claude Code moves its window', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  const moved: number[] = []
+  on('ui.scroll', (_, e) => {
+    moved.push(e.by)
+    return {}
+  })
+  await show($, PLAN, 'Plan')
+  const ui = await measured($, 16)
   expect(await ui.find({ type: 'Client', key: 'pane-bar' })).toBeUndefined()
+  const { cut, rest } = await partsOf(ui)
+  expect(cut?.props?.height).toBeUndefined()
+  expect(rest).toEqual([])
+  await scroll($, 1)
+  expect(moved).toEqual([1])
+  expect(await topOf(ui)).toBe(0)
   await ui.unmount()
 })
 
@@ -144,26 +242,6 @@ test('a surface with no Client element draws the document and its tab', async ($
     expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan '])
     await ui.unmount()
   }
-})
-
-// The test kit of Claude Code 2.1.334 cannot answer `$.ui.scroll`, so no test sees the scroll that a press asks for.
-// The scroll bar asks for an element at the first row of the window. This test checks the row of each such element.
-test('the pane has a mark at each row that the scroll bar can ask for', async ($, on) => {
-  engine(on, { [PLAN]: 'The plan.' })
-  await show($, PLAN, 'Plan')
-  const rowsOf = async (offset: number) => {
-    const ui = await measured($, offset, 100)
-    const parts = ((await ui.drawn()) as Drawn).children ?? []
-    await ui.unmount()
-    return Object.fromEntries(parts.filter(part => part.props?.key).map(part => [part.props?.key, part.props?.top]))
-  }
-  // One page is 14 rows: the 20 rows of the window, less the 4 rows of the tab row, less 2 rows that repeat.
-  expect(await rowsOf(40)).toMatchObject({ 'pane-prev': 26, 'pane-next': 54 })
-  // The window can start at rows 0 to 80. A page does not go out of that range.
-  expect(await rowsOf(5)).toMatchObject({ 'pane-prev': 0, 'pane-next': 19 })
-  expect(await rowsOf(75)).toMatchObject({ 'pane-prev': 61, 'pane-next': 80 })
-  // The 18 rows of the track divide rows 0 to 80 in equal steps: 80 × 8 / 17 = 37.6.
-  expect(await rowsOf(40)).toMatchObject({ 'pane-at-0': 0, 'pane-at-8': 38, 'pane-at-17': 80 })
 })
 
 test('each document has a tab, and a press shows that document', async ($, on) => {
