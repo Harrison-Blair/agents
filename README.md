@@ -542,7 +542,7 @@ the Claude Code plugin step with a stub `claude` command, the plugin manifests
 and catalogs, the reserved names at the top level of the plugin folder, and the
 theme colors. In CI, the job
 `mods` runs the real `setup.sh` and `setup.sh --uninstall` with the real
-`claude` command (Claude Code 2.1.311) in a temporary home directory on Linux,
+`claude` command (Claude Code 2.1.334) in a temporary home directory on Linux,
 macOS, and Windows. The Windows job
 runs the junction, `AGENTS.md` symlink and copy, and PowerShell merge tests
 with Git for Windows Bash; native Windows testing is required before a junction
