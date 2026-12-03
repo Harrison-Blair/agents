@@ -14,6 +14,11 @@
       "name": "mermaid-render",
       "source": "./mods/mermaid-render",
       "description": "Render fenced mermaid blocks in replies as colored character art."
+    },
+    {
+      "name": "sidecar",
+      "source": "./mods/sidecar",
+      "description": "Show plans and long documents in a pane beside the chat."
     }
   ]
 }

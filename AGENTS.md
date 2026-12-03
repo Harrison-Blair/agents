@@ -50,6 +50,8 @@ claude plugin validate .
 claude plugin validate plugins/hb
 claude plugin validate mods/mermaid-render
 claude plugin test mods/mermaid-render
+claude plugin validate mods/sidecar
+claude plugin test mods/sidecar
 git diff --check
 ```
 
@@ -102,6 +104,8 @@ Use a stub `claude` command in each test of `scripts/setup.sh`.
 A test must not run the real `claude` command against the installed configuration.
 The CI job `mods` runs `scripts/setup.sh` with the real `claude` command in a temporary home directory.
 The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of setup.
+The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.
+Do not add a Mermaid renderer to `sidecar`.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
 Preserve local skills, unrelated configuration, and other live clones' installations.
