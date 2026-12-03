@@ -17,7 +17,6 @@ function pane(bodyColumns: number) {
   } as const
 }
 
-// Stands for the engine and for the mod mermaid-render. Records what the mod asked of each.
 // The model calls the tool.
 function show($: Engine, path: string, title: string) {
   return $.tool.run({ tool: SHOW, tool_use_id: 'call', path, title })
@@ -31,11 +30,18 @@ function command(columns: number) {
   } as const
 }
 
+// The engine can give `fs.read` a path in the form of the operating system.
+function nameOf(path: string) {
+  return path.replace(/^.*[\\/]/, '')
+}
+
+// Stands for the engine and for the mod mermaid-render. Records what the mod asked of each.
 function engine(on: On, files: Record<string, string>, isPlaced = true) {
   const seen = { opens: [] as unknown[], columns: [] as number[], reads: [] as string[] }
   on('fs.read', (_, e) => {
-    seen.reads.push(e.path)
-    const text = files[e.path]
+    const path = Object.keys(files).find(one => nameOf(one) === nameOf(e.path)) ?? e.path
+    seen.reads.push(path)
+    const text = files[path]
     return text === undefined ? { deny: 'no such file' } : { value: text }
   })
   on('ui.open', (_, e) => {
