@@ -37,7 +37,15 @@ function nameOf(path: string) {
 
 // Stands for the engine and for the mod mermaid-render. Records what the mod asked of each.
 function engine(on: On, files: Record<string, string>, isPlaced = true) {
-  const seen = { opens: [] as unknown[], columns: [] as number[], reads: [] as string[] }
+  const seen = {
+    opens: [] as unknown[], columns: [] as number[], reads: [] as string[],
+    // The time of the next show, and the environment of the process.
+    now: new Date(2026, 11, 3, 14, 57).getTime(), env: { HOME: '/home/u' } as Record<string, string | undefined>,
+    store: {} as Record<string, { value: unknown; version: number }>,
+    transcript: '/home/u/.claude/projects/-home-u-app/s1.jsonl',
+    // What a different session does between a read and a write of this session.
+    race: () => {},
+  }
   on('fs.read', (_, e) => {
     const path = Object.keys(files).find(one => nameOf(one) === nameOf(e.path)) ?? e.path
     seen.reads.push(path)
@@ -54,6 +62,21 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
     return <Markdown text={e.props.text} />
   })
   on('tool.call', () => ({ result: {} }))
+  on('clock.now', () => ({ value: seen.now }))
+  on('session.info', () => ({ value: { transcriptPath: seen.transcript } }))
+  on('env.get', (_, e) => ({ value: seen.env[e.name] }))
+  // The store on disk that the sessions of the person share.
+  on('store.get', (_, e) => {
+    const held = seen.store[e.key] ?? { value: undefined, version: 0 }
+    return e.isVersioned ? held : { value: held.value }
+  })
+  on('store.set', (_, e) => {
+    seen.race()
+    const version = seen.store[e.key]?.version ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    seen.store[e.key] = { value: e.value, version: version + 1 }
+    return { value: { isSet: true, version: version + 1 } }
+  })
   return seen
 }
 
@@ -71,7 +94,7 @@ test('mermaid-render draws a shown document three columns narrower than the pane
   expect(((await ui.drawn()) as Drawn).props).toMatchObject({ paddingRight: 2 })
   expect((await partsOf(ui)).document?.props).toMatchObject({ paddingLeft: 1 })
   // One document has one tab, with its close mark.
-  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan ', '✕'])
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Plan ', '✕'])
   await ui.unmount()
 })
 
@@ -89,7 +112,7 @@ test('the tool refuses a file that the display area cannot show', async ($, on) 
   expect(seen.opens).toEqual([])
 })
 
-type Drawn = { type: string; props?: Record<string, unknown>; children?: Drawn[] }
+type Drawn = { type: string; props?: Record<string, unknown>; hover?: unknown; children?: Drawn[] }
 type Mount = { drawn: () => Promise<unknown> }
 
 // The parts of the pane: the tab row, then the Box that cuts the document, with the document in it.
@@ -239,7 +262,7 @@ test('a surface with no Client element draws the document and its tab', async ($
   for (const surface of ['mobile', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...pane(60), surface })
     expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
-    expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan ', '✕'])
+    expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Plan ', '✕'])
     await ui.unmount()
   }
 })
@@ -255,15 +278,16 @@ test('each document has a tab, and a press shows that document', async ($, on) =
   const texts = async (text: RegExp) => (await ui.findAll({ type: 'Text', text })).map(one => one.text)
   // The button of a tab is its title with one space on each side. The close mark is a second button.
   // The borders are text.
-  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan ', '✕', ' Notes ', '✕'])
-  expect(await texts(/│/)).toEqual(['│', ' │ ', '│', ' │ '])
-  expect(await texts(/╭/)).toEqual(['╭────────╮ ', '╭─────────╮ '])
+  // The "+" tab is the first tab.
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Plan ', '✕', ' Notes ', '✕'])
+  expect(await texts(/│/)).toEqual(['│', '│ ', '│', ' │ ', '│', ' │ '])
+  expect(await texts(/╭/)).toEqual(['╭───╮ ', '╭────────╮ ', '╭─────────╮ '])
   // The tab in view is open to the document. The rule fills the 57 columns of the document.
-  expect(await texts(/[┴╯]/)).toEqual(['┴────────┴', '╯         ╰'])
-  expect(await texts(/^─{2,}$/)).toEqual(['─'.repeat(33)])
+  expect(await texts(/[┴╯]/)).toEqual(['┴───┴', '┴────────┴', '╯         ╰'])
+  expect(await texts(/^─{2,}$/)).toEqual(['─'.repeat(27)])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
   await ui.press({ key: PLAN })
-  expect(await texts(/[┴╯]/)).toEqual(['╯        ╰', '┴─────────┴'])
+  expect(await texts(/[┴╯]/)).toEqual(['┴───┴', '╯        ╰', '┴─────────┴'])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
   await ui.unmount()
 })
@@ -275,9 +299,10 @@ test('tabs that do not fit in one row have cut titles', async ($, on) => {
   await show($, NOTES, 'Beta')
   await show($, THIRD, 'Gamma document three')
 
+  // The document has 43 columns, and the "+" tab uses 6 of them.
   // 37 columns hold the three tabs when each long title has 5 characters: 1 + 12 + 11 + 12 = 36.
-  const ui = await $.ui.mount(pane(40))
-  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Alph… ', '✕', ' Beta ', '✕', ' Gamm… ', '✕'])
+  const ui = await $.ui.mount(pane(46))
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Alph… ', '✕', ' Beta ', '✕', ' Gamm… ', '✕'])
   await ui.unmount()
 })
 
@@ -337,10 +362,14 @@ test('from 110 columns the command opens the pane beside the chat, with the newe
   await ui.unmount()
 })
 
-test('the command says when the session has no document', async ($, on) => {
+test('with no document in the project, the command opens the pane, and the selector says "No documents"', async ($, on) => {
   const seen = engine(on, {})
-  expect((await $.command.run(command(200))).text).toBe('Sidecar has no document in this session.')
-  expect(seen.opens).toEqual([])
+  expect((await $.command.run(command(200))).text).toBeUndefined()
+  expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
+  const ui = await $.ui.mount(pane(60))
+  expect((await ui.find({ type: 'Text', text: 'No documents' }))?.props?.dimColor).toBe(true)
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + '])
+  await ui.unmount()
 })
 
 const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
@@ -415,12 +444,12 @@ test('the close mark of a tab closes only that tab, and the tab on its right com
   expect(await inView(ui)).toEqual([' Notes '])
   // The tab in view closes: the tab on its right comes into view.
   await ui.press({ key: `close ${NOTES}` })
-  expect(await titles()).toEqual([' Plan ', ' Third '])
+  expect(await titles()).toEqual([' + ', ' Plan ', ' Third '])
   expect(await inView(ui)).toEqual([' Third '])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The third.')
   // A tab that is not in view closes: the tab in view stays.
   await ui.press({ key: `close ${PLAN}` })
-  expect(await titles()).toEqual([' Third '])
+  expect(await titles()).toEqual([' + ', ' Third '])
   expect(await inView(ui)).toEqual([' Third '])
   expect(closes).toEqual([])
   // The close of the last tab closes the pane.
@@ -497,7 +526,6 @@ function resumable(on: On) {
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
-  on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   return { toasts, restored }
 }
@@ -518,7 +546,7 @@ test('a continued conversation with the pane open opens it with its tabs and the
   expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
   expect(toasts).toEqual([])
   const again = await $.ui.mount(pane(80))
-  expect((await again.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan ', '✕', ' Notes ', '✕'])
+  expect((await again.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Plan ', '✕', ' Notes ', '✕'])
   expect(await inView(again)).toEqual([' Plan '])
   expect((await again.find({ type: 'Markdown' }))?.text).toBe('The plan, edited.')
   await again.unmount()
@@ -572,7 +600,6 @@ test('a new conversation has no tabs, no notice, and no pane', async ($, on) => 
   await $.session.start(START)
   expect(seen.opens).toEqual([])
   expect(toasts).toEqual([])
-  expect((await $.command.run(command(200))).text).toBe('Sidecar has no document in this session.')
 })
 
 test('a tab whose file cannot be read does not come back, and the tab on its right comes into view', async ($, on) => {
@@ -592,7 +619,7 @@ test('a tab whose file cannot be read does not come back, and the tab on its rig
   expect(seen.opens.length).toBe(1)
   expect(toasts).toEqual([])
   const again = await $.ui.mount(pane(80))
-  expect((await again.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan ', '✕', ' Third ', '✕'])
+  expect((await again.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Plan ', '✕', ' Third ', '✕'])
   expect(await inView(again)).toEqual([' Third '])
   expect((await again.find({ type: 'Markdown' }))?.text).toBe('The third.')
   await again.unmount()
@@ -634,6 +661,574 @@ test('many tabs keep the tab row on its rows, and no row of the tab area is wide
     expect(columnsOf(rows[0] as Drawn)).toBe(columnsOf(rows[1] as Drawn))
     expect(columnsOf(rows[2] as Drawn)).toBe(72)
     expect(document?.children?.[0]?.type).toBe('Markdown')
+    // The "+" tab stays in view.
+    expect((await ui.findAll({ type: 'Button' }))[0]?.text).toBe(' + ')
     await ui.unmount()
   }
+})
+
+// The rows of the selector, from the top: the text of each column, and the background of the row.
+async function rowsOf(ui: Mount) {
+  const rows: { cells: string[]; background: unknown; hover: unknown }[] = []
+  const textOf = (node: Drawn | string): string =>
+    typeof node === 'string' ? node : (node.children ?? []).map(child => textOf(child as Drawn | string)).join('')
+  const walk = (node: Drawn | string) => {
+    if (typeof node === 'string') return
+    const kids = (node.children ?? []) as (Drawn | string)[]
+    const isRow = kids.some(kid => typeof kid !== 'string' && JSON.stringify(kid).includes('"key":"pick '))
+    if (isRow && node.props?.columnGap !== undefined) {
+      const cells = kids.filter(kid => typeof kid !== 'string' && kid.props?.position !== 'absolute').map(textOf)
+      rows.push({ cells, background: node.props?.backgroundColor, hover: node.hover })
+      return
+    }
+    kids.forEach(walk)
+  }
+  walk((await ui.drawn()) as Drawn)
+  return rows
+}
+
+// A press anywhere on a row of the selector: the module that lies over the row posts.
+function pressRow(ui: { post: (data: never, scope: { in: string }) => Promise<void> }, path: string) {
+  return ui.post({} as never, { in: `pick ${path}` })
+}
+
+const HOUR = 60 * 60 * 1000
+
+test('the "+" tab is the first tab, and a press shows the closed documents of the project, newest first', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' })
+  await show($, PLAN, 'Plan')
+  seen.now += HOUR
+  await show($, NOTES, 'Notes')
+  seen.now += HOUR
+  await show($, THIRD, 'Third')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: `close ${NOTES}` })
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Third ', '✕'])
+  await ui.press({ key: 'pick' })
+  // The header row names the columns. The open document is not in the selector.
+  expect((await ui.findAll({ type: 'Text', text: /^(Document|Path|Last shown)$/ })).map(one => one.text)).toEqual(['Document', 'Path', 'Last shown'])
+  expect((await rowsOf(ui)).map(row => row.cells)).toEqual([
+    ['Notes', `~/.claude/sidecar/-home-u-app/notes.md`, '2026-12-03 15:57'],
+    ['Plan', `~/.claude/sidecar/-home-u-app/plan.md`, '2026-12-03 14:57'],
+  ])
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a press on a row opens its document as a tab at the right end, in view, and the row leaves the selector', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  const values = kept(on)
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  seen.now += HOUR
+  await pressRow(ui, PLAN)
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Notes ', '✕', ' Plan ', '✕'])
+  // The conversation keeps the new tab, in view.
+  expect(values.docs).toEqual({ shape: 'docs-2', value: [{ path: NOTES, title: 'Notes' }, { path: PLAN, title: 'Plan' }] })
+  expect(values.shown).toBe(PLAN)
+  expect(await inView(ui)).toEqual([' Plan '])
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await ui.press({ key: 'pick' })
+  expect(await rowsOf(ui)).toEqual([])
+  expect((await ui.find({ type: 'Text', text: 'No documents' }))?.text).toBe('No documents')
+  // The open counts as a show: the list of the project has the new time.
+  expect(seen.store['documents -home-u-app']?.value).toEqual([
+    { path: PLAN, title: 'Plan', shown: new Date(2026, 11, 3, 15, 57).getTime() },
+    { path: NOTES, title: 'Notes', shown: new Date(2026, 11, 3, 14, 57).getTime() },
+  ])
+  // A press on a title leaves the selector.
+  await ui.press({ key: NOTES })
+  expect(await inView(ui)).toEqual([' Notes '])
+  await ui.unmount()
+})
+
+test('each second row of the selector has the tint', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 5; index++) files[`${FOLDER}/doc${index}.md`] = 'Text.'
+  engine(on, files)
+  on('ui.close', () => ({ value: undefined }))
+  for (const path of Object.keys(files)) await show($, path, path.replace(/^.*[\\/]/, ''))
+  const ui = await $.ui.mount(pane(100))
+  for (const path of Object.keys(files)) await ui.press({ key: `close ${path}` })
+  await ui.unmount()
+  // The close of the last tab closes the pane. The command opens it with the selector.
+  await $.command.run(command(200))
+  const again = await $.ui.mount(pane(100))
+  expect((await rowsOf(again)).map(row => row.background)).toEqual([undefined, '#2b2640', undefined, '#2b2640', undefined])
+  // The pointer highlights the whole row.
+  expect((await rowsOf(again)).map(row => row.hover)).toEqual(Array(5).fill({ backgroundColor: '#3d3558' }))
+  await again.unmount()
+})
+
+test('a document whose file cannot be read leaves the list of the project when the selector opens', async ($, on) => {
+  const files: Record<string, string> = { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' }
+  const seen = engine(on, files)
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  await show($, THIRD, 'Third')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: `close ${NOTES}` })
+  delete files[NOTES]
+  await ui.press({ key: 'pick' })
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
+  // The file comes back: the document stays out of the list until its next show.
+  files[NOTES] = 'The notes.'
+  await ui.press({ key: 'pick' })
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
+  expect((seen.store['documents -home-u-app']?.value as { path: string }[]).map(one => one.path)).toEqual([THIRD, PLAN])
+  await ui.unmount()
+})
+
+test('a press on a row whose file is gone opens no tab, removes the row, and gives a notice', async ($, on) => {
+  const files: Record<string, string> = { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' }
+  const seen = engine(on, files)
+  const toasts: unknown[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e)
+    return { value: undefined }
+  })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  await show($, THIRD, 'Third')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: `close ${NOTES}` })
+  await ui.press({ key: 'pick' })
+  delete files[PLAN]
+  await pressRow(ui, PLAN)
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' + ', ' Third ', '✕'])
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Notes'])
+  expect(toasts).toEqual([{ text: 'Sidecar: the file of "Plan" is gone.', place: 'bar', key: 'gone', timeoutMs: 10000 }])
+  expect((seen.store['documents -home-u-app']?.value as { path: string }[]).map(one => one.path)).toEqual([THIRD, NOTES])
+  // The selector stays usable.
+  await pressRow(ui, NOTES)
+  expect(await inView(ui)).toEqual([' Notes '])
+  await ui.unmount()
+})
+
+test('a new conversation in the project lists the documents of the project, and the command shows the selector', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.' })
+  // A different session showed the plan.
+  seen.store['documents -home-u-app'] = { value: [{ path: PLAN, title: 'Plan', shown: seen.now }], version: 4 }
+  await $.command.run(command(200))
+  expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
+  const ui = await $.ui.mount(pane(100))
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
+  await pressRow(ui, PLAN)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await ui.unmount()
+})
+
+test('a different project has its own list', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.' })
+  seen.store['documents -home-u-app'] = { value: [{ path: PLAN, title: 'Plan', shown: seen.now }], version: 1 }
+  // Claude Code starts in a different project folder.
+  seen.transcript = '/home/u/.claude/projects/-home-u-other/s2.jsonl'
+  await $.command.run(command(200))
+  const ui = await $.ui.mount(pane(100))
+  expect((await ui.find({ type: 'Text', text: 'No documents' }))?.text).toBe('No documents')
+  await ui.unmount()
+})
+
+test('two sessions that show a document at the same time keep both documents in the list', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.' })
+  const key = 'documents -home-u-app'
+  // A different session writes after this session read the list, before it writes.
+  seen.race = () => {
+    seen.race = () => {}
+    seen.store[key] = { value: [{ path: NOTES, title: 'Notes', shown: seen.now }], version: 7 }
+  }
+  await show($, PLAN, 'Plan')
+  expect((seen.store[key]?.value as { path: string }[]).map(one => one.path)).toEqual([PLAN, NOTES])
+})
+
+test('the Path column shows ~ for the home folder and else the complete path, on Unix and on Windows', async ($, on) => {
+  const paths = [
+    '/home/u/docs/plan.md', '/srv/docs/plan.md', '/home/u2/plan.md',
+    'C:\\Users\\u\\source\\notes.md', 'D:\\work\\plan.md', 'C:\\Users\\u2\\plan.md',
+  ]
+  const seen = engine(on, Object.fromEntries(paths.map(path => [path, 'Text.'])))
+  on('ui.close', () => ({ value: undefined }))
+  seen.env = { HOME: '/home/u', USERPROFILE: 'C:\\Users\\u' }
+  for (const path of paths) await show($, path, 'Doc')
+  const ui = await $.ui.mount(pane(120))
+  for (const path of paths) await ui.press({ key: `close ${path}` })
+  await ui.unmount()
+  await $.command.run(command(200))
+  const again = await $.ui.mount(pane(120))
+  expect((await rowsOf(again)).map(row => row.cells[1]).reverse()).toEqual([
+    '~/docs/plan.md', '/srv/docs/plan.md', '/home/u2/plan.md',
+    '~\\source\\notes.md', 'D:\\work\\plan.md', 'C:\\Users\\u2\\plan.md',
+  ])
+  await again.unmount()
+})
+
+test('the selector does not come back after a restart', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  const values = kept(on)
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  expect(Object.keys(values).sort()).toEqual(['docs', 'open', 'shown'])
+  expect(values.shown).toBe(NOTES)
+  await ui.unmount()
+})
+
+test('with open tabs, the command shows the document in view and leaves the selector', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  await $.command.run(command(200))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
+  await ui.unmount()
+})
+
+test('each tab keeps its own scroll position, and a new tab starts at its top', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await measured($, 96)
+  await scroll($, 30)
+  await ui.press({ key: PLAN })
+  expect(await topOf(ui)).toBe(0)
+  await scroll($, 10)
+  await ui.press({ key: NOTES })
+  expect(await topOf(ui)).toBe(30)
+  await ui.press({ key: PLAN })
+  expect(await topOf(ui)).toBe(10)
+  // A closed tab loses its position: shown again, it starts at its top.
+  await ui.press({ key: `close ${NOTES}` })
+  await show($, NOTES, 'Notes')
+  expect(await topOf(ui)).toBe(0)
+  await ui.unmount()
+})
+
+test('the selector opens at its top, and a document keeps its position after a visit to the selector', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await measured($, 96)
+  await scroll($, 30)
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  expect(await topOf(ui)).toBe(0)
+  await scroll($, 20)
+  expect(await topOf(ui)).toBe(20)
+  await ui.press({ key: NOTES })
+  expect(await topOf(ui)).toBe(30)
+  await ui.press({ key: 'pick' })
+  expect(await topOf(ui)).toBe(0)
+  await ui.unmount()
+})
+
+test('a tab that opens from the selector starts at its top, also when it was scrolled before its close', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await measured($, 96)
+  await scroll($, 30)
+  await ui.press({ key: `close ${NOTES}` })
+  await ui.press({ key: 'pick' })
+  await scroll($, 20)
+  await pressRow(ui as never, NOTES)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
+  expect(await topOf(ui)).toBe(0)
+  await ui.unmount()
+})
+
+test('a show by Claude while the selector is in view puts the document in view', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: 'pick' })
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  await show($, NOTES, 'Notes')
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
+  await ui.unmount()
+})
+
+test('entries of a wrong form in the store are left out of the selector', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.', '/home/u/app/notes.txt': 'x' })
+  seen.store['documents -home-u-app'] = {
+    value: [
+      { path: 5, title: 'Number', shown: 1 },
+      null,
+      { path: '/home/u/app/notes.txt', title: 'Text file', shown: 1 },
+      { path: NOTES, title: 'No time' },
+      { path: PLAN, title: 'Plan', shown: seen.now },
+    ],
+    version: 3,
+  }
+  await $.command.run(command(200))
+  const ui = await $.ui.mount(pane(100))
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
+  await ui.unmount()
+})
+
+test('a conversation that /clear or /resume binds shows the selector with no tab, else the tab in view', async ($, on) => {
+  const files = { [PLAN]: 'The plan.', [NOTES]: 'The notes.' }
+  const seen = engine(on, files)
+  // The kit has no conversation to bind: the stand-in answers as a load that Claude Code refused,
+  // and the hook of the mod runs after it all the same.
+  on('session.load', () => ({ skip: 'the test binds no conversation' }))
+  seen.store['documents -home-u-app'] = { value: [{ path: PLAN, title: 'Plan', shown: seen.now }], version: 1 }
+  const ui = await $.ui.mount(pane(100))
+  expect((await ui.find({ type: 'Text', text: 'No documents' }))?.text).toBe('No documents')
+  await $.session.load({})
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
+  // With a tab, the document in view stays, with the text of its file as it is now.
+  await show($, NOTES, 'Notes')
+  files[NOTES] = 'The notes, edited.'
+  await $.session.load({})
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes, edited.')
+  // The load opens no pane.
+  expect(seen.opens.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a close of a tab while the selector is in view leaves the selector in view', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: 'pick' })
+  await ui.press({ key: `close ${PLAN}` })
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  expect(await inView(ui)).toEqual([' + '])
+  await ui.press({ key: `close ${NOTES}` })
+  expect(await inView(ui)).toEqual([' + '])
+  await ui.unmount()
+})
+
+test('a document closed in the selector joins the list at its place by time, and the list keeps its position', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' })
+  await show($, PLAN, 'Plan')
+  seen.now += HOUR
+  await show($, NOTES, 'Notes')
+  seen.now += HOUR
+  await show($, THIRD, 'Third')
+  const ui = await measured($, 96)
+  await ui.press({ key: `close ${NOTES}` })
+  await ui.press({ key: 'pick' })
+  await scroll($, 3)
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Notes'])
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: `close ${THIRD}` })
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Third', 'Notes', 'Plan'])
+  expect(await topOf(ui)).toBe(3)
+  await ui.unmount()
+})
+
+test('a close in the selector of the tab that was in view makes its neighbor the tab in view', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' })
+  const values = kept(on)
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  await show($, THIRD, 'Third')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: NOTES })
+  await ui.press({ key: 'pick' })
+  await ui.press({ key: `close ${NOTES}` })
+  expect(values.shown).toBe(THIRD)
+  expect(await inView(ui)).toEqual([' + '])
+  await $.command.run(command(200))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The third.')
+  await ui.unmount()
+})
+
+test('the close of the last tab in the selector keeps the pane open with the selector', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  const closes: unknown[] = []
+  on('ui.close', (_, e) => {
+    closes.push(e)
+    return { value: undefined }
+  })
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: 'pick' })
+  await ui.press({ key: `close ${PLAN}` })
+  expect(closes).toEqual([])
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
+  await ui.unmount()
+})
+
+test('a dim line is below the header row of the selector', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  // The header row is dim.
+  expect((await ui.findAll({ type: 'Text', text: /^(Document|Path|Last shown)$/ })).map(one => one.props?.dimColor)).toEqual([true, true, true])
+  // The document has 97 columns. The line has 96, so that it does not touch the scroll bar.
+  const lines = (await ui.findAll({ type: 'Text', text: /^─+$/ })).filter(one => one.text.length === 96)
+  expect(lines.map(one => one.props?.dimColor)).toEqual([true])
+  await ui.unmount()
+})
+
+test('the "+" tab is open to the selector and closed to a document', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(100))
+  const plusOf = async () =>
+    (await ui.findAll({ type: 'Text', text: /^(╭───╮ |╯   ╰|┴───┴)$/ })).map(one => [one.text, one.props?.dimColor])
+  // The side borders of the "+" tab are the first two border texts of the title row. Then the button.
+  const sidesOf = async () => {
+    const sides = (await ui.findAll({ type: 'Text', text: /^│ ?$/ })).slice(0, 2).map(one => one.props?.dimColor)
+    const button = (await ui.findAll({ type: 'Button' }))[0]
+    return [...sides, button?.props?.dimColor]
+  }
+  expect(await plusOf()).toEqual([['╭───╮ ', true], ['┴───┴', true]])
+  expect(await sidesOf()).toEqual([true, true, true])
+  expect(await inView(ui)).toEqual([' Plan '])
+  await ui.press({ key: 'pick' })
+  expect(await plusOf()).toEqual([['╭───╮ ', false], ['╯   ╰', false]])
+  expect(await sidesOf()).toEqual([false, false, false])
+  expect(await inView(ui)).toEqual([' + '])
+  await ui.unmount()
+})
+
+test('a show of a tab that is open keeps its scroll position', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await measured($, 96)
+  await scroll($, 30)
+  await show($, NOTES, 'Notes')
+  expect(await topOf(ui)).toBe(30)
+  await ui.unmount()
+})
+
+test('a press with the left button anywhere on a row opens its document, and other pointer events do not', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  const at = { x: 40, y: 1, in: `pick ${PLAN}` }
+  await ui.pointer({ type: 'move', ...at })
+  await ui.pointer({ type: 'down', button: 'right', ...at } as never)
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
+  await ui.pointer({ type: 'down', button: 'left', ...at })
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await ui.unmount()
+})
+
+test('the line above the prompt names the pane when the selector is in view', async ($, on) => {
+  engine(on, {})
+  await $.command.run(command(200))
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
+  const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('Documents: /sidecar opens the pane in the full window.')
+  await ui.unmount()
+})
+
+test('a store value that is not a list stops the command, and the pane does not open', async ($, on) => {
+  const seen = engine(on, {})
+  seen.store['documents -home-u-app'] = { value: { path: PLAN }, version: 1 }
+  let failed = false
+  await $.command.run(command(200)).catch(() => {
+    failed = true
+  })
+  expect(failed).toBe(true)
+  expect(seen.opens).toEqual([])
+})
+
+test('with no home folder in the environment, the Path column shows the complete path', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  for (const env of [{}, { HOME: '' }]) {
+    seen.env = env
+    await show($, PLAN, 'Plan')
+    await show($, NOTES, 'Notes')
+    const ui = await $.ui.mount(pane(120))
+    await ui.press({ key: `close ${PLAN}` })
+    await ui.press({ key: 'pick' })
+    expect((await rowsOf(ui)).map(row => row.cells[1])).toEqual([PLAN])
+    await ui.unmount()
+  }
+})
+
+test('a document that becomes shorter shows its last rows, and the wheel moves from there', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const ui = await measured($, 96)
+  await scroll($, 80)
+  expect(await topOf(ui)).toBe(80)
+  // The file is rewritten, and the ruler measures 30 rows: the last first row is 30 - 16 = 14.
+  await ui.post({ rows: 30 }, { in: 'pane-ruler' })
+  expect(await topOf(ui)).toBe(14)
+  await scroll($, -3)
+  expect(await topOf(ui)).toBe(11)
+  await ui.unmount()
+})
+
+test('a show with a new title changes the title in the list of the project', async ($, on) => {
+  const seen = engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  await show($, PLAN, 'Plan, second draft')
+  expect(seen.store['documents -home-u-app']?.value).toEqual([{ path: PLAN, title: 'Plan, second draft', shown: seen.now }])
+})
+
+test('in the selector, the tab that was in view is drawn closed and dim like the other tabs', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(100))
+  // The three rows of the tab of the plan, and its two buttons: [text, dim].
+  const tabOf = async () => [
+    // The first '│' is the left side of the "+" tab.
+    ...(await ui.findAll({ type: 'Text', text: /^(╭────────╮ |│| │ |╯        ╰|┴────────┴)$/ }))
+      .filter(one => one.text !== '│')
+      .map(one => [one.text, one.props?.dimColor])
+      .concat((await ui.findAll({ type: 'Text', text: /^│$/ })).slice(1).map(one => [one.text, one.props?.dimColor])),
+    ...(await ui.findAll({ type: 'Button' })).slice(1).map(one => [one.text, one.props?.dimColor]),
+  ]
+  expect(await tabOf()).toEqual([
+    ['╭────────╮ ', false], [' │ ', false], ['╯        ╰', false], ['│', false], [' Plan ', false], ['✕', false],
+  ])
+  await ui.press({ key: 'pick' })
+  expect(await tabOf()).toEqual([
+    ['╭────────╮ ', true], [' │ ', true], ['┴────────┴', true], ['│', true], [' Plan ', true], ['✕', true],
+  ])
+  await ui.unmount()
+})
+
+test('the scroll bar moves the selector too', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(60))
+  await ui.press({ key: `close ${PLAN}` })
+  await ui.press({ key: 'pick' })
+  await ui.post({ rows: 96 }, { in: 'pane-ruler' })
+  await ui.post({ top: 5 }, { in: 'pane-bar' })
+  expect(await topOf(ui)).toBe(5)
+  await ui.unmount()
+})
+
+test('a close in the selector of a tab that was not in view keeps the tab in view', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' })
+  const values = kept(on)
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  await show($, THIRD, 'Third')
+  const ui = await $.ui.mount(pane(100))
+  await ui.press({ key: PLAN })
+  await ui.press({ key: 'pick' })
+  await ui.press({ key: `close ${THIRD}` })
+  expect(values.shown).toBe(PLAN)
+  await $.command.run(command(200))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await ui.unmount()
 })

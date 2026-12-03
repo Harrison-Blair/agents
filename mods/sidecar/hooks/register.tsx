@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import type { Tab } from '../types/index.d.ts'
+import type { Entry, Tab } from '../types/index.d.ts'
 
 const PANE = 'sidecar'
 const TITLE = 'Sidecar'
@@ -22,6 +22,13 @@ const isOpen = atom({ plugin: 'sidecar', key: 'open' } as const, false)
 const texts = atom({ plugin: 'sidecar', key: 'texts' } as const, {}, { shape: 'texts-1' })
 // The close mark that Claude Code draws on the pane.
 const CLOSE = '✕'
+// Whether the selector is in the place of the document, and the documents that it lists.
+// The selector does not come back after a restart.
+const picking = atom({ plugin: 'sidecar', key: 'picking' } as const, false)
+const choices = atom({ plugin: 'sidecar', key: 'choices' } as const, [], { shape: 'choices-1' })
+// The background of each second row of the selector, and of the row under the pointer.
+const TINT = '#2b2640'
+const HIGHLIGHT = '#3d3558'
 
 // Claude Code keeps one transcript folder for each project path. The
 // documents of a project go in the folder of that name below `sidecar`.
@@ -47,9 +54,14 @@ function procedure(folder: string) {
 
 // The rows of the document as the pane last drew it. The ruler measures them.
 let contentRows = 0
-// The first row of the document that is in view. The mod moves the document below the tab row.
-// The window of Claude Code stays at the first row of the pane, so the tab row and the scroll bar do not move.
-let top = 0
+// The first row in view of each open document, by path, and of the selector.
+// The mod moves the view below the tab row. The window of Claude Code stays at the first row of the pane,
+// so the tab row and the scroll bar do not move. A restart starts each view at its top.
+const tops = new Map<string, number>()
+// The key of the selector in `tops`. A path is never this.
+const SELECTOR = '+'
+// The view that the pane drew last: a path, or SELECTOR.
+let view = ''
 
 // The tab row and the empty row below it.
 const TAB_ROWS = 4
@@ -85,6 +97,87 @@ async function refresh($: EngineInterface, path: string) {
 
 function isDocument(path: string) {
   return /^(?:\/|[A-Za-z]:[\\/])/.test(path) && /\.md$/i.test(path)
+}
+
+// The store of the mod keeps one list for each project: each document shown there, newest first.
+// The sessions of a project share the list. A write that a different session beat reads the list again.
+async function storeKey($: EngineInterface) {
+  const { transcriptPath } = await $.session.info()
+  return `documents ${folderOf(transcriptPath).replace(/^.*[\\/]/, '')}`
+}
+
+// The store is a file on disk: keep only the entries that have the form of an entry.
+function entriesOf(value: unknown): Entry[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new Error('sidecar: the store has no list of documents')
+  return value.filter(
+    one => typeof one?.path === 'string' && typeof one.title === 'string' && typeof one.shown === 'number' && isDocument(one.path),
+  )
+}
+
+async function changeList($: EngineInterface, change: (list: Entry[]) => Entry[]) {
+  const key = await storeKey($)
+  for (;;) {
+    const held = await $.store.get(key, { isVersioned: true })
+    const { isSet } = await $.store.set(key, change(entriesOf(held.value)), { ifVersion: held.version })
+    if (isSet) return
+  }
+}
+
+async function remember($: EngineInterface, path: string, title: string) {
+  const shown = await $.clock.now()
+  await changeList($, list => [{ path, title, shown }, ...list.filter(one => one.path !== path)])
+}
+
+// The selector lists the documents of the project that are not open as tabs.
+// A document whose file cannot be read leaves the list of the project.
+async function listChoices($: EngineInterface) {
+  const open = new Set((await read($, docs)).map(one => one.path))
+  const list = entriesOf(await $.store.get(await storeKey($))).filter(one => !open.has(one.path))
+  const files = await Promise.all(list.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
+  const gone = new Set(files.filter(each => each.text === undefined).map(each => each.one.path))
+  if (gone.size > 0) await changeList($, all => all.filter(one => !gone.has(one.path)))
+  await update($, choices, () => list.filter(one => !gone.has(one.path)))
+}
+
+// Each open of the selector reads the list again and starts at its top.
+async function pick($: EngineInterface) {
+  await listChoices($)
+  tops.delete(SELECTOR)
+  await update($, picking, () => true)
+}
+
+// A press on a row of the selector opens its document as a tab at the right end, in view.
+async function choose($: EngineInterface, path: string) {
+  const one = (await read($, choices)).find(each => each.path === path)
+  // Each row of the selector is an entry of `choices`.
+  if (!one) throw new Error(`sidecar: the selector has no row for ${path}`)
+  const text = await $.fs.read(path).catch(() => undefined)
+  if (text === undefined) {
+    await changeList($, all => all.filter(each => each.path !== path))
+    await update($, choices, all => all.filter(each => each.path !== path))
+    $.ui.toast(`Sidecar: the file of "${one.title}" is gone.`, { place: 'bar', key: 'gone', timeoutMs: 10000 })
+    return
+  }
+  await update($, texts, all => ({ ...all, [path]: text }))
+  tops.delete(path)
+  await update($, docs, list => [...list.filter(each => each.path !== path), { path, title: one.title }], { lasts: 'transcript' })
+  await update($, shown, () => path, { lasts: 'transcript' })
+  await update($, picking, () => false)
+  await remember($, path, one.title)
+}
+
+// The Path column: `~` for the home folder, else the complete path. The path keeps its separators.
+function placeOf(path: string, home: string | undefined) {
+  if (!home || !path.startsWith(home) || !/[\\/]/.test(path.charAt(home.length))) return path
+  return `~${path.slice(home.length)}`
+}
+
+// The local date and time, to the minute.
+function dateOf(time: number) {
+  const at = new Date(time)
+  const two = (value: number) => String(value).padStart(2, '0')
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
 // The tab that comes into view when the tab `path` goes: the next tab on its right that stays, else on its left.
@@ -138,6 +231,15 @@ export const register: Register = on => {
     return started
   })
 
+  // /clear and /resume bind a different conversation. With no tab, the pane shows the selector of the project.
+  // The tabs of a resumed conversation come back with no text: the mod reads the file of the tab in view.
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    if ((await read($, docs)).length === 0) await pick($)
+    else await refresh($, await read($, shown))
+    return loaded
+  })
+
   on('tool.run', { tool: 'mcp__sidecar__show' }, async ($, e) => {
     const { path, title } = e as unknown as { path: unknown; title: unknown }
     if (typeof path !== 'string' || typeof title !== 'string' || title === '') {
@@ -152,11 +254,15 @@ export const register: Register = on => {
       return { deny: `sidecar: ${path} has ${text.length} characters. The display area shows a maximum of ${MAX_CHARACTERS}.` }
     }
     const doc = { path, title }
+    // A new tab starts at its top.
+    if (!(await read($, docs)).some(one => one.path === path)) tops.delete(path)
     await update($, texts, all => ({ ...all, [path]: text }))
     await update($, docs, list =>
       list.some(one => one.path === path) ? list.map(one => (one.path === path ? doc : one)) : [...list, doc],
     { lasts: 'transcript' })
     await update($, shown, () => path, { lasts: 'transcript' })
+    await update($, picking, () => false)
+    await remember($, path, title)
     const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
     await update($, isOpen, () => true, { lasts: 'transcript' })
     return {
@@ -179,10 +285,13 @@ export const register: Register = on => {
   }).catch((_, e, next) => next(e))
 
   // Below the dock width, the person reads the document in the full window. Escape goes back to the chat.
+  // With no tab, the pane shows the selector.
   on('command.run', { command: 'sidecar' }, async ($, e) => {
-    const path = await read($, shown)
-    if (path === '') return { text: 'Sidecar has no document in this session.' }
-    await refresh($, path)
+    if ((await read($, docs)).length === 0) await pick($)
+    else {
+      await update($, picking, () => false)
+      await refresh($, await read($, shown))
+    }
     if (e.presentation.columns < DOCK_COLUMNS) {
       await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
     } else {
@@ -203,8 +312,9 @@ export const register: Register = on => {
   // also while a question dialog is open. It sends no wheel and no keys to the pane then.
   on('ui.message', async ($, e) => {
     const data = (e.data ?? {}) as { rows?: unknown; top?: unknown }
-    if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
-    else if (e.element === 'pane-bar' && typeof data.top === 'number') top = data.top
+    if (e.element.startsWith('pick ')) await choose($, e.element.slice('pick '.length))
+    else if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
+    else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(view, data.top)
     else return {}
     $.ui.invalidate('ui.render')
     return {}
@@ -220,7 +330,8 @@ export const register: Register = on => {
     // One page keeps two rows of the page before it. Home and End ask for all rows of the pane.
     const rows = Math.abs(e.by)
     const step = e.pointer ? rows : rows >= e.contentRows ? last : rows >= e.bodyRows ? Math.max(1, viewRows - 2) : rows
-    top = Math.max(0, Math.min(last, top + Math.sign(e.by) * step))
+    const top = Math.min(tops.get(view) ?? 0, last)
+    tops.set(view, Math.max(0, Math.min(last, top + Math.sign(e.by) * step)))
     $.ui.invalidate('ui.render')
     return {}
   })
@@ -232,29 +343,72 @@ export const register: Register = on => {
     const path = await read($, shown)
     const doc = list.find(one => one.path === path)
     const text = (await read($, texts))[path]
-    if (!doc || text === undefined) return <Text dimColor>No document.</Text>
+    const isPicking = (await read($, picking)) || list.length === 0
+    if (!isPicking && (!doc || text === undefined)) return <Text dimColor>No document.</Text>
     // A terminal that became too narrow for the dock moves the pane above the prompt.
     // One line there keeps the room for the chat.
     if (e.props.placement === 'inline' && e.viewport?.isFullscreen) {
-      return <Text dimColor wrap="truncate-end">{doc.title}: /sidecar opens the document in the full window.</Text>
+      return (
+        <Text dimColor wrap="truncate-end">
+          {isPicking ? 'Documents: /sidecar opens the pane' : `${doc?.title}: /sidecar opens the document`} in the full window.
+        </Text>
+      )
     }
     // The scroll bar has the last column. One empty column is between the document and the bar.
     const width = e.props.bodyColumns - 3
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
-    const body = await $.ui.render({
-      plugin: 'mermaid-render', component: 'document',
-      props: { text, columns: width },
-    })
-    const tabs = tabsOf(list, width)
-    const rest = Math.max(0, width - tabs.reduce((used, tab) => used + tab.span + 3, 1))
+    const body = isPicking
+      ? await selector()
+      : // The check above returns when the document has no text.
+        await $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: text as string, columns: width } })
+    const isInView = (one: string) => !isPicking && one === path
+    // The "+" tab is the first tab and uses six columns.
+    const tabs = tabsOf(list, width - 6)
+    const rest = Math.max(0, width - tabs.reduce((used, tab) => used + tab.span + 3, 7))
     const select = async (next: string) => {
       await refresh($, next)
       await update($, shown, () => next, { lasts: 'transcript' })
+      await update($, picking, () => false)
+    }
+    // The selector: a table of the documents of the project that are not open. A press on a row opens it.
+    // Claude Code measures the text of the columns, and a long path continues on the next line of its row.
+    async function selector() {
+      const rows = await read($, choices)
+      if (rows.length === 0) return <Text dimColor>No documents</Text>
+      const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
+      return (
+        <Box flexDirection="column">
+          <Box columnGap={2}>
+            <Box width="30%" flexShrink={0}><Text dimColor>Document</Text></Box>
+            <Box flexGrow={1} flexShrink={1}><Text dimColor>Path</Text></Box>
+            <Box width={16} flexShrink={0}><Text dimColor>Last shown</Text></Box>
+          </Box>
+          <Text dimColor>{'─'.repeat(width - 1)}</Text>
+          {rows.map((one, index) => (
+            <Box key={one.path} columnGap={2} backgroundColor={index % 2 === 1 ? TINT : undefined} hover={{ backgroundColor: HIGHLIGHT }}>
+              <Box width="30%" flexShrink={0}><Text>{one.title}</Text></Box>
+              <Box flexGrow={1} flexShrink={1}>
+                <Text>{placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix)}</Text>
+              </Box>
+              <Box width={16} flexShrink={0}><Text>{dateOf(one.shown)}</Text></Box>
+              <Box position="absolute" top={0} bottom={0} left={0} right={0}>
+                <Client key={`pick ${one.path}`} module="./pick.tsx" width="100%" height="100%" />
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )
     }
     // The file stays on disk. The close of the last tab closes the pane.
+    // In the selector, a close leaves the selector in view, and the closed document joins the list.
     const close = async (gone: string) => {
       const after = list.filter(one => one.path !== gone)
       await update($, docs, now => now.filter(one => one.path !== gone), { lasts: 'transcript' })
+      if (isPicking) {
+        if (gone === path) await update($, shown, () => neighborOf(list, after, gone), { lasts: 'transcript' })
+        await listChoices($)
+        return
+      }
       if (gone === path) await select(neighborOf(list, after, gone))
       if (after.length === 0) await $.ui.close({ id: PANE })
     }
@@ -263,39 +417,49 @@ export const register: Register = on => {
     const viewRows = bodyRows - TAB_ROWS
     // The last row that can be the first row in view. The document fits when this is 0.
     const last = Math.max(0, contentRows - viewRows)
-    top = Math.min(top, last)
+    view = isPicking ? SELECTOR : path
+    // A document that became shorter shows its last rows.
+    const top = Math.min(tops.get(view) ?? 0, last)
     return (
       <Box flexDirection="column" paddingRight={2}>
         <Box height={TAB_ROWS} paddingLeft={1} flexDirection="column">
           <Box>
             <Text> </Text>
+            <Text dimColor={!isPicking}>╭───╮ </Text>
             {tabs.map(tab => (
               <Box key={tab.path}>
-                <Text dimColor={tab.path !== path}>{`╭${'─'.repeat(tab.span)}╮ `}</Text>
+                <Text dimColor={!isInView(tab.path)}>{`╭${'─'.repeat(tab.span)}╮ `}</Text>
               </Box>
             ))}
           </Box>
           <Box>
             <Text> </Text>
+            <Text dimColor={!isPicking}>│</Text>
+            <Button key="pick" plain dimColor={!isPicking} onPress={() => pick($)}>
+              <Text bold={isPicking}> + </Text>
+            </Button>
+            <Text dimColor={!isPicking}>│ </Text>
             {tabs.map(tab => (
               <Box key={tab.path}>
-                <Text dimColor={tab.path !== path}>│</Text>
-                <Button key={tab.path} plain dimColor={tab.path !== path} onPress={() => select(tab.path)}>
-                  <Text bold={tab.path === path}>{` ${tab.label} `}</Text>
+                <Text dimColor={!isInView(tab.path)}>│</Text>
+                <Button key={tab.path} plain dimColor={!isInView(tab.path)} onPress={() => select(tab.path)}>
+                  <Text bold={isInView(tab.path)}>{` ${tab.label} `}</Text>
                 </Button>
-                <Button key={`close ${tab.path}`} plain dimColor={tab.path !== path} onPress={() => close(tab.path)}>
+                <Button key={`close ${tab.path}`} plain dimColor={!isInView(tab.path)} onPress={() => close(tab.path)}>
                   <Text>{CLOSE}</Text>
                 </Button>
-                <Text dimColor={tab.path !== path}> │ </Text>
+                <Text dimColor={!isInView(tab.path)}> │ </Text>
               </Box>
             ))}
           </Box>
           <Box>
             <Text dimColor>─</Text>
+            <Text dimColor={!isPicking}>{isPicking ? '╯   ╰' : '┴───┴'}</Text>
+            <Text dimColor>─</Text>
             {tabs.map(tab => (
               <Box key={tab.path}>
-                <Text dimColor={tab.path !== path}>
-                  {tab.path === path ? `╯${' '.repeat(tab.span)}╰` : `┴${'─'.repeat(tab.span)}┴`}
+                <Text dimColor={!isInView(tab.path)}>
+                  {isInView(tab.path) ? `╯${' '.repeat(tab.span)}╰` : `┴${'─'.repeat(tab.span)}┴`}
                 </Text>
                 <Text dimColor>─</Text>
               </Box>

@@ -171,7 +171,9 @@ global instructions, Claude uses the pane only when you ask for it.
   `<project>` is the name that Claude Code gives the project in
   `~/.claude/projects/`. Claude can also show a Markdown file that exists.
 - Each document of a conversation has a tab, also when the conversation has
-  only one document. The tab row stays at the top of the pane while you scroll. When
+  only one document. The tab row stays at the top of the pane while you scroll.
+  Each tab keeps its own scroll position while Claude Code runs, and a new tab
+  starts at its top. When
   Claude writes or edits the file, the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The pointer highlights the title of a tab. All tabs stay in
@@ -182,7 +184,25 @@ global instructions, Claude uses the pane only when you ask for it.
   mark and the title separately. A click on the mark closes only that tab, and
   the file stays on disk. When the tab in view closes, the tab on its right
   comes into view, else the tab on its left. The close of the last tab closes
-  the pane.
+  the pane. While the selector is in view, a close keeps the selector in view:
+  the closed document joins the list at its place, and the pane stays open
+  also after the close of the last tab.
+- The first tab is always a `+` tab. A click on it shows the selector in the
+  place of the document: a table of the documents of the project that are not
+  open as tabs, with the columns Document, Path, and Last shown. The document
+  that was shown last is first. Each second row has a tinted background, and
+  the pointer highlights the row. A click anywhere on a row opens the document
+  as a tab at the right end, in view. A long list scrolls like a document, and
+  the selector opens at its top.
+- The Path column shows `~` for a file below the home folder (`HOME`, or
+  `USERPROFILE` for a path with a drive), and else the complete path, with its
+  own separators. A long path continues on the next line of its row.
+- The mod keeps the list of each project in its store, which all sessions
+  share: the path, the tab title, and the time of the last show of each
+  document. A file outside the project folder is in the list too. When the
+  selector opens, a document whose file cannot be read leaves the list. A
+  click on a row whose file went away opens no tab, removes the row, and gives
+  one line on the notification bar.
 - When a document does not fit in the pane, the pane has a scroll bar at its
   right edge. A click on an arrow moves one page. A click on the track, or a
   drag of the thumb, moves the document to that position.
@@ -195,8 +215,10 @@ global instructions, Claude uses the pane only when you ask for it.
 - In the fullscreen layout, the pane docks beside the chat from 110 columns.
   On a narrower terminal, the chat names the command `/sidecar`. That command
   opens the document in the full window, and Esc closes it.
-- `/sidecar` also opens the pane again after you close it. The command runs
-  at once, also while Claude works, and adds no text to the conversation.
+- `/sidecar` always opens the pane: the document in view when the
+  conversation has tabs, else the selector. A selector with no documents says
+  "No documents". The command runs at once, also while Claude works, and adds
+  no text to the conversation.
 - To change the width of the pane, drag the line between the chat and the pane
   with the mouse. When the pane has the keyboard (`Ctrl+X Tab`), `Ctrl+X Left`
   makes the pane wider and `Ctrl+X Right` makes it narrower. The pane uses at
@@ -209,8 +231,9 @@ global instructions, Claude uses the pane only when you ask for it.
   if it was open and the terminal has room for it. Otherwise one line on the
   notification bar names `/sidecar` and says that the pane is closed or that
   the terminal has no room. Esc in the full window counts as a close.
-- A new conversation starts with an empty display area. The files stay, and
-  uninstall does not remove `~/.claude/sidecar/`.
+- A new conversation starts with no tabs. The selector is not kept over a
+  restart: a continued conversation shows the tab that was in view. The files
+  stay, and uninstall does not remove `~/.claude/sidecar/` or the list.
 
 Limits:
 
@@ -226,11 +249,19 @@ Limits:
 - Claude Code shows the notification line after its own startup notices, about
   10 seconds after the start in a test.
 - `/resume` of a different conversation inside a running Claude Code brings
-  its tabs back, but the pane does not open by itself and there is no notice.
-  `/sidecar` opens it. After `/clear`, an open pane shows "No document.".
+  its tabs back. An open pane shows the tab in view, or the selector when the
+  conversation has no tab. A closed pane stays closed, with no notice:
+  `/sidecar` opens it. After `/clear`, an open pane shows the selector.
+- The rows of the selector take clicks only: Tab and Enter do not reach them.
+- A double click on a row whose file went away opens the row below it: the
+  first click removes the row, and the second lands on the next one.
+- In tmux, Claude Code draws 256 colors unless `CLAUDE_CODE_TMUX_TRUECOLOR` is
+  set, so the tint is the nearest color of that palette.
 - Not handled: edits and comments in the pane, document history, a file that a
-  different program changes, a way to get a closed tab back with one press, and
-  the desktop app, VS Code, and mobile.
+  different program changes, a button that removes a document from the list, a
+  search in the selector, a limit on the size of the list, an open selector that
+  changes when a different session shows a document, and the desktop app, VS
+  Code, and mobile.
 
 ### Theme
 
