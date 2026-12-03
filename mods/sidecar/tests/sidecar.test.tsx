@@ -92,10 +92,29 @@ test('each document has a tab, and a press shows that document', async ($, on) =
   await show($, NOTES, 'Notes')
 
   const ui = await $.ui.mount(pane(60))
-  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual(['Plan', 'Notes'])
+  const texts = async (text: RegExp) => (await ui.findAll({ type: 'Text', text })).map(one => one.text)
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual(['│ Plan │ ', '│ Notes │ '])
+  expect(await texts(/╭/)).toEqual(['╭──────╮ ', '╭───────╮ '])
+  // The tab in view is open to the document. The rule fills the 59 columns of the document.
+  expect(await texts(/[┴╯]/)).toEqual(['┴──────┴', '╯       ╰'])
+  expect(await texts(/^─{2,}$/)).toEqual(['─'.repeat(39)])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
   await ui.press({ key: PLAN })
+  expect(await texts(/[┴╯]/)).toEqual(['╯      ╰', '┴───────┴'])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await ui.unmount()
+})
+
+test('tabs that do not fit in one row have cut titles', async ($, on) => {
+  const THIRD = `${FOLDER}/third.md`
+  engine(on, { [PLAN]: 'One.', [NOTES]: 'Two.', [THIRD]: 'Three.' })
+  await show($, PLAN, 'Alpha document one')
+  await show($, NOTES, 'Beta')
+  await show($, THIRD, 'Gamma document three')
+
+  // 39 columns hold the three tabs when each long title has 9 characters: 1 + 14 + 9 + 14 = 38.
+  const ui = await $.ui.mount(pane(40))
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual(['│ Alpha do… │ ', '│ Beta │ ', '│ Gamma do… │ '])
   await ui.unmount()
 })
 
