@@ -180,6 +180,20 @@ test('the command says when the session has no document', async ($, on) => {
   expect(seen.opens).toEqual([])
 })
 
+const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
+
+test('the engine runs the command at once during a turn', async ($, on) => {
+  const commands: unknown[] = []
+  on('command.register', (_, e) => {
+    commands.push(e)
+    return { value: { command: e.name } }
+  })
+  on('tool.register', (_, e) => ({ value: { tool: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start(START)
+  expect(commands).toEqual([{ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true }])
+})
+
 test('the system prompt gives the rule and the document folder of the project', async ($, on) => {
   const paths = [
     '/home/u/.claude/projects/-home-u-app/s1.jsonl',

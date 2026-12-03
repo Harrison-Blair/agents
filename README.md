@@ -176,7 +176,8 @@ document. You can also ask Claude to show a document there.
 - In the fullscreen layout, the pane docks beside the chat from 110 columns.
   On a narrower terminal, the chat names the command `/sidecar`. That command
   opens the document in the full window, and Esc closes it.
-- `/sidecar` also opens the pane again after you close it.
+- `/sidecar` also opens the pane again after you close it. The command runs
+  at once, also while Claude works, and adds no text to the conversation.
 - To change the width of the pane, drag the line between the chat and the pane
   with the mouse. When the pane has the keyboard (`Ctrl+X Tab`), `Ctrl+X Left`
   makes the pane wider and `Ctrl+X Right` makes it narrower. The pane uses at
