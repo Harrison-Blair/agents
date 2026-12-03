@@ -168,8 +168,8 @@ document. You can also ask Claude to show a document there.
 - Each document of a session has a tab. When Claude writes or edits the file,
   the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
-  the document. All tabs stay in one row. When the titles do not fit, the
-  pane cuts the longest titles.
+  the document. The pointer highlights the title of a tab. All tabs stay in
+  one row. When the titles do not fit, the pane cuts the longest titles.
 - `mermaid-render` draws each document, so a Mermaid block shows as a diagram
   at the width of the pane. `sidecar` has no renderer of its own.
 - A table that is wider than the pane shows as one list for each row.
