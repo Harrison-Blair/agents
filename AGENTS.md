@@ -30,7 +30,7 @@ Never distribute the root file as global instructions.
 ## Development Commands
 
 Use Python 3.11 or later for the statusline. Use Node.js 22.18 or later for the Pi extension tests.
-Use Claude Code 2.1.311 for the mod checks. CI uses the same version.
+Use Claude Code 2.1.334 for the mod checks. CI uses the same version.
 Install the pinned check dependencies:
 
 ```sh

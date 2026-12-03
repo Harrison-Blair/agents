@@ -106,7 +106,7 @@ jobs:
           node-version: '24'
       # The mod API is early access; a version bump is a deliberate change.
       - name: Install Claude Code
-        run: npm install --global --no-fund --no-audit @anthropic-ai/claude-code@2.1.311
+        run: npm install --global --no-fund --no-audit @anthropic-ai/claude-code@2.1.334
       - name: Validate and test every mod
         run: |
           for mod in mods/*/; do
