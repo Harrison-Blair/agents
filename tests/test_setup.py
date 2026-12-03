@@ -107,6 +107,13 @@ case "$*" in
     echo "Successfully installed plugin: hb@harrison-blair"
     ;;
   "plugin marketplace list --json") cat "$state/list" 2>/dev/null || echo "[]" ;;
+  "plugin list --json")
+    if [ -e "$state/plugins-error" ]; then
+      cat "$state/plugins-error" >&2
+      exit 1
+    fi
+    cat "$state/plugins" 2>/dev/null || echo "[]"
+    ;;
   "plugin uninstall hb@harrison-blair --prune -y")
     if ! rm "$state/installed" 2>/dev/null; then
       echo 'Plugin "hb@harrison-blair" not found in installed plugins' >&2
@@ -1243,6 +1250,47 @@ link_claude_skills "$1"
         self.run_setup("--sync")
         self.assertEqual(self.claude_calls(), [self.install_call()] * 2)
         self.assertFalse(mod_link.is_symlink())
+
+    def add_mod(self, name):
+        """A mod of the clone: a folder below mods/ with the manifest of a plugin."""
+        manifest = self.repo / "mods" / name / ".claude-plugin/plugin.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"name": name}) + "\n")
+
+    def set_plugins(self, *ids):
+        """Make the claude stand-in list these installed plugins."""
+        self.claude_state.mkdir(exist_ok=True)
+        (self.claude_state / "plugins").write_text(json.dumps([{"id": one} for one in ids]) + "\n")
+
+    def test_setup_lists_each_mod_and_says_if_claude_code_has_it(self):
+        self.add_mod("alpha")
+        self.add_mod("beta")
+        # A plugin with the name of a mod, from a different catalog, is not the mod.
+        self.set_plugins("hb@harrison-blair", "alpha@harrison-blair", "beta@other-catalog")
+        result = self.run_setup()
+        self.assertIn("mods:\n  alpha: installed\n  beta: not installed\n", result.stdout)
+        self.assertEqual(self.claude_calls(), [self.install_call(), "plugin list --json"])
+
+    def test_sync_does_not_ask_claude_code_for_the_mods(self):
+        self.add_mod("alpha")
+        result = self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [])
+        self.assertEqual(result.stdout, "")
+
+    def test_setup_without_claude_lists_no_mods(self):
+        self.add_mod("alpha")
+        self.hide_claude()
+        result = self.run_setup()
+        self.assertNotIn("mods:", result.stdout)
+
+    def test_a_plugin_list_that_claude_cannot_give_warns_and_lists_no_mods(self):
+        self.add_mod("alpha")
+        self.claude_state.mkdir()
+        (self.claude_state / "plugins-error").write_text("Error: the plugin list is locked\n")
+        result = self.run_setup()
+        self.assertNotIn("mods:", result.stdout)
+        self.assertIn("warn: could not read the plugins of Claude Code", result.stderr)
+        self.assertIn("the plugin list is locked", result.stderr)
 
     def set_dependencies(self, *names):
         """Write the manifest of the plugin with this dependency list."""

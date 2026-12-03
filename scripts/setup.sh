@@ -346,6 +346,37 @@ setup_claude() {
   link_claude_skills "$installed"
 }
 
+# The mods of this clone, one line each: whether Claude Code has the mod from
+# the catalog. Only setup prints this list, because the list starts claude one
+# more time. A clone with no mod prints nothing.
+report_mods() {
+  local py="" list
+  set -- "$REPO"/mods/*/.claude-plugin/plugin.json
+  [ -f "$1" ] || return 0
+  command -v claude >/dev/null 2>&1 || return 0
+  if command -v python3 >/dev/null 2>&1; then py=python3
+  elif command -v python >/dev/null 2>&1; then py=python
+  fi
+  if [ -z "$py" ]; then
+    echo "skip: python not found; the mods are not listed"
+    return 0
+  fi
+  if ! list="$(claude plugin list --json)"; then
+    echo "warn: could not read the plugins of Claude Code; the mods are not listed" >&2
+    return 0
+  fi
+  echo "mods:"
+  printf '%s' "$list" | CATALOG="$CATALOG" "$py" -c '
+import json, os, sys
+installed = {entry.get("id") for entry in json.load(sys.stdin)}
+for manifest in sys.argv[1:]:
+    with open(manifest, encoding="utf-8") as handle:
+        name = json.load(handle)["name"]
+    state = "installed" if "%s@%s" % (name, os.environ["CATALOG"]) in installed else "not installed"
+    sys.stdout.write("  %s: %s\n" % (name, state))
+' "$@"
+}
+
 # link_claude_skills INSTALLED: link every machine-local skill in
 # ~/.agents/skills into ~/.claude/skills. A link into the skills of a clone of
 # this repository, this one or another, is not linked: Claude Code gets those
@@ -1432,7 +1463,7 @@ main() {
   case "$MODE" in
     --uninstall) uninstall ;;
     --sync) pull "$MODE"; reconcile >/dev/null ;;
-    setup) pull "$@"; reconcile; next_steps ;;
+    setup) pull "$@"; reconcile; report_mods; next_steps ;;
   esac
   # Returning rather than exiting: `main "$@"` is the last line, so the status
   # is the same, and an `exit` here would make ShellCheck read everything the
