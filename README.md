@@ -170,8 +170,9 @@ global instructions, Claude uses the pane only when you ask for it.
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
   `~/.claude/projects/`. Claude can also show a Markdown file that exists.
-- Each document of a session has a tab. When Claude writes or edits the file,
-  the pane shows the new text.
+- Each document of a session has a tab, also when the session has only one
+  document. The tab row stays at the top of the pane while you scroll. When
+  Claude writes or edits the file, the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The pointer highlights the title of a tab. All tabs stay in
   one row. When the titles do not fit, the pane cuts the longest titles.

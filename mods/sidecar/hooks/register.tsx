@@ -36,7 +36,11 @@ function procedure(folder: string) {
   ].join('\n')
 }
 
+// The tab row and the empty row below it. They stay at the top of the pane while the document scrolls.
+const TAB_ROWS = 4
+
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
+// Each document has a tab, also when the session has only one document.
 // The button of a tab is its title with one space on each side, so the pointer highlights only that.
 // All tabs stay in one row. Titles that do not fit are cut, the longest first.
 function tabsOf(list: { path: string; title: string }[], width: number) {
@@ -148,50 +152,53 @@ export const register: Register = on => {
       props: { text: doc.text, columns: width },
     })
     const tabs = tabsOf(list, width)
-    const rest = width - tabs.reduce((used, tab) => used + tab.span + 3, 1)
+    const rest = Math.max(0, width - tabs.reduce((used, tab) => used + tab.span + 3, 1))
     const select = async (next: string) => {
       await refresh($, next)
       await update($, shown, () => next)
     }
     return (
       <Box flexDirection="column" paddingLeft={1}>
-        {list.length > 1 && (
-          <Box flexDirection="column" marginBottom={1}>
-            <Box>
-              <Text> </Text>
-              {tabs.map(tab => (
-                <Box key={tab.path}>
-                  <Text dimColor={tab.path !== path}>{`╭${'─'.repeat(tab.span)}╮ `}</Text>
-                </Box>
-              ))}
-            </Box>
-            <Box>
-              <Text> </Text>
-              {tabs.map(tab => (
-                <Box key={tab.path}>
-                  <Text dimColor={tab.path !== path}>│</Text>
-                  <Button key={tab.path} plain dimColor={tab.path !== path} onPress={() => select(tab.path)}>
-                    <Text bold={tab.path === path}>{` ${tab.label} `}</Text>
-                  </Button>
-                  <Text dimColor={tab.path !== path}>│ </Text>
-                </Box>
-              ))}
-            </Box>
-            <Box>
-              <Text dimColor>─</Text>
-              {tabs.map(tab => (
-                <Box key={tab.path}>
-                  <Text dimColor={tab.path !== path}>
-                    {tab.path === path ? `╯${' '.repeat(tab.span)}╰` : `┴${'─'.repeat(tab.span)}┴`}
-                  </Text>
-                  <Text dimColor>─</Text>
-                </Box>
-              ))}
-              <Text dimColor>{'─'.repeat(Math.max(0, rest))}</Text>
-            </Box>
-          </Box>
-        )}
+        <Box height={TAB_ROWS} />
         {body}
+        {/* The last child paints over the document, at the first row of the window. */}
+        <Box position="absolute" top={e.props.scroll.offset} left={1} width={width} flexDirection="column">
+          <Box>
+            <Text> </Text>
+            {tabs.map(tab => (
+              <Box key={tab.path}>
+                <Text dimColor={tab.path !== path}>{`╭${'─'.repeat(tab.span)}╮ `}</Text>
+              </Box>
+            ))}
+            <Text>{' '.repeat(rest)}</Text>
+          </Box>
+          <Box>
+            <Text> </Text>
+            {tabs.map(tab => (
+              <Box key={tab.path}>
+                <Text dimColor={tab.path !== path}>│</Text>
+                <Button key={tab.path} plain dimColor={tab.path !== path} onPress={() => select(tab.path)}>
+                  <Text bold={tab.path === path}>{` ${tab.label} `}</Text>
+                </Button>
+                <Text dimColor={tab.path !== path}>│ </Text>
+              </Box>
+            ))}
+            <Text>{' '.repeat(rest)}</Text>
+          </Box>
+          <Box>
+            <Text dimColor>─</Text>
+            {tabs.map(tab => (
+              <Box key={tab.path}>
+                <Text dimColor={tab.path !== path}>
+                  {tab.path === path ? `╯${' '.repeat(tab.span)}╰` : `┴${'─'.repeat(tab.span)}┴`}
+                </Text>
+                <Text dimColor>─</Text>
+              </Box>
+            ))}
+            <Text dimColor>{'─'.repeat(rest)}</Text>
+          </Box>
+          <Text>{' '.repeat(width)}</Text>
+        </Box>
       </Box>
     )
   })
