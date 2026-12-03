@@ -1439,6 +1439,25 @@ Next steps:
 MSG
 }
 
+# Wait for one key, so that a window that closes with the script stays open
+# for the person to read. Only with a terminal: a hook, a pipe, and a test have
+# none. The key comes from the terminal, because stdin can be the script itself
+# (curl | sh). `read -n` is not in each sh, so stty and dd read the key. The
+# lock goes first: the wait can be long, and a session start must not find it.
+pause() {
+  local saved
+  [ -t 1 ] || return 0
+  saved="$({ stty -g </dev/tty; } 2>/dev/null)" || return 0
+  release_lock
+  trap 'stty "$saved" </dev/tty; echo; exit 130' HUP INT TERM
+  printf 'Press any button to continue...'
+  stty -icanon -echo min 1 time 0 </dev/tty
+  dd bs=1 count=1 </dev/tty >/dev/null 2>&1
+  stty "$saved" </dev/tty
+  trap - HUP INT TERM
+  echo
+}
+
 main() {
   MODE="${1:-setup}"
   case "$MODE" in
@@ -1461,9 +1480,9 @@ main() {
   fi
 
   case "$MODE" in
-    --uninstall) uninstall ;;
+    --uninstall) uninstall; pause ;;
     --sync) pull "$MODE"; reconcile >/dev/null ;;
-    setup) pull "$@"; reconcile; report_mods; next_steps ;;
+    setup) pull "$@"; reconcile; report_mods; next_steps; pause ;;
   esac
   # Returning rather than exiting: `main "$@"` is the last line, so the status
   # is the same, and an `exit` here would make ShellCheck read everything the
