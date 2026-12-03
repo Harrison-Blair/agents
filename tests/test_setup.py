@@ -67,6 +67,23 @@ fi
 exit 1
 """
 
+# A fake git whose pull moves HEAD and adds a dependency to the manifest of the
+# plugin, as a pulled commit does.
+DEPENDENCY_GIT = r"""#!/bin/sh
+repo="$2"
+state="$repo/.pulled"
+case "$3 ${4:-}" in
+  "rev-parse --show-toplevel") echo "$repo" ;;
+  "rev-parse HEAD") if [ -e "$state" ]; then echo 2222222; else echo 1111111; fi ;;
+  pull*)
+    : > "$state"
+    printf '%s\n' '{"name": "hb", "dependencies": ["mermaid-render", "new-mod"]}' \
+      > "$repo/plugins/hb/.claude-plugin/plugin.json"
+    ;;
+  *) exit 1 ;;
+esac
+"""
+
 # Stand-in for the claude command. It records each call and keeps the catalog
 # list as the real command does: an install adds the catalog by its path, and
 # a second source for the same catalog name is refused. An uninstall of a
@@ -151,6 +168,9 @@ class SetupTests(unittest.TestCase):
         claude.write_text(STUB_CLAUDE)
         claude.chmod(0o755)
         self.skill = self.add_skill(self.repo / "plugins/hb/skills/shared-one")
+        # The manifest of the plugin, with no dependency.
+        (self.repo / "plugins/hb/.claude-plugin").mkdir()
+        (self.repo / "plugins/hb/.claude-plugin/plugin.json").write_text('{"name": "hb"}\n')
         (self.repo / "pi/agents-autopull").mkdir(parents=True)
         (self.repo / "pi/example-extension").mkdir(parents=True)
 
@@ -1223,6 +1243,80 @@ link_claude_skills "$1"
         self.run_setup("--sync")
         self.assertEqual(self.claude_calls(), [self.install_call()] * 2)
         self.assertFalse(mod_link.is_symlink())
+
+    def set_dependencies(self, *names):
+        """Write the manifest of the plugin with this dependency list."""
+        manifest = self.repo / "plugins/hb/.claude-plugin/plugin.json"
+        manifest.write_text(json.dumps({"name": "hb", "dependencies": list(names)}) + "\n")
+
+    def forget_claude_calls(self):
+        (self.claude_state / "calls").unlink()
+
+    def test_sync_installs_a_new_dependency_one_time(self):
+        self.set_dependencies("mermaid-render")
+        self.run_setup()
+        self.forget_claude_calls()
+        # Setup recorded the list, so the first sync does not start claude.
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [])
+        self.set_dependencies("mermaid-render", "new-mod")
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+
+    def test_a_pull_that_adds_a_dependency_installs_it_in_the_same_sync(self):
+        self.set_dependencies("mermaid-render")
+        self.run_setup()
+        self.forget_claude_calls()
+        git = self.base / "bin/git"
+        git.write_text(DEPENDENCY_GIT)
+        git.chmod(0o755)
+        # Setup pulled a moment ago: an old stamp lets this sync pull again.
+        old = time.time() - 600
+        os.utime(self.repo / ".sync-stamp", (old, old))
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+
+    def test_a_failed_install_of_a_new_dependency_is_tried_again_at_the_next_sync(self):
+        self.run_setup()
+        self.forget_claude_calls()
+        self.set_dependencies("new-mod")
+        failure = self.claude_state / "install-error"
+        failure.write_text("Failed to install: no network\n")
+        # run_setup checks the exit status: a failed install does not fail a sync.
+        result = self.run_setup("--sync")
+        self.assertIn("Failed to install: no network", result.stderr)
+        self.assertEqual(self.claude_calls(),
+                         [self.install_call(), "plugin marketplace list --json"])
+        failure.unlink()
+        self.forget_claude_calls()
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+
+    def test_the_first_sync_of_a_home_from_before_the_record_installs_one_time(self):
+        # Setup made no record before sync installed new dependencies.
+        self.set_dependencies("mermaid-render")
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
+
+    def test_uninstall_removes_the_dependency_record(self):
+        self.set_dependencies("mermaid-render")
+        self.run_setup()
+        record = self.repo / ".plugin-deps"
+        self.assertEqual(json.loads(record.read_text()), ["mermaid-render"])
+        self.run_setup("--uninstall")
+        self.assertFalse(record.exists())
+        # With no record, the next sync installs the plugin again.
+        self.forget_claude_calls()
+        self.run_setup("--sync")
+        self.assertEqual(self.claude_calls(), [self.install_call()])
 
     def test_whole_directory_link_stays_until_the_plugin_is_installed(self):
         local = self.add_skill(self.shared / "machine-shared")
