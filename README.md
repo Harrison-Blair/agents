@@ -164,6 +164,9 @@ document. You can also ask Claude to show a document there.
   `~/.claude/projects/`. Claude can also show a Markdown file that exists.
 - Each document of a session has a tab. When Claude writes or edits the file,
   the pane shows the new text.
+- The tabs look like the tabs of a browser, and the tab in view is open to
+  the document. All tabs stay in one row. When the titles do not fit, the
+  pane cuts the longest titles.
 - `mermaid-render` draws each document, so a Mermaid block shows as a diagram
   at the width of the pane. `sidecar` has no renderer of its own.
 - In the fullscreen layout, the pane docks beside the chat from 110 columns.

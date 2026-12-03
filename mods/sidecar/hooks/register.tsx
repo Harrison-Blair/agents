@@ -42,6 +42,19 @@ function rule(folder: string) {
   ].join('\n')
 }
 
+// The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
+// All tabs stay in one row. Titles that do not fit are cut, the longest first.
+function tabsOf(list: { path: string; title: string }[], width: number) {
+  let cap = Math.max(...list.map(one => [...one.title].length))
+  const cut = (title: string) => ([...title].length > cap ? `${[...title].slice(0, cap - 1).join('')}…` : title)
+  // One column before the first tab. Each tab adds its title, two borders, two spaces, and one column after it.
+  while (cap > 2 && list.reduce((used, one) => used + [...cut(one.title)].length + 5, 1) > width) cap--
+  return list.map(one => {
+    const label = cut(one.title)
+    return { path: one.path, label, span: [...label].length + 2 }
+  })
+}
+
 // Read the file of a shown document again. A file that is gone keeps the text on the screen.
 async function refresh($: EngineInterface, path: string) {
   if (!(await read($, docs)).some(doc => doc.path === path)) return
@@ -137,11 +150,14 @@ export const register: Register = on => {
     if (e.props.placement === 'inline' && e.viewport?.isFullscreen) {
       return <Text dimColor>{doc.title}: /sidecar opens the document in the full window.</Text>
     }
+    const width = e.props.bodyColumns - 1
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
     const body = await $.ui.render({
       plugin: 'mermaid-render', component: 'document',
-      props: { text: doc.text, columns: e.props.bodyColumns - 1 },
+      props: { text: doc.text, columns: width },
     })
+    const tabs = tabsOf(list, width)
+    const rest = width - tabs.reduce((used, tab) => used + tab.span + 3, 1)
     const select = async (next: string) => {
       await refresh($, next)
       await update($, shown, () => next)
@@ -149,12 +165,35 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" paddingLeft={1}>
         {list.length > 1 && (
-          <Box flexWrap="wrap" columnGap={2} marginBottom={1}>
-            {list.map(one => (
-              <Button key={one.path} plain onPress={() => select(one.path)}>
-                <Text bold={one.path === path} dimColor={one.path !== path}>{one.title}</Text>
-              </Button>
-            ))}
+          <Box flexDirection="column" marginBottom={1}>
+            <Box>
+              <Text> </Text>
+              {tabs.map(tab => (
+                <Box key={tab.path}>
+                  <Text dimColor={tab.path !== path}>{`╭${'─'.repeat(tab.span)}╮ `}</Text>
+                </Box>
+              ))}
+            </Box>
+            <Box>
+              <Text> </Text>
+              {tabs.map(tab => (
+                <Button key={tab.path} plain onPress={() => select(tab.path)}>
+                  <Text dimColor={tab.path !== path}>│ <Text bold={tab.path === path}>{tab.label}</Text> │ </Text>
+                </Button>
+              ))}
+            </Box>
+            <Box>
+              <Text dimColor>─</Text>
+              {tabs.map(tab => (
+                <Box key={tab.path}>
+                  <Text dimColor={tab.path !== path}>
+                    {tab.path === path ? `╯${' '.repeat(tab.span)}╰` : `┴${'─'.repeat(tab.span)}┴`}
+                  </Text>
+                  <Text dimColor>─</Text>
+                </Box>
+              ))}
+              <Text dimColor>{'─'.repeat(Math.max(0, rest))}</Text>
+            </Box>
           </Box>
         )}
         {body}
