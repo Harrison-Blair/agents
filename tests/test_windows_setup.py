@@ -300,8 +300,11 @@ class WindowsSetupTests(unittest.TestCase):
             self.assertTrue(self.is_junction(self.shared / "shared-one"))
             self.assertTrue((self.repo / "plugins/hb/skills/shared-one/SKILL.md").is_file())
             self.assertTrue((mod / ".claude-plugin/plugin.json").is_file())
-        # The second --sync found no old junction and ran no install.
-        self.assertEqual(len(self.claude_calls()), 2)
+        # Setup ran one install and asked one time for the plugins, to list the mod.
+        # The first --sync ran one install. The second --sync found no old junction and ran no install.
+        calls = self.claude_calls()
+        self.assertEqual(calls.count("plugin list --json"), 1)
+        self.assertEqual(len(calls), 3)
         self.make_junction(mod_link, mod.resolve())
         result = self.run_setup("--uninstall")
         self.assertFalse(self.is_junction(mod_link), self.targets(mod_link) + "\n" + result.stdout)
