@@ -176,6 +176,12 @@ global instructions, Claude uses the pane only when you ask for it.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The pointer highlights the title of a tab. All tabs stay in
   one row. When the titles do not fit, the pane cuts the longest titles.
+- When a document does not fit in the pane, the pane has a scroll bar at its
+  right edge. A click on an arrow moves one page. A click on the track, or a
+  drag of the thumb, moves the document to that position.
+- While a question dialog is open, Claude Code sends no wheel and no keys to
+  the pane. The scroll bar and the tabs work then, because clicks and drags
+  reach the pane.
 - `mermaid-render` draws each document, so a Mermaid block shows as a diagram
   at the width of the pane. `sidecar` has no renderer of its own.
 - A table that is wider than the pane shows as one list for each row.

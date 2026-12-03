@@ -36,6 +36,9 @@ function procedure(folder: string) {
   ].join('\n')
 }
 
+// The rows of the document as the pane last drew it. The ruler measures them.
+let contentRows = 0
+
 // The tab row and the empty row below it. They stay at the top of the pane while the document scrolls.
 const TAB_ROWS = 4
 
@@ -134,8 +137,23 @@ export const register: Register = on => {
     return {}
   })
 
+  // The two modules of the scroll bar post here. Claude Code sends clicks and drags to them
+  // also while a question dialog is open. It sends no wheel and no keys to the pane then.
+  on('ui.message', async ($, e) => {
+    const data = (e.data ?? {}) as { rows?: unknown; page?: unknown; at?: unknown }
+    if (e.element === 'pane-ruler' && typeof data.rows === 'number') {
+      contentRows = data.rows
+      $.ui.invalidate('ui.render')
+    } else if (e.element === 'pane-bar' && (data.page === 1 || data.page === -1)) {
+      await $.ui.scroll({ in: PANE, to: { key: data.page === 1 ? 'pane-next' : 'pane-prev' }, block: 'start' })
+    } else if (e.element === 'pane-bar' && Number.isInteger(data.at)) {
+      await $.ui.scroll({ in: PANE, to: { key: `pane-at-${data.at}` }, block: 'start' })
+    }
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Client, Text } = $.ui.resolve(e)
     const list = await read($, docs)
     const path = await read($, shown)
     const doc = list.find(one => one.path === path)
@@ -145,7 +163,8 @@ export const register: Register = on => {
     if (e.props.placement === 'inline' && e.viewport?.isFullscreen) {
       return <Text dimColor>{doc.title}: /sidecar opens the document in the full window.</Text>
     }
-    const width = e.props.bodyColumns - 1
+    // The scroll bar has the last column. One empty column is between the document and the bar.
+    const width = e.props.bodyColumns - 3
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
     const body = await $.ui.render({
       plugin: 'mermaid-render', component: 'document',
@@ -157,12 +176,27 @@ export const register: Register = on => {
       await refresh($, next)
       await update($, shown, () => next)
     }
+    const { offset, bodyRows } = e.props.scroll
+    // The last offset of the window. The document fits when this is 0.
+    const last = Math.max(0, contentRows - bodyRows)
+    const track = Math.max(1, bodyRows - 2)
+    // One page keeps two rows of the page before it.
+    const page = Math.max(1, bodyRows - TAB_ROWS - 2)
+    // The mod cannot set the offset of the window. It can bring an element to the first row.
+    // Each mark is an element at a row that the scroll bar can ask for.
+    const marks = last === 0 ? [] : [
+      { key: 'pane-prev', top: Math.max(0, offset - page) },
+      { key: 'pane-next', top: Math.min(last, offset + page) },
+      ...Array.from({ length: track }, (_, at) => ({
+        key: `pane-at-${at}`, top: track === 1 ? 0 : Math.round((last * at) / (track - 1)),
+      })),
+    ]
     return (
-      <Box flexDirection="column" paddingLeft={1}>
+      <Box flexDirection="column" paddingLeft={1} paddingRight={2}>
         <Box height={TAB_ROWS} />
         {body}
         {/* The last child paints over the document, at the first row of the window. */}
-        <Box position="absolute" top={e.props.scroll.offset} left={1} width={width} flexDirection="column">
+        <Box position="absolute" top={offset} left={1} width={width} flexDirection="column">
           <Box>
             <Text> </Text>
             {tabs.map(tab => (
@@ -199,6 +233,17 @@ export const register: Register = on => {
           </Box>
           <Text>{' '.repeat(width)}</Text>
         </Box>
+        {marks.map(mark => (
+          <Box key={mark.key} position="absolute" top={mark.top} left={0} width={1} height={1} />
+        ))}
+        <Box position="absolute" top={0} bottom={0} left={0} width={1}>
+          <Client key="pane-ruler" module="./ruler.tsx" width={1} height="100%" />
+        </Box>
+        {last > 0 && (
+          <Box position="absolute" top={offset} right={0} width={1}>
+            <Client key="pane-bar" module="./bar.tsx" props={{ offset, bodyRows, contentRows }} width={1} height={bodyRows} />
+          </Box>
+        )}
       </Box>
     )
   })

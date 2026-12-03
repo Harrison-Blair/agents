@@ -57,7 +57,7 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
   return seen
 }
 
-test('mermaid-render draws a shown document one column narrower than the pane', async ($, on) => {
+test('mermaid-render draws a shown document three columns narrower than the pane', async ($, on) => {
   const seen = engine(on, { [PLAN]: '# Plan\n\nStep one.' })
   const ran = await show($, PLAN, 'Plan')
   expect(ran.result).toBe('The display area shows "Plan".')
@@ -65,7 +65,10 @@ test('mermaid-render draws a shown document one column narrower than the pane', 
 
   const ui = await $.ui.mount(pane(60))
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('# Plan\n\nStep one.')
-  expect(seen.columns).toEqual([59])
+  // One empty column is before the document. One empty column and the scroll bar are after it.
+  expect(new Set(seen.columns)).toEqual(new Set([57]))
+  // The text of the document stays out of the empty column and the column of the scroll bar.
+  expect(((await ui.drawn()) as Drawn).props).toMatchObject({ paddingLeft: 1, paddingRight: 2 })
   // One document has one tab.
   expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan '])
   await ui.unmount()
@@ -103,6 +106,54 @@ test('the tab row stays at the first row of the pane while the document scrolls'
   }
 })
 
+// The pane with a window of 20 rows, after the ruler measured a document of `contentRows` rows.
+async function measured($: Engine, offset: number, contentRows: number) {
+  const ui = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, scroll: { offset, bodyRows: 20 } } })
+  await ui.post({ rows: contentRows }, { in: 'pane-ruler' })
+  return ui
+}
+
+test('the scroll bar shows which part of the document is in view', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  // The window shows 20 of 100 rows, so the thumb has 4 of the 18 rows of the track: 18 × 20 / 100 = 3.6.
+  // The window can start at rows 0 to 80. At row 40, the thumb is in the middle of the track.
+  for (const [offset, before, after] of [[0, 0, 14], [40, 7, 7], [80, 14, 0]] as const) {
+    const ui = await measured($, offset, 100)
+    const cells = (await ui.findAll({ type: 'Text', in: 'pane-bar' })).map(cell => cell.text).join('')
+    expect(cells).toBe(`▲${'│'.repeat(before)}████${'│'.repeat(after)}▼`)
+    await ui.unmount()
+  }
+})
+
+test('a document that fits in the pane has no scroll bar', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const ui = await measured($, 0, 20)
+  expect(await ui.find({ type: 'Client', key: 'pane-bar' })).toBeUndefined()
+  await ui.unmount()
+})
+
+// The test kit of Claude Code 2.1.334 cannot answer `$.ui.scroll`, so no test sees the scroll that a press asks for.
+// The scroll bar asks for an element at the first row of the window. This test checks the row of each such element.
+test('the pane has a mark at each row that the scroll bar can ask for', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const rowsOf = async (offset: number) => {
+    const ui = await measured($, offset, 100)
+    const parts = ((await ui.drawn()) as Drawn).children ?? []
+    await ui.unmount()
+    return Object.fromEntries(parts.filter(part => part.props?.key).map(part => [part.props?.key, part.props?.top]))
+  }
+  // One page is 14 rows: the 20 rows of the window, less the 4 rows of the tab row, less 2 rows that repeat.
+  expect(await rowsOf(40)).toMatchObject({ 'pane-prev': 26, 'pane-next': 54 })
+  // The window can start at rows 0 to 80. A page does not go out of that range.
+  expect(await rowsOf(5)).toMatchObject({ 'pane-prev': 0, 'pane-next': 19 })
+  expect(await rowsOf(75)).toMatchObject({ 'pane-prev': 61, 'pane-next': 80 })
+  // The 18 rows of the track divide rows 0 to 80 in equal steps: 80 × 8 / 17 = 37.6.
+  expect(await rowsOf(40)).toMatchObject({ 'pane-at-0': 0, 'pane-at-8': 38, 'pane-at-17': 80 })
+})
+
 test('each document has a tab, and a press shows that document', async ($, on) => {
   engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
   await show($, PLAN, 'Plan')
@@ -116,9 +167,9 @@ test('each document has a tab, and a press shows that document', async ($, on) =
   expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Plan ', ' Notes '])
   expect(await texts(/│/)).toEqual(['│', '│ ', '│', '│ '])
   expect(await texts(/╭/)).toEqual(['╭──────╮ ', '╭───────╮ '])
-  // The tab in view is open to the document. The rule fills the 59 columns of the document.
+  // The tab in view is open to the document. The rule fills the 57 columns of the document.
   expect(await texts(/[┴╯]/)).toEqual(['┴──────┴', '╯       ╰'])
-  expect(await texts(/^─{2,}$/)).toEqual(['─'.repeat(39)])
+  expect(await texts(/^─{2,}$/)).toEqual(['─'.repeat(37)])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
   await ui.press({ key: PLAN })
   expect(await texts(/[┴╯]/)).toEqual(['╯      ╰', '┴───────┴'])
@@ -133,9 +184,9 @@ test('tabs that do not fit in one row have cut titles', async ($, on) => {
   await show($, NOTES, 'Beta')
   await show($, THIRD, 'Gamma document three')
 
-  // 39 columns hold the three tabs when each long title has 9 characters: 1 + 14 + 9 + 14 = 38.
+  // 37 columns hold the three tabs when each long title has 8 characters: 1 + 13 + 9 + 13 = 36.
   const ui = await $.ui.mount(pane(40))
-  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Alpha do… ', ' Beta ', ' Gamma do… '])
+  expect((await ui.findAll({ type: 'Button' })).map(tab => tab.text)).toEqual([' Alpha d… ', ' Beta ', ' Gamma d… '])
   await ui.unmount()
 })
 
