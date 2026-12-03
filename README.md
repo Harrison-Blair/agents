@@ -170,12 +170,19 @@ global instructions, Claude uses the pane only when you ask for it.
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
   `~/.claude/projects/`. Claude can also show a Markdown file that exists.
-- Each document of a session has a tab, also when the session has only one
-  document. The tab row stays at the top of the pane while you scroll. When
+- Each document of a conversation has a tab, also when the conversation has
+  only one document. The tab row stays at the top of the pane while you scroll. When
   Claude writes or edits the file, the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The pointer highlights the title of a tab. All tabs stay in
-  one row. When the titles do not fit, the pane cuts the longest titles.
+  one row. When the titles do not fit, the pane cuts the longest titles. When
+  the tabs do not fit even with short titles, the row ends at the right edge of
+  the pane, and the tabs past it are out of view.
+- Each tab has a close mark `✕` after its title. The pointer highlights the
+  mark and the title separately. A click on the mark closes only that tab, and
+  the file stays on disk. When the tab in view closes, the tab on its right
+  comes into view, else the tab on its left. The close of the last tab closes
+  the pane.
 - When a document does not fit in the pane, the pane has a scroll bar at its
   right edge. A click on an arrow moves one page. A click on the track, or a
   drag of the thumb, moves the document to that position.
@@ -194,7 +201,15 @@ global instructions, Claude uses the pane only when you ask for it.
   with the mouse. When the pane has the keyboard (`Ctrl+X Tab`), `Ctrl+X Left`
   makes the pane wider and `Ctrl+X Right` makes it narrower. The pane uses at
   most 45% of the terminal width. Claude Code keeps the width that you set.
-- A new session starts with an empty display area. The files stay, and
+- The tabs belong to the conversation. Claude Code keeps the path and the
+  title of each tab, the tab in view, and whether the pane is open. A continue
+  or a resume of the conversation brings them back. Each tab shows the text of
+  its file as it is then. A tab whose file cannot be read does not come back.
+- At the start of a continued conversation with tabs, the pane opens by itself
+  if it was open and the terminal has room for it. Otherwise one line on the
+  notification bar names `/sidecar` and says that the pane is closed or that
+  the terminal has no room. Esc in the full window counts as a close.
+- A new conversation starts with an empty display area. The files stay, and
   uninstall does not remove `~/.claude/sidecar/`.
 
 Limits:
@@ -205,9 +220,17 @@ Limits:
 - Claude Code decides the width from which it docks a pane that you did not
   open. Its documentation gives 144 columns, and 110 columns after you opened
   the pane one time. In a test, the pane docked at 119 columns.
+- Claude Code writes the kept tabs into the conversation at the end of each
+  turn and when it stops. In a test, a stop with Ctrl+C or a closed terminal
+  kept a tab close that came after the last turn.
+- Claude Code shows the notification line after its own startup notices, about
+  10 seconds after the start in a test.
+- `/resume` of a different conversation inside a running Claude Code brings
+  its tabs back, but the pane does not open by itself and there is no notice.
+  `/sidecar` opens it. After `/clear`, an open pane shows "No document.".
 - Not handled: edits and comments in the pane, document history, a file that a
-  different program changes, the documents of a resumed session, and the
-  desktop app, VS Code, and mobile.
+  different program changes, a way to get a closed tab back with one press, and
+  the desktop app, VS Code, and mobile.
 
 ### Theme
 

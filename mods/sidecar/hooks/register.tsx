@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register } from 'claude-code'
+import type { Tab } from '../types/index.d.ts'
 
 const PANE = 'sidecar'
 const TITLE = 'Sidecar'
@@ -10,9 +11,17 @@ const MAX_CHARACTERS = 100_000
 // The docked pane has the background of the chat. The line of the dock is the only separator.
 // One empty column keeps the document, and the border of a diagram, away from that line.
 
-// The documents that this session showed, one tab each, and the path of the one in view.
-const docs = atom({ plugin: 'sidecar', key: 'docs' } as const, [], { shape: 'docs-1' })
+// The documents that this conversation showed, one tab each, the path of the one in view,
+// and whether the pane is open. Claude Code keeps these three with the conversation,
+// so a continue or a resume brings them back. Each write of them gives `lasts`.
+const docs = atom({ plugin: 'sidecar', key: 'docs' } as const, [], { shape: 'docs-2' })
 const shown = atom({ plugin: 'sidecar', key: 'shown' } as const, '')
+const isOpen = atom({ plugin: 'sidecar', key: 'open' } as const, false)
+// The text of each document, by path. One kept value holds at most 100,000 characters,
+// the size of one document, so the mod reads the text from the files again after a restart.
+const texts = atom({ plugin: 'sidecar', key: 'texts' } as const, {}, { shape: 'texts-1' })
+// The close mark that Claude Code draws on the pane.
+const CLOSE = '✕'
 
 // Claude Code keeps one transcript folder for each project path. The
 // documents of a project go in the folder of that name below `sidecar`.
@@ -48,16 +57,22 @@ const TAB_ROWS = 4
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
 // Each document has a tab, also when the session has only one document.
 // The button of a tab is its title with one space on each side, so the pointer highlights only that.
-// All tabs stay in one row. Titles that do not fit are cut, the longest first.
+// The close mark is a second button after the title, and one space follows it.
+// All tabs stay in one row. Titles that do not fit are cut, the longest first. When the tabs do not fit
+// at the shortest titles, the row ends at the right edge of the pane, and the tabs past it are not drawn.
 function tabsOf(list: { path: string; title: string }[], width: number) {
   let cap = Math.max(...list.map(one => [...one.title].length))
   const cut = (title: string) => ([...title].length > cap ? `${[...title].slice(0, cap - 1).join('')}…` : title)
-  // One column before the first tab. Each tab adds its title, two borders, two spaces, and one column after it.
-  while (cap > 2 && list.reduce((used, one) => used + [...cut(one.title)].length + 5, 1) > width) cap--
-  return list.map(one => {
+  // One column before the first tab. Each tab adds its title, two borders, three spaces, the close mark,
+  // and one column after it.
+  while (cap > 2 && list.reduce((used, one) => used + [...cut(one.title)].length + 7, 1) > width) cap--
+  const tabs = list.map(one => {
     const label = cut(one.title)
-    return { path: one.path, label, span: [...label].length + 2 }
+    return { path: one.path, label, span: [...label].length + 4 }
   })
+  let used = 1
+  const past = tabs.findIndex(tab => (used += tab.span + 3) > width)
+  return past < 0 ? tabs : tabs.slice(0, past)
 }
 
 // Read the file of a shown document again. A file that is gone keeps the text on the screen.
@@ -65,7 +80,39 @@ async function refresh($: EngineInterface, path: string) {
   if (!(await read($, docs)).some(doc => doc.path === path)) return
   const text = await $.fs.read(path).catch(() => undefined)
   if (text === undefined) return
-  await update($, docs, list => list.map(doc => (doc.path === path ? { ...doc, text } : doc)))
+  await update($, texts, all => ({ ...all, [path]: text }))
+}
+
+function isDocument(path: string) {
+  return /^(?:\/|[A-Za-z]:[\\/])/.test(path) && /\.md$/i.test(path)
+}
+
+// The tab that comes into view when the tab `path` goes: the next tab on its right that stays, else on its left.
+function neighborOf(before: Tab[], after: Tab[], path: string) {
+  const index = before.findIndex(one => one.path === path)
+  const stays = new Set(after.map(one => one.path))
+  return [...before.slice(index + 1), ...before.slice(0, index).reverse()].find(one => stays.has(one.path))?.path ?? ''
+}
+
+// At the start of a continued conversation, Claude Code gives back the kept values before `session.start`.
+// A tab whose file cannot be read does not come back. The others show the text of the file as it is now.
+async function restore($: EngineInterface) {
+  // The kept values are in the transcript file, and a person can edit that file.
+  const kept = (await read($, docs)).filter(one => typeof one?.path === 'string' && typeof one.title === 'string' && isDocument(one.path))
+  if (kept.length === 0) return
+  const files = await Promise.all(kept.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
+  const found = files.filter(each => each.text !== undefined)
+  const list = found.map(each => each.one)
+  await update($, texts, () => Object.fromEntries(found.map(each => [each.one.path, each.text as string])))
+  await update($, docs, () => list, { lasts: 'transcript' })
+  const path = await read($, shown)
+  if (!list.some(one => one.path === path)) await update($, shown, () => neighborOf(kept, list, path), { lasts: 'transcript' })
+  if (list.length === 0) return
+  const count = list.length === 1 ? 'one document' : `${list.length} documents`
+  const notice = (text: string) => $.ui.toast(text, { place: 'bar', key: 'restore', timeoutMs: 10000 })
+  if (!(await read($, isOpen))) return notice(`Sidecar has ${count}. The pane is closed: /sidecar opens it.`)
+  const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
+  if (!opened.isPlaced) notice(`Sidecar has ${count}. The terminal has no room for the pane: /sidecar shows ${list.length === 1 ? 'it' : 'them'}.`)
 }
 
 export const register: Register = on => {
@@ -86,7 +133,9 @@ export const register: Register = on => {
       },
       isDeferred: false,
     })
-    return next(e)
+    const started = await next(e)
+    await restore($)
+    return started
   })
 
   on('tool.run', { tool: 'mcp__sidecar__show' }, async ($, e) => {
@@ -94,7 +143,7 @@ export const register: Register = on => {
     if (typeof path !== 'string' || typeof title !== 'string' || title === '') {
       return { deny: 'sidecar: give `path` and `title` as text.' }
     }
-    if (!/^(?:\/|[A-Za-z]:[\\/])/.test(path) || !/\.md$/i.test(path)) {
+    if (!isDocument(path)) {
       return { deny: `sidecar: ${path} is not the absolute path of a .md file.` }
     }
     const text = await $.fs.read(path).catch(() => undefined)
@@ -102,12 +151,14 @@ export const register: Register = on => {
     if (text.length > MAX_CHARACTERS) {
       return { deny: `sidecar: ${path} has ${text.length} characters. The display area shows a maximum of ${MAX_CHARACTERS}.` }
     }
-    const doc = { path, title, text }
+    const doc = { path, title }
+    await update($, texts, all => ({ ...all, [path]: text }))
     await update($, docs, list =>
       list.some(one => one.path === path) ? list.map(one => (one.path === path ? doc : one)) : [...list, doc],
-    )
-    await update($, shown, () => path)
+    { lasts: 'transcript' })
+    await update($, shown, () => path, { lasts: 'transcript' })
     const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
+    await update($, isOpen, () => true, { lasts: 'transcript' })
     return {
       result: opened.isPlaced
         ? `The display area shows "${title}".`
@@ -137,7 +188,15 @@ export const register: Register = on => {
     } else {
       await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
     }
+    await update($, isOpen, () => true, { lasts: 'transcript' })
     return {}
+  })
+
+  // The close mark of the pane, its key, and Escape in the full window.
+  // Claude Code does not run this hook when it unloads the pane.
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PANE) await update($, isOpen, () => false, { lasts: 'transcript' })
+    return next(e)
   })
 
   // The two modules of the scroll bar post here. Claude Code sends clicks and drags to them
@@ -172,24 +231,32 @@ export const register: Register = on => {
     const list = await read($, docs)
     const path = await read($, shown)
     const doc = list.find(one => one.path === path)
-    if (!doc) return <Text dimColor>No document.</Text>
+    const text = (await read($, texts))[path]
+    if (!doc || text === undefined) return <Text dimColor>No document.</Text>
     // A terminal that became too narrow for the dock moves the pane above the prompt.
     // One line there keeps the room for the chat.
     if (e.props.placement === 'inline' && e.viewport?.isFullscreen) {
-      return <Text dimColor>{doc.title}: /sidecar opens the document in the full window.</Text>
+      return <Text dimColor wrap="truncate-end">{doc.title}: /sidecar opens the document in the full window.</Text>
     }
     // The scroll bar has the last column. One empty column is between the document and the bar.
     const width = e.props.bodyColumns - 3
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
     const body = await $.ui.render({
       plugin: 'mermaid-render', component: 'document',
-      props: { text: doc.text, columns: width },
+      props: { text, columns: width },
     })
     const tabs = tabsOf(list, width)
     const rest = Math.max(0, width - tabs.reduce((used, tab) => used + tab.span + 3, 1))
     const select = async (next: string) => {
       await refresh($, next)
-      await update($, shown, () => next)
+      await update($, shown, () => next, { lasts: 'transcript' })
+    }
+    // The file stays on disk. The close of the last tab closes the pane.
+    const close = async (gone: string) => {
+      const after = list.filter(one => one.path !== gone)
+      await update($, docs, now => now.filter(one => one.path !== gone), { lasts: 'transcript' })
+      if (gone === path) await select(neighborOf(list, after, gone))
+      if (after.length === 0) await $.ui.close({ id: PANE })
     }
     const { bodyRows } = e.props.scroll
     // The rows of the pane below the tab row.
@@ -216,7 +283,10 @@ export const register: Register = on => {
                 <Button key={tab.path} plain dimColor={tab.path !== path} onPress={() => select(tab.path)}>
                   <Text bold={tab.path === path}>{` ${tab.label} `}</Text>
                 </Button>
-                <Text dimColor={tab.path !== path}>│ </Text>
+                <Button key={`close ${tab.path}`} plain dimColor={tab.path !== path} onPress={() => close(tab.path)}>
+                  <Text>{CLOSE}</Text>
+                </Button>
+                <Text dimColor={tab.path !== path}> │ </Text>
               </Box>
             ))}
           </Box>
