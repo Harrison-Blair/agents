@@ -81,6 +81,25 @@ jobs:
       - name: Run native junction tests
         run: python -B -m unittest discover -s tests -p 'test_windows_setup.py' -v
 
+  # Temporary: the facts for the start of scripts/setup.sh from PowerShell.
+  windows-probe:
+    name: Windows start probe (temporary)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: '3.13'
+      - name: Probe from PowerShell 7
+        shell: pwsh
+        run: ./.github/probe/probe.ps1
+      - name: Probe from Windows PowerShell 5.1
+        shell: powershell
+        run: ./.github/probe/probe.ps1
+
   mods:
     name: Mod tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
