@@ -79,7 +79,7 @@ const TAB_ROWS = 5
 // The columns before the first document tab: one empty column, the "+" tab, and one column after it.
 const PLUS_COLUMNS = 7
 // The title room of each document tab, in columns.
-const ROOM = 12
+const ROOM = 16
 
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
 // Each document has a tab, also when the session has only one document. All document tabs have one width:
