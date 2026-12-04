@@ -81,44 +81,6 @@ jobs:
       - name: Run native junction tests
         run: python -B -m unittest discover -s tests -p 'test_windows_setup.py' -v
 
-  # Temporary: the native tests of this branch with the script of main. The
-  # tests of the changed behavior fail in this job.
-  windows-main:
-    name: Windows tests with the script of main (temporary)
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: '3.13'
-      - name: Get the script of main
-        shell: bash
-        run: |
-          git fetch --depth 1 origin main
-          git show FETCH_HEAD:scripts/setup.sh > scripts/setup.sh
-      - name: Run the native tests
-        continue-on-error: true
-        run: python -B -m unittest discover -s tests -p 'test_windows_setup.py' -v
-
-  # Temporary: each native test of a function that main has fails when the
-  # function is broken.
-  windows-breaks:
-    name: Windows tests with broken functions (temporary)
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: '3.13'
-      - name: Break each function and run its test
-        run: python -B .github/probe/mutate.py
-
   mods:
     name: Mod tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
