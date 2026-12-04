@@ -364,6 +364,12 @@ One line, on Linux, macOS, or Windows in Git Bash:
 curl -fsSL https://raw.githubusercontent.com/Harrison-Blair/agents/main/scripts/setup.sh | sh
 ```
 
+In PowerShell on Windows, run that line in Git Bash:
+
+```powershell
+& "$env:ProgramFiles\Git\bin\bash.exe" -c "curl -fsSL https://raw.githubusercontent.com/Harrison-Blair/agents/main/scripts/setup.sh | sh"
+```
+
 Run with no clone around it, the script clones the repo to `~/source/agents`
 (set `AGENTS_HOME` for another path) and hands the rest of the run to that
 copy, so the hook it installs names a path that keeps working. It refuses to
@@ -375,6 +381,22 @@ To choose the location yourself, clone anywhere and run setup from it:
 git clone https://github.com/Harrison-Blair/agents.git ~/source/agents
 ~/source/agents/scripts/setup.sh
 ```
+
+In PowerShell on Windows, start the script with Git Bash:
+
+```powershell
+& "$env:ProgramFiles\Git\bin\bash.exe" "$HOME\source\agents\scripts\setup.sh"
+```
+
+This command does not use the `PATH`. Two shorter commands work only on some
+machines:
+
+- `bash scripts/setup.sh` works when the `bin` folder of Git is on the `PATH`.
+  The installer of Git puts only its `cmd` folder there. Then `bash` is the
+  WSL command, or PowerShell does not find it.
+- `./scripts/setup.sh` works when Git for Windows registered the `.sh` file
+  type. Windows then opens the script in a new Git Bash window. The window
+  closes after the key press at the end of the run.
 
 On Windows the directory links are created as junctions, so no admin rights are
 needed.
@@ -485,12 +507,16 @@ absent:
   warning. Every other hook and key is left alone, and the file is replaced
   atomically with its mode kept. A file that is not usable JSON of the expected
   shape is left exactly as it is and the entry is printed for you to add by
-  hand. The merge uses `python3`, `python`, or `powershell`; if none is found,
+  hand. The merge uses `python3`, or `python` when `python3` does not run,
+  or `powershell` when no Python runs; if none is found,
   the entry is printed for you to paste.
 - Prunes the links it made for skills that are gone: broken symlinks on
   Linux/macOS, and on Windows junctions that point into this clone's
-  `plugins/hb/skills/` (or, in Claude's directory, into `~/.agents/skills`) at
-  something no longer there. A link into this clone's old `skills/` folder is
+  `plugins/hb/skills/` at
+  something no longer there. In `~/.claude/skills` the rule is the same on each
+  system: a broken link goes when it points at its own name in
+  `~/.agents/skills`, and it is reported as `pruned: claude/<name>`. A link
+  into this clone's old `skills/` folder is
   pruned also when its target is there. A junction pointing anywhere else is left alone, and removal is
   `rmdir` without `/S`, which unlinks the junction and never its target.
 - Sets up the [statusline](#statusline).
@@ -504,6 +530,11 @@ In a terminal, setup and uninstall end with the line
 `Press any button to continue...` and wait for one key. Thus a window that
 closes with the script stays open. Without a terminal, for example in CI or
 with the output in a file, they do not wait. Sync never waits.
+
+When the shell that reads the script is interactive, the script starts itself
+again in a plain shell before it does other work. Examples are `bash -i` and
+the Git Bash window of the `.sh` file type on Windows. Thus the aliases, the
+functions, and the history of that shell have no effect on the run.
 
 Setup reports each step; sync is quiet on stdout and prints only warnings. One
 run happens at a time: each holds `.sync.lock` in the clone, a directory
@@ -568,8 +599,10 @@ a legacy link still reads the root file, which now contains project guidance.
 
 Setup and sync also point Claude Code, Cursor, Codex, and Pi at `statusline/`, run straight from
 the clone, so a pushed change to its `config.json` or `statusline.py` arrives
-on its own. This part needs Python 3.11 or newer (`python3`); without it the
-statusline is skipped with a warning and everything else still runs.
+on its own. This part needs Python 3.11 or newer: `python3`, or `python` when
+`python3` does not run. Without it the
+statusline is skipped with a warning and everything else still runs. The
+commands below name `python` on a machine where only `python` runs.
 
 - Sets Claude's `statusLine` in `~/.claude/settings.json` to
   `python3 "<clone>/statusline/statusline.py" render claude`.
@@ -735,5 +768,7 @@ theme colors. In CI, the job
 `claude` command (Claude Code 2.1.334) in a temporary home directory on Linux,
 macOS, and Windows. The Windows job
 runs the junction, `AGENTS.md` symlink and copy, and PowerShell merge tests
-with Git for Windows Bash; native Windows testing is required before a junction
+with Git for Windows Bash. It also tests the interactive start, each start from
+PowerShell, the hook command, the Pi links, the lock, the hand-over after a
+pull, and the first install; native Windows testing is required before a junction
 or symlink change -- pruning included -- is considered verified.
