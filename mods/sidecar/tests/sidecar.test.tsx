@@ -442,7 +442,7 @@ test('an edit of a shown file changes the document, and other files are not read
 test('on a narrow terminal the result names the command, and the command opens the full window', async ($, on) => {
   const seen = engine(on, { [PLAN]: 'The plan.' }, false)
   const ran = await show($, PLAN, 'Plan')
-  expect(ran.result).toContain('/sidecar opens "Plan"')
+  expect(ran.result).toBe('The display area is not on the screen (the terminal is narrow). Tell the person that the command /sidecar opens "Plan".')
 
   await $.command.run(command(109))
   expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true })
@@ -3300,7 +3300,7 @@ const PANE_NOTES: [string, string][] = [
   ['open', ''],
 ]
 for (const [state, note] of PANE_NOTES) {
-  test(`with the pane ${state}, list, view, and open_pane say what the person sees`, async ($, on) => {
+  test(`with the pane ${state}, list, view, open_pane, and show say what the person sees`, async ($, on) => {
     const files = docsOf(3)
     const seen = engine(on, files)
     const paths = Object.keys(files) as string[]
@@ -3316,6 +3316,7 @@ for (const [state, note] of PANE_NOTES) {
     if (state !== 'closed') {
       expect((await tabsCall($, { action: 'open_pane' })).result).toBe(note || 'The pane is open.')
       expect(seen.opens.length).toBe(opens)
+      expect((await show($, paths[2] as string, 'Doc 2')).result).toBe(note === '' ? 'The display area shows "Doc 2".' : `"Doc 2" is the tab that the display area shows. ${note}`)
     } else {
       // A closed pane opens; then it is open.
       expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is open.')
@@ -3361,6 +3362,21 @@ test('with no surface, show and open_pane give the reason of Claude Code, and li
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen (no-surface: no surface is attached). Tell the person that the command /sidecar opens it.')
   expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The open tabs, in the order of the row:')
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
+})
+
+test('after a continue on a narrow terminal the pane waits, and a show asks for the open and gives the reason', async ($, on) => {
+  const files = docsOf(2)
+  const seen = engine(on, files, false)
+  const paths = Object.keys(files) as string[]
+  await show($, paths[0] as string, 'Doc 0')
+  // The last draw was not docked (a new process draws nothing docked), and the entry of the pane waits.
+  const full = await $.ui.mount(fullPane(100))
+  await full.drawn()
+  await full.unmount()
+  expect(seen.pane).toEqual({ isPlaced: false, isShown: false })
+  const opens = seen.opens.length
+  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('The display area is not on the screen (the terminal is narrow). Tell the person that the command /sidecar opens "Doc 1".')
+  expect(seen.opens.length).toBe(opens + 1)
 })
 
 test('a call from a subagent, or with a request meta, works: Claude Code puts these keys beside the input', async ($, on) => {
@@ -3474,4 +3490,23 @@ test('a change of the row by the tool while the pane draws: the next draw has th
   await ui.drawn()
   expect([await row(), await inView(ui)]).toEqual([['Doc 11', 'Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'], ['Doc 11']])
   await ui.unmount()
+})
+
+test('a show by Claude while the pane is in the full window keeps the window and shows the document there', async ($, on) => {
+  const files = docsOf(2)
+  const seen = engine(on, files)
+  const closes: unknown[] = []
+  seen.onClose = e => closes.push(e)
+  const paths = Object.keys(files) as string[]
+  await show($, paths[0] as string, 'Doc 0')
+  const ui = await $.ui.mount(fullPane(100))
+  const opens = seen.opens.length
+  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('The display area shows "Doc 1".')
+  expect([seen.opens.length, closes.length, await inView(ui)]).toEqual([opens, 0, ['Doc 1']])
+  await ui.unmount()
+  // Docked, a show opens the pane as before.
+  const docked = await $.ui.mount(pane(100))
+  await show($, paths[0] as string, 'Doc 0')
+  expect(seen.opens.slice(opens)).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
+  await docked.unmount()
 })

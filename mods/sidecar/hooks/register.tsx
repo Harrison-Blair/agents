@@ -452,6 +452,12 @@ async function openPane($: EngineInterface, isFull: boolean) {
   return opened
 }
 
+// Each open of a pane sets its seat anew, so an open that Claude asks for takes a full window away. The pane that is on
+// the screen needs no open.
+async function isOnScreen($: EngineInterface) {
+  return (await $.ui.panes()).some(one => one.id === PANE && one.isPlaced)
+}
+
 // The state of the pane as the person sees it, for each reply that speaks about the pane: '' when the pane shows its
 // tabs, else what is true and what to tell the person. It reads the entry of `$.ui.panes()` (none: closed;
 // `isPlaced` false: it waits for room; `isShown` false: behind the pane of another mod), and the last draw: a pane
@@ -654,13 +660,16 @@ export const register: Register = on => {
     putInView($, path)
     // With the keys in the tab row, the mark goes to the shown tab.
     if ((await placeNow($)) === 'tabs') mark = path
-    const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
+    // An open by Claude would take the full window away: the pane that is on the screen in its full window stays there.
+    // A new pane is not drawn yet: `isLine` of the last draw, before the close, is not true of it.
+    if (!(await $.ui.panes()).some(one => one.id === PANE)) isLine = false
+    const opened = isDocked || !(await isOnScreen($)) ? await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' }) : undefined
     await update($, isOpen, () => true, { lasts: 'transcript' })
-    return {
-      result: opened.isPlaced
-        ? `The display area shows "${title}".`
-        : `The display area is not on the screen (${opened.reason}). Tell the person that the command /sidecar opens "${title}".`,
+    if (opened?.isPlaced === false) {
+      return { result: `The display area is not on the screen (${opened.reason}). Tell the person that the command /sidecar opens "${title}".` }
     }
+    const note = await paneNote($)
+    return { result: note === '' ? `The display area shows "${title}".` : `"${title}" is the tab that the display area shows. ${note}` }
   })
 
   on('tool.run', { tool: 'mcp__sidecar__tabs' }, async ($, e) => {
