@@ -2106,3 +2106,134 @@ test('after a scroll, the chosen row is a row that is completely in view', async
   expect(await inView(ui)).toEqual(['Doc 13'])
   await ui.unmount()
 })
+
+// Holds the next read of a state of the mod until `open` runs, or fails it with `error`.
+// `arm` gives a promise that resolves when the read is held.
+function holdRead(on: On) {
+  const hold = {
+    open: () => {},
+    error: undefined as Error | undefined,
+    held: undefined as (() => void) | undefined,
+    arm: () => new Promise<void>(resolve => (hold.held = resolve)),
+  }
+  on('state.get', async ($, e, next) => {
+    const error = hold.error
+    hold.error = undefined
+    if (error) return { deny: error.message }
+    const held = hold.held
+    hold.held = undefined
+    if (held) await new Promise<void>(resolve => ((hold.open = resolve), held()))
+    return next(e)
+  })
+  return hold
+}
+
+test('a down on the bar and a move that reach the module before the next draw drag the thumb', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 8; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(pane(75))
+  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  await pressAt(ui, 8, 0)
+  expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'])
+  const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
+  await Promise.all([
+    pointer({ type: 'down', x: 9, y: 0, button: 'left', in: 'tab-row' }),
+    pointer({ type: 'move', x: 70, y: 0, button: 'left', in: 'tab-row' }),
+  ])
+  await pointer({ type: 'up', x: 70, y: 0, button: 'left', in: 'tab-row' })
+  expect(await row()).toEqual(['Doc 3', 'Doc 4', 'Doc 5', 'Doc 6', 'Doc 7'])
+  await ui.unmount()
+})
+
+test('a move with no button ends the hold of the thumb: a later move with the button does not slide the row', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 8; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(pane(75))
+  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  await pressAt(ui, 8, 0)
+  expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'])
+  const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
+  await pointer({ type: 'down', x: 9, y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: 40, y: 0, in: 'tab-row' })
+  await pointer({ type: 'move', x: 70, y: 0, button: 'left', in: 'tab-row' })
+  expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'])
+  await ui.unmount()
+})
+
+test('in the full window, two keys that reach a stop before the next draw both act', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  await ring($, 'keys-tabs')
+  await stopKey(ui, 'x')
+  expect(await markedOf(ui)).toEqual(['Doc 3'])
+  await Promise.all([stopKey(ui, 'left'), stopKey(ui, 'left')])
+  expect(await markedOf(ui)).toEqual(['Doc 1'])
+  // A key of a post that the hook had comes again in the next post when no draw came between: it acts once.
+  await ui.post({ keys: [{ n: 4, key: 'left' }] }, { in: 'keys-tabs' })
+  await ui.post({ keys: [{ n: 4, key: 'left' }, { n: 5, key: 'right' }] }, { in: 'keys-tabs' })
+  expect(await markedOf(ui)).toEqual(['Doc 1'])
+  await ui.unmount()
+})
+
+test('in the full window, the stops hear the count of the keys that the hook handled', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  await ring($, 'keys-tabs')
+  for (let step = 0; step < 6; step++) await stopKey(ui, step % 2 ? 'left' : 'right')
+  const stop = (await ui.find({ type: 'Client', key: 'keys-tabs' })) as unknown as { props: { props: { handled: number } } }
+  // The stop posts only the keys after this count, so its posts do not grow with the keys.
+  expect(stop.props.props.handled).toBe(6)
+  await ui.unmount()
+})
+
+test('in the full window, Right then Enter in two posts: Enter shows the tab that Right chose, also when Right is slow', async ($, on) => {
+  const hold = holdRead(on)
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  await ring($, 'keys-tabs')
+  await stopKey(ui, 'left')
+  await stopKey(ui, 'left')
+  expect(await markedOf(ui)).toEqual(['Doc 1'])
+  const held = hold.arm()
+  const right = ui.post({ keys: [{ n: 3, key: 'right' }] }, { in: 'keys-tabs' })
+  await held
+  const enter = ui.post({ keys: [{ n: 4, key: 'return' }] }, { in: 'keys-tabs' })
+  // The draw delivers the second post: without the order of the posts, it would act now.
+  await ui.drawn()
+  hold.open()
+  await Promise.all([right, enter])
+  expect(await inView(ui)).toEqual(['Doc 2'])
+  await ui.unmount()
+})
+
+test('after a post whose handling fails, the posts after it are still handled', async ($, on) => {
+  const hold = holdRead(on)
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  await ring($, 'keys-tabs')
+  await stopKey(ui, 'left')
+  await stopKey(ui, 'left')
+  expect(await markedOf(ui)).toEqual(['Doc 1'])
+  hold.error = new Error('the read failed')
+  await ui.post({ keys: [{ n: 3, key: 'right' }] }, { in: 'keys-tabs' })
+  expect(await markedOf(ui)).toEqual(['Doc 1'])
+  await ui.post({ keys: [{ n: 4, key: 'right' }] }, { in: 'keys-tabs' })
+  expect(await markedOf(ui)).toEqual(['Doc 2'])
+  await ui.unmount()
+})
