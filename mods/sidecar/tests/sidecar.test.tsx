@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
+import { register } from '../hooks/register.tsx'
 
 const FOLDER = '/home/u/.claude/sidecar/-home-u-app'
 const PLAN = `${FOLDER}/plan.md`
@@ -464,7 +465,7 @@ test('an edit of a shown file changes the document, and other files are not read
 test('on a narrow terminal the result names the command, and the command opens the full window', async ($, on) => {
   const seen = engine(on, { [PLAN]: 'The plan.' }, false)
   const ran = await show($, PLAN, 'Plan')
-  expect(ran.result).toBe('The display area is not on the screen (the terminal is narrow). Tell the person that the command /sidecar opens "Plan".')
+  expect(ran.result).toBe('"Plan" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
 
   await $.command.run(command(109))
   expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true })
@@ -604,6 +605,38 @@ test('the close of the tab on the right end shows the tab on its left', async ($
   expect(await inView(ui)).toEqual(['Plan'])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
   await ui.unmount()
+})
+
+// The test kit raises no close by the person, so the test calls the `ui.close` hook of the mod with a stand-in for
+// `$` and for the rest of the chain. Claude Code takes a pane off its list of the panes that the person asked for only
+// when the close by the person reaches it. Claude Code does not run the hook again for the close that the hook makes,
+// so the hook itself keeps with the conversation that the pane is closed.
+test('the mod stops a close by the person, keeps that the pane is closed, and closes the pane itself; the close of a different pane goes on', async () => {
+  const hooks: Record<string, (...all: unknown[]) => unknown> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    hooks[event] ??= rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  const calls: unknown[] = []
+  const $ = {
+    ui: { close: async (e: unknown) => void calls.push(['close by the mod', e]) },
+    state: {
+      get: async () => ({ value: true, version: 1 }),
+      set: async (ref: { key: string }, value: unknown, options: { lasts?: string }) => {
+        calls.push(['kept', ref.key, value, options.lasts])
+        return { isSet: true, version: 2 }
+      },
+    },
+  }
+  const next = (e: unknown) => {
+    calls.push(['next', e])
+    return { value: undefined }
+  }
+  await hooks['ui.close']?.($, { id: 'sidecar', origin: { kind: 'person' } }, next)
+  expect(calls).toEqual([['kept', 'open', false, 'transcript'], ['close by the mod', { id: 'sidecar' }]])
+  const other = { id: 'other', origin: { kind: 'person' } }
+  await hooks['ui.close']?.($, other, next)
+  expect(calls.slice(2)).toEqual([['next', other]])
 })
 
 // Records each write of the mod that Claude Code keeps with the conversation, by key.
@@ -3374,19 +3407,19 @@ test('after a close, a pane that an open creates is not the one line of the draw
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is open.')
 })
 
-test('with no surface, show and open_pane give the reason of Claude Code, and list says only what is true', async ($, on) => {
+test('with no surface, show and open_pane give no reason text of Claude Code, and list says only what is true', async ($, on) => {
   const files = docsOf(2)
   const seen = engine(on, files, false)
   seen.reason = 'no-surface: no surface is attached'
   const paths = Object.keys(files) as string[]
-  expect((await show($, paths[0] as string, 'Doc 0')).result).toBe('The display area is not on the screen (no-surface: no surface is attached). Tell the person that the command /sidecar opens "Doc 0".')
+  expect((await show($, paths[0] as string, 'Doc 0')).result).toBe('"Doc 0" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen (no-surface: no surface is attached). Tell the person that the command /sidecar opens it.')
+  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
   expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The open tabs, in the order of the row:')
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
 })
 
-test('after a continue on a narrow terminal the pane waits, and a show asks for the open and gives the reason', async ($, on) => {
+test('after a continue on a narrow terminal the pane waits, and a show asks for the open and names the command', async ($, on) => {
   const files = docsOf(2)
   const seen = engine(on, files, false)
   const paths = Object.keys(files) as string[]
@@ -3397,7 +3430,7 @@ test('after a continue on a narrow terminal the pane waits, and a show asks for 
   await full.unmount()
   expect(seen.pane).toEqual({ isPlaced: false, isShown: false })
   const opens = seen.opens.length
-  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('The display area is not on the screen (the terminal is narrow). Tell the person that the command /sidecar opens "Doc 1".')
+  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('"Doc 1" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
   expect(seen.opens.length).toBe(opens + 1)
 })
 
