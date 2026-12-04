@@ -47,13 +47,16 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
     race: () => {},
     // The answer of Claude Code to a move of the ring: a `deny` reason, or none.
     ringDeny: undefined as string | undefined,
+    // What Claude Code does while the mod reads a file.
+    duringRead: async () => {},
   }
   on('ui.focus', () => {
     return seen.ringDeny === undefined ? {} : { deny: seen.ringDeny }
   })
-  on('fs.read', (_, e) => {
+  on('fs.read', async (_, e) => {
     const path = Object.keys(files).find(one => nameOf(one) === nameOf(e.path)) ?? e.path
     seen.reads.push(path)
+    await seen.duringRead()
     const text = files[path]
     return text === undefined ? { deny: 'no such file' } : { value: text }
   })
@@ -2678,5 +2681,90 @@ test('after a post whose handling fails, the posts after it are still handled', 
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
   await dragAt(ui, [[titleX(0), 2], [titleX(2), 2]])
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
+  await ui.unmount()
+})
+
+// Claude Code puts the ring on the tab row (`autoFocus`) when the pane takes the keyboard, origin the plugin.
+function ringToTabs($: Engine) {
+  return $.ui.focus({ component: 'Pane', requestId: 'sidecar', element: 'keys-tabs', origin: { kind: 'plugin' } } as never)
+}
+
+test('the tab row is the first stop of the ring, in the docked pane and in the full window', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, NOTES, 'Notes')
+  await show($, PLAN, 'Plan')
+  const docked = await $.ui.mount(pane(100))
+  const stops = async (ui: Mount, type: string) => {
+    const find = (ui as never as { find: (query: object) => Promise<{ props: { autoFocus?: true } } | undefined> }).find
+    return [(await find({ type, key: 'keys-tabs' }))?.props.autoFocus, (await find({ type, key: 'keys-rows' }))?.props.autoFocus]
+  }
+  // The selector shows the closed Notes: both stops are drawn.
+  await press(docked, `close ${NOTES}`)
+  await press(docked, 'pick')
+  expect(await stops(docked, 'Button')).toEqual([true, undefined])
+  await docked.unmount()
+  const full = await $.ui.mount(fullPane(100))
+  expect(await stops(full, 'Client')).toEqual([true, undefined])
+  await full.unmount()
+})
+
+test('a click on a title gives the keys to the tab row on the clicked tab, whether the ring or the press comes first', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  const seen = engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount({ ...pane(100), props: { ...pane(100).props, isFocused: true } })
+  // The ring comes while the mod reads the file of the clicked tab, before the tab shows (as live).
+  seen.duringRead = async () => void (await ringToTabs($))
+  await pressAt(ui, titleX(1), 2)
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
+  // The pane loses the keyboard. The ring comes after the press.
+  await ring($)
+  seen.duringRead = async () => {}
+  await pressAt(ui, titleX(2), 2)
+  await ringToTabs($)
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 2'], ['Doc 2']])
+  await ui.unmount()
+})
+
+test('a click on "+", on a row of the selector, or on a close mark marks what commit 3 marks after one Tab', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  const seen = engine(on, files)
+  const paths = Object.keys(files)
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount({ ...pane(100), props: { ...pane(100).props, isFocused: true } })
+  // A close of Doc 1, the tab in view is Doc 3. A close of a tab out of view reads no file: the ring comes after it.
+  await press(ui, `close ${paths[1]}`)
+  await ringToTabs($)
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 3'], ['Doc 3']])
+  // For "+" and a row, the ring comes while the mod reads a file, during the press work (as live).
+  await ring($)
+  seen.duringRead = async () => void (await ringToTabs($))
+  await press(ui, 'pick')
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['+'], ['+']])
+  await ring($)
+  await pressRow(ui as never, paths[1] as string)
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
+  await ui.unmount()
+})
+
+test('a click on a row of the selector whose file is gone leaves the mark on "+", and Enter shows no tab', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 3; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  const seen = engine(on, files)
+  const paths = Object.keys(files)
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  await press(ui, `close ${paths[0]}`)
+  await press(ui, 'pick')
+  // The file of Doc 0 goes. The ring comes while the mod reads it.
+  delete files[paths[0] as string]
+  seen.duringRead = async () => void (await ringToTabs($))
+  await pressRow(ui as never, paths[0] as string)
+  seen.duringRead = async () => {}
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['+'], ['+']])
+  await stopKey(ui, 'return')
+  expect(await inView(ui)).toEqual(['+'])
   await ui.unmount()
 })
