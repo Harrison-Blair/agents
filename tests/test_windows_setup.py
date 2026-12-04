@@ -245,12 +245,14 @@ class WindowsSetupTests(unittest.TestCase):
             for pid in terminals():
                 subprocess.run(["taskkill", "/F", "/T", "/PID", pid], capture_output=True)
 
-        self.addCleanup(close)
-        subprocess.Popen(
+        terminal = subprocess.Popen(
             [str(self.git_root() / "usr/bin/mintty.exe"), "--log", log.as_posix(), "--exec",
              "/usr/bin/bash", "--login", "-i", str(self.repo / "scripts/setup.sh")],
             cwd=self.repo, env=self.env,
         )
+        # The cleanups run in the opposite order: close, then wait.
+        self.addCleanup(terminal.wait, 30)
+        self.addCleanup(close)
         limit = time.time() + 120
         while not key_waits():
             self.assertLess(time.time(), limit, "the run did not get to the key wait")
