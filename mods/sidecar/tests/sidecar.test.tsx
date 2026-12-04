@@ -49,6 +49,8 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
     ringDeny: undefined as string | undefined,
     // What Claude Code does while the mod reads a file.
     duringRead: async () => {},
+    // What Claude Code does while mermaid-render draws the document.
+    duringDraw: async () => {},
   }
   on('ui.focus', () => {
     return seen.ringDeny === undefined ? {} : { deny: seen.ringDeny }
@@ -64,8 +66,9 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
     seen.opens.push(e)
     return { value: isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'the terminal is narrow' } }
   })
-  on('ui.render', { plugin: 'mermaid-render', component: 'document' }, ($, e) => {
+  on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e) => {
     const { Markdown } = $.ui.resolve(e)
+    await seen.duringDraw()
     seen.columns.push(e.props.columns)
     return <Markdown text={e.props.text} />
   })
@@ -2887,5 +2890,56 @@ test('the close of the tab in view moves the tab in view before the row loses th
   await ring($, 'keys-tabs')
   await press(ui, `close ${paths[2]}`)
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
+  await ui.unmount()
+})
+
+// Twelve tabs in a pane of 75 columns: the row shows five of them, Doc 7 to Doc 11, and Doc 11 is in view.
+async function twelveTabs($: Engine, on: On, mount: object = pane(75)) {
+  const files = docsOf(12)
+  const seen = engine(on, files)
+  const paths = Object.keys(files) as string[]
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(mount as never)
+  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  expect(await row()).toEqual(['Doc 7', 'Doc 8', 'Doc 9', 'Doc 10', 'Doc 11'])
+  return { ui, row, seen, paths, files }
+}
+
+test('a show by Claude while the pane draws: the next draw has the new tab in the row', async ($, on) => {
+  const files = docsOf(13)
+  const seen = engine(on, files)
+  const paths = Object.keys(files) as string[]
+  for (const path of paths.slice(0, 12)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(pane(75))
+  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  expect(await row()).toEqual(['Doc 7', 'Doc 8', 'Doc 9', 'Doc 10', 'Doc 11'])
+  // A draw that read the tabs before the show ends after it.
+  let reached = () => {}
+  let go = () => {}
+  const isReached = new Promise<void>(resolve => (reached = resolve))
+  seen.duringDraw = () => {
+    seen.duringDraw = async () => {}
+    reached()
+    return new Promise<void>(resolve => (go = resolve))
+  }
+  await ring($, 'keys-rows')
+  const drawing = ui.drawn()
+  await isReached
+  await show($, paths[12] as string, 'Doc 12')
+  go()
+  await drawing
+  await ui.drawn()
+  expect([await row(), await inView(ui)]).toEqual([['Doc 8', 'Doc 9', 'Doc 10', 'Doc 11', 'Doc 12'], ['Doc 12']])
+  await ui.unmount()
+})
+
+test('after the keys slid the row, a change of the width brings the tab in view into the row', async ($, on) => {
+  const { ui, row } = await twelveTabs($, on, fullPane(75))
+  await ring($, 'keys-tabs')
+  for (let i = 0; i < 6; i++) await stopKey(ui, 'left')
+  expect(await row()).toEqual(['Doc 5', 'Doc 6', 'Doc 7', 'Doc 8', 'Doc 9'])
+  await ring($)
+  await ui.redraw({ ...fullPane(60).props })
+  expect([await row(), await inView(ui)]).toEqual([['Doc 8', 'Doc 9', 'Doc 10', 'Doc 11'], ['Doc 11']])
   await ui.unmount()
 })
