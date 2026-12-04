@@ -3,12 +3,18 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 from test_setup import STUB_CLAUDE
+
+# The two lines that an interactive bash prints when it has no terminal.
+NO_TERMINAL = ("bash: cannot set terminal process group", "bash: no job control in this shell")
 
 
 @unittest.skipUnless(os.name == "nt", "native junction tests run on Windows CI")
@@ -107,6 +113,73 @@ class WindowsSetupTests(unittest.TestCase):
     def claude_calls(self):
         """The arguments of each call of the claude stand-in, one line per call."""
         return (self.claude_state / "calls").read_text(encoding="utf-8").splitlines()
+
+    def bash_env(self, definitions):
+        """Give these definitions to each bash that is not interactive."""
+        shim = self.base / "bash-env.sh"
+        shim.write_text(definitions, encoding="utf-8", newline="\n")
+        self.env["BASH_ENV"] = shim.as_posix()
+
+    def settings(self):
+        return json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
+
+    def hook_command(self):
+        """The command that setup wrote for the session start of Claude Code."""
+        commands = [entry["command"] for group in self.settings()["hooks"]["SessionStart"]
+                    for entry in group["hooks"]]
+        self.assertEqual(len(commands), 1, commands)
+        return commands[0]
+
+    def assert_hook_names(self, clone):
+        shell, script, mode = shlex.split(self.hook_command())
+        self.assertTrue(Path(shell).is_file(), shell)
+        self.assertTrue(os.path.samefile(script, clone / "scripts/setup.sh"), script)
+        self.assertEqual(mode, "--sync")
+
+    def start_interactive(self, profile):
+        """Start setup as the .sh file type of Git for Windows starts it: bash --login -i.
+
+        Return the result, and the error lines that are not from bash with no terminal.
+        """
+        (self.home / ".bash_profile").write_text(profile, encoding="utf-8", newline="\n")
+        history = self.home / ".bash_history"
+        history.write_text("first\nsecond\nthird\n", encoding="utf-8", newline="\n")
+        self.env["HISTFILE"] = history.as_posix()
+        # The path is full: the profile runs before bash opens the file.
+        result = subprocess.run(
+            [self.bash, "--login", "-i", (self.repo / "scripts/setup.sh").as_posix()],
+            cwd=self.repo, env=self.env, text=True, capture_output=True,
+            stdin=subprocess.DEVNULL,
+        )
+        errors = [line for line in result.stderr.splitlines()
+                  if not line.startswith(NO_TERMINAL)]
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Next steps:", result.stdout)
+        self.assertEqual(history.read_bytes(), b"first\nsecond\nthird\n")
+        return result, errors
+
+    def test_an_interactive_login_start_with_no_symlink_right_runs_to_the_end(self):
+        paths = self.agents_paths()
+        # The profile gives the function to the interactive shell. BASH_ENV
+        # gives it to each other bash.
+        no_links = "ln() { return 1; }\n"
+        self.bash_env(no_links)
+        _, errors = self.start_interactive(no_links)
+        self.assertEqual(len(errors), 4, errors)
+        for line in errors:
+            self.assertIn("wrote a managed copy", line)
+        for path in paths:
+            self.assertEqual(path.read_text(encoding="utf-8"), self.marked_copy())
+        self.assert_hook_names(self.repo)
+        self.assertIn("statusline.py", self.settings()["statusLine"]["command"])
+
+    def test_an_interactive_login_start_ignores_the_aliases_of_the_profile(self):
+        # An alias with the name of a function of the script breaks its definition.
+        _, errors = self.start_interactive("alias rm='rm -i'\nalias pull='git pull'\n")
+        # A machine with no symlink right gets copies, with one line for each.
+        self.assertEqual([line for line in errors if "wrote a managed copy" not in line], [])
+        self.assertTrue(self.is_junction(self.shared / "shared-one"))
+        self.assert_hook_names(self.repo)
 
     def test_fresh_and_repeated_setup_create_real_root_and_junctions(self):
         local = self.add_skill(self.shared / "machine-shared")
