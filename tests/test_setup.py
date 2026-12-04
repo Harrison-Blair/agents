@@ -310,6 +310,19 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.shared / "claude-only").exists())
         self.assertFalse((self.repo / "plugins/hb/skills/claude-only").exists())
 
+    def test_a_broken_link_in_the_claude_folder_goes_only_with_the_name_of_its_target(self):
+        # The same test runs with junctions in test_windows_setup.py.
+        local = self.add_skill(self.shared / "machine-shared")
+        self.run_setup()
+        different = self.claude / "different-name"
+        different.symlink_to(self.shared / "gone")
+        shutil.rmtree(local)
+        result = self.run_setup()
+        self.assertIn("pruned: claude/machine-shared", result.stdout.splitlines())
+        self.assertNotIn("pruned: claude/different-name", result.stdout.splitlines())
+        self.assertFalse((self.claude / "machine-shared").is_symlink())
+        self.assertTrue(different.is_symlink())
+
     def test_sync_adds_shared_skills_and_prunes_only_managed_links(self):
         self.run_setup()
         external = self.add_skill(self.base / "external")
