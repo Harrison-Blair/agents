@@ -2769,6 +2769,25 @@ test('a click on a row of the selector whose file is gone leaves the mark on "+"
   await ui.unmount()
 })
 
+test('the close of the tab in view keeps the tab row and its stops drawn while the mod reads the next tab', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 3; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  const seen = engine(on, files)
+  const paths = Object.keys(files)
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  await ring($, 'keys-tabs')
+  const find = (ui as never as { find: (query: object) => Promise<unknown> }).find
+  const during: boolean[][] = []
+  seen.duringRead = async () => {
+    during.push([(await find({ type: 'Client', key: 'keys-tabs' })) !== undefined, (await find({ type: 'Text', text: 'No document.' })) !== undefined])
+  }
+  await press(ui, `close ${paths[2]}`)
+  seen.duringRead = async () => {}
+  expect([during, await inView(ui), await markedOf(ui)]).toEqual([[[true, false]], ['Doc 1'], ['Doc 1']])
+  await ui.unmount()
+})
+
 // /resume in a running process: Claude Code binds the conversation and gives back its kept values. The text of the tabs
 // is not kept, so the mod has none until it reads the files. The kit has no conversation to bind: the stand-in answers
 // as a load that Claude Code refused, and the hook of the mod runs after it all the same.
@@ -2799,6 +2818,28 @@ const docsOf = (count: number) => {
   return files
 }
 
+for (const [where, mount] of [['in the full window', fullPane(100)], ['docked', { ...pane(100), props: { ...pane(100).props, isFocused: true } }]] as const) {
+  test(`after /resume, the close of the tab in view keeps the tab row and its stops drawn, ${where}`, async ($, on) => {
+    const files = docsOf(3)
+    const seen = engine(on, files)
+    const resume = resumeLater(on)
+    const paths = Object.keys(files)
+    for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+    await resume($)
+    const ui = await $.ui.mount(mount)
+    await ring($, 'keys-tabs')
+    const find = (ui as never as { find: (query: object) => Promise<unknown> }).find
+    const during: boolean[][] = []
+    seen.duringRead = async () => {
+      during.push([(await find({ key: 'keys-tabs' })) !== undefined, (await find({ type: 'Text', text: 'No document.' })) !== undefined])
+    }
+    await press(ui, `close ${paths[2]}`)
+    seen.duringRead = async () => {}
+    expect([during, await inView(ui), await markedOf(ui)]).toEqual([[[true, false]], ['Doc 1'], ['Doc 1']])
+    await ui.unmount()
+  })
+}
+
 test('after /resume, a tab whose file is gone is not in the row, and the tab in view has its document', async ($, on) => {
   const files = docsOf(3)
   engine(on, files)
@@ -2826,5 +2867,25 @@ test('after /resume with the file of each tab gone, the selector shows', async (
   const ui = await $.ui.mount(pane(100))
   expect([await labelsOf(ui), await inView(ui)]).toEqual([['+'], ['+']])
   expect(await ui.find({ type: 'Text', text: 'No document.' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the close of the tab in view moves the tab in view before the row loses the tab', async ($, on) => {
+  const files = docsOf(3)
+  engine(on, files)
+  // Live, Claude Code can draw the pane between two writes of the mod. A hook beneath the writes gives the kit that draw.
+  const drawn = { after: async () => {} }
+  on('state.set', async ($, e, next) => {
+    const done = await next(e)
+    await drawn.after()
+    return done
+  })
+  const paths = Object.keys(files)
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  drawn.after = async () => void (await ui.drawn())
+  await ring($, 'keys-tabs')
+  await press(ui, `close ${paths[2]}`)
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
   await ui.unmount()
 })
