@@ -28,7 +28,6 @@ const START = 7
 // The bar above the tabs shows only when the tabs do not fit. It moves the row by whole tabs.
 const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, view, mark }, surface) => {
   const { Box, Text } = surface.elements
-  const state = surface.state ?? {}
   const span = room + 7
   const hasBar = count > tabs.length
   const track = columns - START - 2
@@ -46,23 +45,29 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
     return { part: at === room + 3 ? 'close' : 'show', path: tab.path }
   }
   const slide = (x: number) => surface.post({ first: Math.round((last * (x - START - 1)) / (track - 1)) })
+  // A write of the state keeps the other fields as they are now.
+  const write = (fields: State) => surface.setState({ ...(surface.state ?? {}), ...fields })
   surface.onPointer(e => {
-    if (e.type === 'leave') return surface.setState({ ...state, hover: undefined })
-    if (e.type === 'up') return surface.setState({ ...state, held: undefined })
-    if (e.type === 'move' && state.held === 'bar') return slide(e.x)
-    if (e.type === 'move' || e.type === 'enter') return surface.setState({ ...state, hover: { x: e.x, y: e.y } })
+    const state = surface.state ?? {}
+    if (e.type === 'leave') return write({ hover: undefined })
+    if (e.type === 'up') return write({ held: undefined })
+    // A move with no button: the release did not reach the pane, and the hold is over.
+    if (e.type === 'move' && e.button !== 'left' && state.held) write({ held: undefined })
+    else if (e.type === 'move' && state.held === 'bar') return slide(e.x)
+    if (e.type === 'move' || e.type === 'enter') return write({ hover: { x: e.x, y: e.y } })
     if (e.type !== 'down' || e.button !== 'left') return
     if (e.y === 0 && hasBar) {
       // The mod keeps the first tab between the first and the last position.
       if (e.x === START) return surface.post({ first: first - 1 })
       if (e.x === columns - 1) return surface.post({ first: first + 1 })
       if (e.x < START) return
-      surface.setState({ ...state, held: 'bar' })
+      write({ held: 'bar' })
       return slide(e.x)
     }
     const at = partAt(e.x, e.y)
     if (at) surface.post({ press: at.part, path: at.path })
   })
+  const state = surface.state ?? {}
   const hover = state.hover && partAt(state.hover.x, state.hover.y)
   const isHover = (part: string, path: string) => hover?.part === part && hover.path === path
   const isPicking = view === PLUS

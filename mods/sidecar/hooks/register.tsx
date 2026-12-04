@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Elements, EngineInterface, Register } from 'claude-code'
+import type { Args, Elements, EngineInterface, Register } from 'claude-code'
 import type { Entry, Tab } from '../types/index.d.ts'
 
 const PANE = 'sidecar'
@@ -108,6 +108,8 @@ function putInView($: EngineInterface, path: string) {
 // the ring is on it, so the ring is never on a stop that is gone. `mark` is the tab that the keys chose
 // (a path, or SELECTOR), and `row` the row of the selector.
 let ring: '' | 'keys-tabs' | 'keys-rows' = ''
+// The count of the keys that the hook handled from each stop of the full window.
+const handledKeys = new Map<string, number>()
 // The place of the keys at the last look, to see when it changes.
 let place: '' | 'tabs' | 'rows' = ''
 let mark = ''
@@ -224,6 +226,53 @@ async function select($: EngineInterface, path: string) {
   await update($, shown, () => path, { lasts: 'transcript' })
   await update($, picking, () => false)
 }
+
+// A press on the tab row: on "+" ('pick'), on a title or a border ('show'), or on a close mark ('close').
+// It gives the pane the keyboard when it can. With the keys in the tab row, the mark goes to the pressed tab.
+async function pressTab($: EngineInterface, press: string, path: string) {
+  await takeKeys($)
+  if ((await placeNow($)) === 'tabs' && press !== 'close') mark = path
+  if (press === 'pick') await pick($)
+  else if (press === 'show') await select($, path)
+  else if (press === 'close') await close($, path)
+}
+
+// The modules of the pane post here. Claude Code sends clicks and drags to them
+// also while a question dialog is open. It sends no wheel and no keys to the pane then.
+async function message($: EngineInterface, e: Args<'ui.message'>) {
+  const data = (e.data ?? {}) as { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown }
+  if (e.element.startsWith('pick ')) {
+    const path = e.element.slice('pick '.length)
+    if (typeof data.rows === 'number') heights.set(path, data.rows)
+    else {
+      await takeKeys($)
+      await choose($, path)
+    }
+  } else if (e.element === 'tab-row') {
+    if (typeof data.first === 'number') first = data.first
+    else if (typeof data.path === 'string' && typeof data.press === 'string') {
+      await pressTab($, data.press, data.path)
+    }
+  } else if ((e.element === 'keys-tabs' || e.element === 'keys-rows') && Array.isArray(data.keys)) {
+    // The full window: a stop of the mod heard keys. The scroll keys that the mod does not use move the view,
+    // as they do in the docked pane.
+    for (const one of data.keys as { n: unknown; key: unknown }[]) {
+      if (typeof one.n !== 'number' || typeof one.key !== 'string' || one.n <= (handledKeys.get(e.element) ?? 0)) continue
+      handledKeys.set(e.element, one.n)
+      if (await key($, one.key)) continue
+      const page = Math.max(1, drawnRows - 2)
+      const by = { up: -1, down: 1, pageup: -page, pagedown: page, home: -contentRows, end: contentRows }[one.key]
+      if (by !== undefined && contentRows > drawnRows) moveView(drawnRows, by)
+    }
+  } else if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
+  else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(view, data.top)
+  else return {}
+  $.ui.invalidate('ui.render')
+  return {}
+}
+
+// The end of the post that the mod handles last. See the hook `ui.message`.
+let posts: Promise<unknown> = Promise.resolve()
 
 // Close the tab `gone`. The file stays on disk. The close of the last tab closes the pane.
 // The close of the tab in view shows its neighbor, which is next to it, so in the row.
@@ -434,40 +483,16 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The modules of the pane post here. Claude Code sends clicks and drags to them
-  // also while a question dialog is open. It sends no wheel and no keys to the pane then.
-  on('ui.message', async ($, e) => {
-    const data = (e.data ?? {}) as { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; key?: unknown }
-    if (e.element.startsWith('pick ')) {
-      const path = e.element.slice('pick '.length)
-      if (typeof data.rows === 'number') heights.set(path, data.rows)
-      else {
-        await takeKeys($)
-        await choose($, path)
-      }
-    } else if (e.element === 'tab-row') {
-      if (typeof data.first === 'number') first = data.first
-      else if (typeof data.path === 'string') {
-        await takeKeys($)
-        // With the keys in the tab row, the mark goes to the pressed tab.
-        if ((await placeNow($)) === 'tabs' && data.press !== 'close') mark = data.path
-        if (data.press === 'pick') await pick($)
-        else if (data.press === 'show') await select($, data.path)
-        else if (data.press === 'close') await close($, data.path)
-      }
-    } else if ((e.element === 'keys-tabs' || e.element === 'keys-rows') && typeof data.key === 'string') {
-      // The full window: a stop of the mod heard a key. The scroll keys that the mod does not use move the view,
-      // as they do in the docked pane.
-      if (!(await key($, data.key))) {
-        const page = Math.max(1, drawnRows - 2)
-        const by = { up: -1, down: 1, pageup: -page, pagedown: page, home: -contentRows, end: contentRows }[data.key]
-        if (by !== undefined && contentRows > drawnRows) moveView(drawnRows, by)
-      }
-    } else if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
-    else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(view, data.top)
-    else return {}
-    $.ui.invalidate('ui.render')
-    return {}
+  // Claude Code starts the hook of a post while the hook of the post before it still runs. The mod handles the posts
+  // one at a time, in the order that they came, so that a later post does not act before an earlier one.
+  // A post that fails gives its error to Claude Code, and the posts after it still run.
+  on('ui.message', ($, e) => {
+    const handled = posts.then(() => message($, e))
+    posts = handled.then(
+      () => undefined,
+      () => undefined,
+    )
+    return handled
   })
 
   // The keys of the docked pane. Each key draws the pane again, also a key that goes on.
@@ -637,7 +662,7 @@ export const register: Register = on => {
     // and Clients that hear the keys in the full window, where Claude Code sends them to no hook.
     const isFull = e.props.placement === 'full'
     const stop = (name: string) =>
-      isFull ? <Client key={name} module="./keys.tsx" width={1} height={1} /> : <Button key={name} plain onPress={() => undefined}>{name}</Button>
+      isFull ? <Client key={name} module="./keys.tsx" props={{ handled: handledKeys.get(name) ?? 0 }} width={1} height={1} /> : <Button key={name} plain onPress={() => undefined}>{name}</Button>
     return (
       <Box flexDirection="column" paddingRight={2}>
         <Box height={TAB_ROWS} paddingLeft={1}>
