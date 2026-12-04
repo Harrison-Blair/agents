@@ -260,13 +260,17 @@ async function drag($: EngineInterface, path: string, to: number, number: number
 }
 
 // A press on the tab row: on "+" ('pick'), on a title or a border ('show'), or on a close mark ('close').
-// It gives the pane the keyboard when it can. With the keys in the tab row, the mark goes to the pressed tab.
+// It gives the pane the keyboard when it can. The keyboard puts the ring on the tab row (`autoFocus`), before, during,
+// or after the press work. With the keys in the tab row, the mark is set after the press work, on what the work put in
+// view: the shown tab, "+" with the selector, or what is in view when the file of the tab is gone.
 async function pressTab($: EngineInterface, press: string, path: string) {
   await takeKeys($)
-  if ((await placeNow($)) === 'tabs' && press !== 'close') mark = path
   if (press === 'pick') await pick($)
   else if (press === 'show') await select($, path)
   else if (press === 'close') await close($, path)
+  // A close keeps the mark that the keys put on another tab (commit 3). A mark on the closed tab goes to the tab in
+  // view when the pane draws, and a take of the keyboard with the close marks the tab in view.
+  if ((await placeNow($)) === 'tabs' && press !== 'close') await markInView($)
 }
 
 // The modules of the pane post here. Claude Code sends clicks and drags to them
@@ -279,6 +283,8 @@ async function message($: EngineInterface, e: Args<'ui.message'>) {
     else {
       await takeKeys($)
       await choose($, path)
+      // As after a press on the tab row: the mark is on what the work put in view.
+      if ((await placeNow($)) === 'tabs') await markInView($)
     }
   } else if (e.element === 'tab-row') {
     if (typeof data.first === 'number') first = data.first
@@ -372,14 +378,17 @@ async function key($: EngineInterface, name: string) {
 // selector shows rows, and the tab row with the ring on `keys-rows` and no rows (the selector went, or its last
 // row went). When the place changes, the tab row marks the tab in view ("+" while the selector is in view),
 // and the rows choose their first row and bring it into view.
+// The mark goes to the thing in view: the tab in view, or "+" while the selector is in view or no tab is open.
+async function markInView($: EngineInterface) {
+  mark = (await read($, picking)) || (await read($, docs)).length === 0 ? SELECTOR : await read($, shown)
+  if (mark !== SELECTOR) putInView($, mark)
+}
+
 async function placeNow($: EngineInterface) {
   const isPicking = (await read($, picking)) || (await read($, docs)).length === 0
   const hasRows = isPicking && (await read($, choices)).length > 0
   const now = ring === 'keys-tabs' || (ring === 'keys-rows' && !hasRows) ? 'tabs' : ring === 'keys-rows' ? 'rows' : ''
-  if (now !== place && now === 'tabs') {
-    mark = isPicking ? SELECTOR : await read($, shown)
-    if (mark !== SELECTOR) putInView($, mark)
-  }
+  if (now !== place && now === 'tabs') await markInView($)
   if (now !== place && now === 'rows') {
     row = 0
     isRowWanted = true
@@ -695,8 +704,16 @@ export const register: Register = on => {
     // The hidden stops of the ring: Buttons in the docked pane, where the mod hears the keys of the pane,
     // and Clients that hear the keys in the full window, where Claude Code sends them to no hook.
     const isFull = e.props.placement === 'full'
+    // The ring starts on the tab row when the pane takes the keyboard (a click, the focus chord, the full window).
+    const autoFocus = (name: string) => (name === 'keys-tabs' ? true : undefined)
     const stop = (name: string) =>
-      isFull ? <Client key={name} module="./keys.tsx" props={{ handled: handledKeys.get(name) ?? 0 }} width={1} height={1} /> : <Button key={name} plain onPress={() => undefined}>{name}</Button>
+      isFull ? (
+        <Client key={name} module="./keys.tsx" props={{ handled: handledKeys.get(name) ?? 0 }} width={1} height={1} autoFocus={autoFocus(name)} />
+      ) : (
+        <Button key={name} plain autoFocus={autoFocus(name)} onPress={() => undefined}>
+          {name}
+        </Button>
+      )
     return (
       <Box flexDirection="column" paddingRight={2}>
         <Box height={TAB_ROWS} paddingLeft={1}>

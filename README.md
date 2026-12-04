@@ -225,22 +225,24 @@ global instructions, Claude uses the pane only when you ask for it.
   right edge, beside the document, below the tabs. A click on an arrow moves
   one page. A click on the track, or a drag of the thumb, moves the document to
   that position.
-- When the pane has the keyboard (`Ctrl+X Tab`, or a click on a tab or on a
-  row of the selector), Tab goes to the tab row: the tab in view is marked.
-  Left and Right choose a tab, and Enter shows it. When the selector is in
-  view, the next Tab goes to its rows: Up and Down choose a row, the list moves
-  so that the row is in view, and Enter opens it. Left and Right do nothing
-  there. After a scroll of the list, the chosen row is a row that is
-  completely in view. When the selector goes (a row opens, Claude shows a
-  document, a click on a tab), the keys go to the tab row, with the mark on the
-  tab in view. From there, Enter on `+` opens the selector with its first row
-  chosen. From the rows, Tab goes on to the close mark of the pane, and the Tab
-  after it to the tab row again. One mark shows at a time. Up and Down on a
-  document scroll it. In the tab row, Down goes to the rows of the selector
-  when its list fits in the pane, and scrolls the list when it does not. A
-  click gives the pane the keyboard only when the prompt is empty and no dialog
-  is open. In the full window the pane has the keyboard: the keys work the same
-  way there, and Escape closes the window.
+- When the pane takes the keyboard (`Ctrl+X Tab`, or a click on a tab or on a
+  row of the selector), the keys are in the tab row at once, with the mark on
+  the tab in view (`+` while the selector is in view). Left and Right choose a
+  tab, and Enter shows it. From the tab row, Tab goes to the rows of the
+  selector when they show, else to the close mark of the pane; from the rows,
+  Tab goes to the close mark; and from the close mark, Tab goes to the tab row
+  again. In the rows, Up and Down choose a row, the list moves so that the row
+  is in view, and Enter opens it. Left and Right do nothing there. After a
+  scroll of the list, the chosen row is a row that is completely in view. When
+  the selector goes (a row opens, Claude shows a document, a click on a tab),
+  the keys go to the tab row, with the mark on the tab in view. From there,
+  Enter on `+` opens the selector with its first row chosen. One mark shows at
+  a time. Up and Down on a document scroll it. In the tab row, Down goes to the
+  rows of the selector when its list fits in the pane, and scrolls the list
+  when it does not. A click gives the pane the keyboard only when the prompt is
+  empty and no dialog is open. In the full window the pane has the keyboard,
+  with the keys in the tab row: the keys work the same way there, and Escape
+  closes the window.
 - While a question dialog is open, Claude Code sends no wheel and no keys to
   the pane. The scroll bars and the tabs work then, because clicks and drags
   reach the pane.
