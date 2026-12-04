@@ -63,6 +63,9 @@ class WindowsSetupTests(unittest.TestCase):
         shutil.copy2(Path(__file__).parents[1] / "global/AGENTS.md", self.repo / "global/AGENTS.md")
         (self.repo / "AGENTS.md").write_text("Repository-only instructions must never be installed.\n")
         self.add_skill(self.repo / "plugins/hb/skills/shared-one")
+        # The manifest of the plugin, with no dependency.
+        (self.repo / "plugins/hb/.claude-plugin").mkdir()
+        (self.repo / "plugins/hb/.claude-plugin/plugin.json").write_text('{"name": "hb"}\n')
         self.env = dict(os.environ)
         # Git Bash accepts drive-letter paths with forward slashes and uses HOME
         # for the script's machine-local destinations.
