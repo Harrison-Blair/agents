@@ -197,6 +197,14 @@ global instructions, Claude uses the pane only when you ask for it.
   the pane. While the selector is in view, a close keeps the selector in view:
   the closed document joins the list at its place, and the pane stays open
   also after the close of the last tab.
+- A drag of a title moves its tab. The press shows the tab, and the tabs change
+  places while the pointer moves, so the row shows the order that you get. The
+  column of the pointer chooses the place, also when the pointer is above or
+  below the row. The tab stops after `+` and at the last tab in view: the row
+  does not slide during a drag. To move a tab further, drop it at the edge,
+  move the bar, and drag again. The conversation keeps the order, so it comes
+  back after a continue or a resume. A tab that opens again from the selector
+  comes in at the right end. The mobile app and VS Code have no drag.
 - The first tab is always a `+` tab. A click on it shows the selector in the
   place of the document: a table of the documents of the project that are not
   open as tabs, with the columns Document, Path, and Last shown. The document

@@ -110,6 +110,8 @@ function putInView($: EngineInterface, path: string) {
 let ring: '' | 'keys-tabs' | 'keys-rows' = ''
 // The count of the keys that the hook handled from each stop of the full window.
 const handledKeys = new Map<string, number>()
+// The number of the last drag of the tab row whose press work ran. The row numbers its drags on from it.
+let drags = 0
 // The place of the keys at the last look, to see when it changes.
 let place: '' | 'tabs' | 'rows' = ''
 let mark = ''
@@ -227,6 +229,36 @@ async function select($: EngineInterface, path: string) {
   await update($, picking, () => false)
 }
 
+// Move the tab `path` of the row to the position `to` of the list of the conversation, in one step on the list.
+// The "+" tab is not in the list, so no tab goes to its left. A tab that is not in the row stays where it is: a show
+// slid the row during the drag, or a close removed the tab.
+async function moveTab($: EngineInterface, path: string, to: number) {
+  // `update` writes also a list that it gives back unchanged: a move over the place of the tab writes nothing.
+  if ((await read($, docs)).findIndex(one => one.path === path) === to) return
+  await update(
+    $,
+    docs,
+    list => {
+      const at = list.findIndex(one => one.path === path)
+      if (at < first || at >= first + drawnFit) return list
+      const rest = list.filter(one => one.path !== path)
+      return [...rest.slice(0, to), list[at] as Tab, ...rest.slice(to)]
+    },
+    { lasts: 'transcript' },
+  )
+}
+
+// One move of a drag. The row posts the dragged path, the place of the pointer in the whole list, and the number of
+// the drag at each move, and Claude Code delivers the last post of a frame, so each post decides alone. The press work
+// runs once for each drag: by the press post, or by the first move of the drag when a move replaced the press post.
+async function drag($: EngineInterface, path: string, to: number, number: number) {
+  if (number > drags) {
+    drags = number
+    await pressTab($, 'show', path)
+  }
+  await moveTab($, path, to)
+}
+
 // A press on the tab row: on "+" ('pick'), on a title or a border ('show'), or on a close mark ('close').
 // It gives the pane the keyboard when it can. With the keys in the tab row, the mark goes to the pressed tab.
 async function pressTab($: EngineInterface, press: string, path: string) {
@@ -240,7 +272,7 @@ async function pressTab($: EngineInterface, press: string, path: string) {
 // The modules of the pane post here. Claude Code sends clicks and drags to them
 // also while a question dialog is open. It sends no wheel and no keys to the pane then.
 async function message($: EngineInterface, e: Args<'ui.message'>) {
-  const data = (e.data ?? {}) as { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown }
+  const data = (e.data ?? {}) as { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown; move?: unknown; to?: unknown; drag?: unknown }
   if (e.element.startsWith('pick ')) {
     const path = e.element.slice('pick '.length)
     if (typeof data.rows === 'number') heights.set(path, data.rows)
@@ -250,7 +282,9 @@ async function message($: EngineInterface, e: Args<'ui.message'>) {
     }
   } else if (e.element === 'tab-row') {
     if (typeof data.first === 'number') first = data.first
+    else if (typeof data.move === 'string' && typeof data.to === 'number' && typeof data.drag === 'number') await drag($, data.move, data.to, data.drag)
     else if (typeof data.path === 'string' && typeof data.press === 'string') {
+      if (typeof data.drag === 'number') drags = data.drag
       await pressTab($, data.press, data.path)
     }
   } else if ((e.element === 'keys-tabs' || e.element === 'keys-rows') && Array.isArray(data.keys)) {
@@ -484,7 +518,7 @@ export const register: Register = on => {
   })
 
   // Claude Code starts the hook of a post while the hook of the post before it still runs. The mod handles the posts
-  // one at a time, in the order that they came, so that a later post does not act before an earlier one.
+  // one at a time, in the order that they came, so that a later move or key does not act before an earlier one.
   // A post that fails gives its error to Claude Code, and the posts after it still run.
   on('ui.message', ($, e) => {
     const handled = posts.then(() => message($, e))
@@ -677,6 +711,7 @@ export const register: Register = on => {
               columns: width,
               view,
               mark: place === 'tabs' ? mark : '',
+              drags,
             }}
             width={width}
             height={TAB_ROWS - 1}

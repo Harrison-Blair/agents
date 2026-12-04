@@ -12,8 +12,11 @@ type Props = {
   // The path in view, or "+" for the selector. The tab that the keys chose, or "" when the keys are not in the row.
   view: string
   mark: string
+  // The number of the last drag whose press the hook handled.
+  drags: number
 }
-type State = { hover?: { x: number; y: number }; held?: 'bar' }
+// `held`: the thumb of the bar is held. `dragged`: the path of the tab that a drag moves, and the number of the drag.
+type State = { hover?: { x: number; y: number }; held?: 'bar'; dragged?: { path: string; number: number } }
 
 const PLUS = '+'
 // The background of the part under the pointer.
@@ -26,7 +29,13 @@ const START = 7
 // One column follows each tab. The module counts no text width: Claude Code cuts each title in its box.
 // A press on a title or a border shows the tab, a press on "✕" closes it, a press on "+" opens the selector.
 // The bar above the tabs shows only when the tabs do not fit. It moves the row by whole tabs.
-const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, view, mark }, surface) => {
+// A drag of a title moves the tab. Each move posts the dragged path and the place of the pointer in the whole list,
+// read from the column only and kept between the first and the last tab of the row. The hook has the true list and
+// decides: Claude Code delivers one post for each frame, and a later post replaces an earlier one. Each pointer event
+// reads the state of now, because two events can reach the module before the next draw. The press and the moves of a
+// drag carry its number, so the hook does the press work once for each drag, also when a move replaced the press post.
+// The numbers go on from the number of the hook, also in a new instance of the module.
+const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, view, mark, drags }, surface) => {
   const { Box, Text } = surface.elements
   const span = room + 7
   const hasBar = count > tabs.length
@@ -50,10 +59,15 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
   surface.onPointer(e => {
     const state = surface.state ?? {}
     if (e.type === 'leave') return write({ hover: undefined })
-    if (e.type === 'up') return write({ held: undefined })
+    // After the release, the part under the pointer has the highlight.
+    if (e.type === 'up') return write({ held: undefined, dragged: undefined, hover: { x: e.x, y: e.y } })
     // A move with no button: the release did not reach the pane, and the hold is over.
-    if (e.type === 'move' && e.button !== 'left' && state.held) write({ held: undefined })
+    if (e.type === 'move' && e.button !== 'left' && (state.held || state.dragged)) write({ held: undefined, dragged: undefined })
     else if (e.type === 'move' && state.held === 'bar') return slide(e.x)
+    else if (e.type === 'move' && state.dragged !== undefined) {
+      const to = Math.max(0, Math.min(tabs.length - 1, Math.floor((e.x - START) / span)))
+      surface.post({ move: state.dragged.path, to: first + to, drag: state.dragged.number })
+    }
     if (e.type === 'move' || e.type === 'enter') return write({ hover: { x: e.x, y: e.y } })
     if (e.type !== 'down' || e.button !== 'left') return
     if (e.y === 0 && hasBar) {
@@ -65,7 +79,13 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
       return slide(e.x)
     }
     const at = partAt(e.x, e.y)
-    if (at) surface.post({ press: at.part, path: at.path })
+    if (!at) return
+    // Only a title or a border starts a drag. After a press on "+" or on a close mark no move posts, so no move
+    // post can replace the press.
+    if (at.part !== 'show') return surface.post({ press: at.part, path: at.path })
+    const number = drags + 1
+    write({ dragged: { path: at.path, number } })
+    surface.post({ press: at.part, path: at.path, drag: number })
   })
   const state = surface.state ?? {}
   const hover = state.hover && partAt(state.hover.x, state.hover.y)
