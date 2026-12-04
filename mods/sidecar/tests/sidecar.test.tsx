@@ -423,6 +423,28 @@ test('all document tabs have one width, and the title room gets smaller for all 
   await ui.unmount()
 })
 
+test('the title of each tab is in the center of its title room, also at the least room', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 7; index++) files[`${FOLDER}/doc${index}.md`] = 'Text.'
+  engine(on, files)
+  const paths = Object.keys(files)
+  const titles = ['Plan', 'B', 'C', 'D', 'E', 'F', 'A longer title of the seventh tab']
+  // The pane of 93 columns gives one tab a title room of 16 columns, and each of 7 tabs a room of 4.
+  for (const [count, room] of [[1, 16], [7, 4]] as const) {
+    for (let index = 0; index < count; index++) await show($, paths[index] as string, titles[index] as string)
+    const ui = await $.ui.mount(pane(93))
+    const root = (await ui.find({ type: 'Box', in: 'tab-row' })) as Drawn
+    // The line of the titles: each document tab is a Box, and the Box with a width in it is the title room.
+    const rooms = (root.children?.[2]?.children ?? [])
+      .flatMap(tab => (tab.type === 'Box' ? tab.children ?? [] : []))
+      .filter(node => node.type === 'Box' && typeof node.props?.width === 'number')
+    expect(rooms.map(one => textOf(one))).toEqual(titles.slice(0, count))
+    // Claude Code puts the spare columns of each room on the two sides of its title.
+    expect(rooms.map(one => [one.props?.width, one.props?.justifyContent])).toEqual(Array(count).fill([room, 'center']))
+    await ui.unmount()
+  }
+})
+
 test('an edit of a shown file changes the document, and other files are not read', async ($, on) => {
   const files = { [PLAN]: 'First text.' }
   const seen = engine(on, files)
