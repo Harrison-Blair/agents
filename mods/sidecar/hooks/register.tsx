@@ -91,7 +91,8 @@ function rowOf(count: number, width: number) {
   if (room >= LEAST_ROOM) return { room, fit: count }
   return { room: LEAST_ROOM, fit: Math.floor((width - PLUS_COLUMNS) / (LEAST_ROOM + 7)) }
 }
-// The first tab in the row. A tab whose path is in `wanted` comes into the row at the next draw.
+// The first tab in the row. The tab whose path is in `wanted` is in the row at each draw, until the bar moves the row.
+// A draw that started before a write of the list places the tab in the old list, so the next draw places it again.
 let first = 0
 let wanted = ''
 
@@ -287,7 +288,10 @@ async function message($: EngineInterface, e: Args<'ui.message'>) {
       if ((await placeNow($)) === 'tabs') await markInView($)
     }
   } else if (e.element === 'tab-row') {
-    if (typeof data.first === 'number') first = data.first
+    if (typeof data.first === 'number') {
+      first = data.first
+      wanted = ''
+    }
     else if (typeof data.move === 'string' && typeof data.to === 'number' && typeof data.drag === 'number') await drag($, data.move, data.to, data.drag)
     else if (typeof data.path === 'string' && typeof data.press === 'string') {
       if (typeof data.drag === 'number') drags = data.drag
@@ -693,14 +697,13 @@ export const register: Register = on => {
         </Box>
       )
     }
-    // The tab row slides by whole tabs. A tab in `wanted` comes into the row.
+    // The tab row slides by whole tabs. The tab in `wanted` is in the row.
     // When the number of tabs that fit changes (the pane gets narrower or wider), the tab in view comes into the row.
     const { room, fit } = rowOf(list.length, width)
-    if (fit !== drawnFit && !isPicking && wanted === '') wanted = path
+    if (fit !== drawnFit && !isPicking) wanted = path
     drawnFit = fit
     const index = list.findIndex(one => one.path === wanted)
     if (index >= 0) first = Math.max(Math.min(first, index), index - fit + 1)
-    wanted = ''
     first = Math.max(0, Math.min(first, list.length - fit))
     // The mark of the keys is on a tab of the list, in the row. A mark on a closed tab goes to the tab in view,
     // and a mark that the bar moved out of the row goes to the nearest tab in the row.
