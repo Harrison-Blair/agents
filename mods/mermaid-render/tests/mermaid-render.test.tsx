@@ -161,8 +161,54 @@ test('the component passes the document through on a surface that is not the ter
   await ui.unmount()
 })
 
-// With its borders, this table is 52 columns wide: (10 + 3) + (35 + 3) + 1.
-// "Dock width" has 10 characters. The longest cell has 35 characters as Claude Code draws it.
+// An element of a drawn tree, as plain data.
+type Drawn = { type: string; props?: Record<string, unknown>; children?: unknown[] }
+
+// Each element of a tree, in document order.
+function elementsOf(node: unknown): Drawn[] {
+  if (!node || typeof node !== 'object') return []
+  const element = node as Drawn
+  return [element, ...(element.children ?? []).flatMap(elementsOf)]
+}
+
+// The lines of each Text and the text of each Markdown, in document order.
+async function shown($: Engine, on: On, text: string, bodyColumns: number) {
+  const ui = await drawn($, on, 'terminal', text, bodyColumns)
+  const elements = elementsOf(await ui.drawn())
+  await ui.unmount()
+  return elements.flatMap(element =>
+    element.type === 'Markdown' ? [element.props?.text as string]
+    : element.type === 'Text' ? [(element.children ?? []).join('')]
+    : [])
+}
+
+// The texts of the cells of a table, and its rules. A cell is a Markdown that is not a text part.
+async function tableOf($: Engine, on: On, text: string, bodyColumns: number) {
+  const ui = await drawn($, on, 'terminal', text, bodyColumns)
+  const elements = elementsOf(await ui.drawn())
+  const rows = await Promise.all(elements.filter(element => /^(head|r\d+)$/.test(String(element.props?.key))).map(async row => {
+    const children = (row.children ?? []) as Drawn[]
+    return {
+      cells: children.filter(cell => !String(cell.props?.key).startsWith('b')).map(cell => elementsOf(cell).find(one => one.type === 'Markdown')?.props?.text),
+      borders: children.filter(cell => String(cell.props?.key).startsWith('b')).map(border => elementsOf(border).find(one => one.type === 'Text')?.children?.join('')),
+    }
+  }))
+  const rules = elementsOf(await ui.drawn()).filter(element => element.type === 'Text').map(element => (element.children ?? []).join('')).filter(line => /^[┌╞├└]/.test(line))
+  await ui.unmount()
+  return { rows, rules }
+}
+
+// A test that draws a table starts no process. A test registers its hooks once, before it draws.
+const denied = new WeakSet<On>()
+
+function drawn($: Engine, on: On, surface: 'terminal' | 'desktop', text: string, bodyColumns: number) {
+  if (!denied.has(on)) on('process.run', () => ({ deny: 'unexpected process' }))
+  denied.add(on)
+  return $.ui.mount(hostPane(surface, text, bodyColumns))
+}
+
+// The least widths of this table are 7 and 7: "Setting" and "changes" are its longest words.
+// With 3 columns for each column and 1 more, it needs 21 columns.
 const TABLE = [
   '| Setting | What it changes |',
   '| --- | :-- |',
@@ -170,13 +216,8 @@ const TABLE = [
   '| Limit | 45 percent |',
 ].join('\n')
 
-function drawn($: Engine, on: On, surface: 'terminal' | 'desktop', text: string, bodyColumns: number) {
-  on('process.run', () => ({ deny: 'unexpected process' }))
-  return $.ui.mount(hostPane(surface, text, bodyColumns))
-}
-
-test('a table that is wider than the pane becomes one list for each row', { plugins: [HOST] }, async ($, on) => {
-  const ui = await drawn($, on, 'terminal', `Before.\n\n${TABLE}\n\nAfter.`, 51)
+test('a table that cannot fit in the pane becomes one list for each row', { plugins: [HOST] }, async ($, on) => {
+  const ui = await drawn($, on, 'terminal', `Before.\n\n${TABLE}\n\nAfter.`, 20)
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe([
     'Before.',
     '',
@@ -192,9 +233,259 @@ test('a table that is wider than the pane becomes one list for each row', { plug
   await ui.unmount()
 })
 
-test('a table that fits in the pane does not change', { plugins: [HOST] }, async ($, on) => {
-  const ui = await drawn($, on, 'terminal', TABLE, 52)
-  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(TABLE)
+test('a table whose cells fit on one line has columns as wide as their longest cells', { plugins: [HOST] }, async ($, on) => {
+  // The longest cells have 10 and 35 characters: 10 + 3 + 35 + 3 + 1 = 52 columns, also in a pane of 60.
+  expect(await tableOf($, on, TABLE, 60)).toEqual({
+    rows: [
+      { cells: ['**Setting**', '**What it changes**'], borders: ['│', '│', '│'] },
+      { cells: ['Dock width', 'The width for the pane | chat split'], borders: ['│', '│', '│'] },
+      { cells: ['Limit', '45 percent'], borders: ['│', '│', '│'] },
+    ],
+    rules: [
+      '┌────────────┬─────────────────────────────────────┐',
+      '╞════════════╪═════════════════════════════════════╡',
+      '├────────────┼─────────────────────────────────────┤',
+      '└────────────┴─────────────────────────────────────┘',
+    ],
+  })
+})
+
+// The first column has words of one character: its least width is 3. The longest word of the second
+// column has 9 characters: its least width is 8. With 3 columns for each column and 1 more, it needs 18.
+const NARROW = [
+  '| A | B |',
+  '| --- | --- |',
+  '| a b | abcdefghi and more words that make the cell long |',
+].join('\n')
+
+test('a table fits from its least widths, with 3 columns for each column and 1 more', { plugins: [HOST] }, async ($, on) => {
+  const fits = await tableOf($, on, NARROW, 18)
+  expect(fits.rules[0]).toBe('┌─────┬──────────┐')
+  expect(fits.rows[1]?.cells).toEqual(['a b', 'abcdefgh\ni and\nmore\nwords\nthat\nmake the\ncell\nlong'])
+  expect(await shown($, on, NARROW, 17)).toEqual([
+    '- **A:** a b\n- **B:** abcdefghi and more words that make the cell long',
+  ])
+})
+
+// Room 40 - 3 * 3 - 1 = 30. The least widths are 8, 5 and 6. A column whose longest word is cut grows to
+// that word, up to 30 / 3 = 10: the first column gets 10. The 9 columns left go by what each column lacks for
+// its longest cell (6, 0 and 51 of 57): 0 and 8, and the 1 that is left goes to the first column.
+const SPLIT = [
+  '| Key | Value | Note |',
+  '| --- | --- | --- |',
+  '| alpha | short | This note is long enough to need line breaks in its cell. |',
+  '| beta-gamma-delta | x | y |',
+].join('\n')
+
+test('the room goes first to a cut word, up to an equal part, then by the text each column lacks', { plugins: [HOST] }, async ($, on) => {
+  const table = await tableOf($, on, SPLIT, 40)
+  expect(table.rules[0]).toBe('┌─────────────┬───────┬────────────────┐')
+  expect(table.rows.map(row => row.cells)).toEqual([
+    ['**Key**', '**Value**', '**Note**'],
+    ['alpha', 'short', 'This note is\nlong enough to\nneed line\nbreaks in its\ncell.'],
+    ['beta-gamma-\ndelta', 'x', 'y'],
+  ])
+  // Each border is as tall as the tallest cell of its row.
+  expect(table.rows.map(row => row.borders[0])).toEqual(['│', '│\n│\n│\n│\n│', '│\n│'])
+})
+
+// Room 46 - 3 * 3 - 1 = 36. The least widths are 4, 8 and 8, and the path can grow to 36 / 3 = 12.
+// The 12 columns left go by what each column lacks (0, 52 and 46 of 98): 6 and 5, and the 1 that is left
+// goes to the path. With the path first until its word fits, the path gets 24 and the note 7 lines.
+const PATH = [
+  '| Kind | Example | Note |',
+  '| --- | --- | --- |',
+  '| Path | `/srv/projects/example-team/handbook/chapters/setup-and-checks.md` | The note explains why this path is long and must wrap. |',
+].join('\n')
+
+test('one long path does not take the room from the other columns', { plugins: [HOST] }, async ($, on) => {
+  const table = await tableOf($, on, PATH, 46)
+  expect(table.rules[0]).toBe('┌──────┬─────────────────────┬───────────────┐')
+  expect(table.rows[1]?.cells).toEqual([
+    'Path',
+    '`/srv/projects/`\n`example-team/`\n`handbook/chapters/`\n`setup-and-checks.md`',
+    'The note\nexplains why\nthis path is\nlong and must\nwrap.',
+  ])
+})
+
+// Room 23 - 2 * 3 - 1 = 16. The least widths are 6 and 8, and the second column grows by the 2 that are left: 10.
+const BREAKS = [
+  '| How | Text |',
+  '| --- | --- |',
+  '| path | /usr/local/share/doc |',
+  '| hyphen | session-start-hook |',
+  '| dots | mods.mermaid.render |',
+  '| under | snake_case_name_here |',
+  '| edge | abcdefghijklmnop |',
+  '| bold | **bold words here** |',
+  '| code | `git diff --check` |',
+  '| link | [the docs page](https://example.com/docs) |',
+  '| cpath | `/usr/local/share/doc` |',
+  '| fill | check them again later |',
+  '| list | - not a list |',
+  '| number | 1. not a list |',
+  '| head | # not a heading |',
+  '| quote | > not a quote |',
+  '| mid | one - two - three |',
+  '| open | pathx/`codepartlong` |',
+].join('\n')
+
+async function cellsOf($: Engine, on: On) {
+  const table = await tableOf($, on, BREAKS, 23)
+  expect(table.rules[0]).toBe('┌────────┬────────────┐')
+  return Object.fromEntries(table.rows.slice(1).map(row => [row.cells[0], row.cells[1]]))
+}
+
+test('a long word breaks after the last slash, hyphen, dot or underscore that fits, else at the edge', { plugins: [HOST] }, async ($, on) => {
+  const cells = await cellsOf($, on)
+  expect(cells.path).toBe('/usr/\nlocal/\nshare/doc')
+  expect(cells.hyphen).toBe('session-\nstart-hook')
+  expect(cells.dots).toBe('mods.\nmermaid.\nrender')
+  expect(cells.under).toBe('snake_\ncase_name_\nhere')
+  expect(cells.edge).toBe('abcdefghij\nklmnop')
+})
+
+test('bold text, inline code and a link keep their marks on each line', { plugins: [HOST] }, async ($, on) => {
+  const cells = await cellsOf($, on)
+  expect(cells.bold).toBe('**bold words\nhere**')
+  // Markdown makes a newline in code a space, so each line of code is code of its own.
+  expect(cells.code).toBe('`git diff`\n`--check`')
+  expect(cells.link).toBe('[the docs\npage](https://example.com/docs)')
+  expect(cells.cpath).toBe('`/usr/`\n`local/`\n`share/doc`')
+  // A mark that opens after a break place goes to the next line.
+  expect(cells.open).toBe('pathx/\n`codepartlo`\n`ng`')
+})
+
+// Claude Code puts the space after a word that fills a cell on a line of its own: an empty line.
+test('the mod breaks each line itself, also after a line that fills the cell', { plugins: [HOST] }, async ($, on) => {
+  expect((await cellsOf($, on)).fill).toBe('check them\nagain\nlater')
+})
+
+test('a line of a cell does not start a list, a heading or a quote', { plugins: [HOST] }, async ($, on) => {
+  const cells = await cellsOf($, on)
+  // A zero-width space starts such a line. It takes no column.
+  expect(cells.list).toBe('\u200b- not a\nlist')
+  expect(cells.number).toBe('\u200b1. not a\nlist')
+  expect(cells.head).toBe('\u200b# not a\nheading')
+  expect(cells.quote).toBe('\u200b> not a\nquote')
+  expect(cells.mid).toBe('one - two\n\u200b- three')
+})
+
+// Room 23 - 2 * 3 - 1 = 16, as in BREAKS: the least widths are 6 and 8, and the second column gets the 2 that are left.
+const LINKS = [
+  '| How | Text |',
+  '| --- | --- |',
+  '| bare | https://example.com/pull/16 |',
+  '| auto | <https://example.com/a/b> |',
+  '| bold | **https://example.com/a/b** |',
+  '| punct | (https://example.com/a/b). |',
+  '| code | `https://example.com/a/b` |',
+  '| text | [https://example.com/a/b](https://example.com/a/b) |',
+  '| www | www.example.com/a/b |',
+  '| mail | mailto:someone@example.com |',
+  '| single | http://a.b |',
+  '| http | http://example.com/a/b |',
+  '| bal | https://ex.io/w/T_(x) |',
+  '| comma | https://ex.io/a/b, then |',
+  '| colon | https://ex.io/a/b: note |',
+  '| tick | https://ex.io/a/b` x |',
+  '| lone | press the ` key to open |',
+  '| stars | a ** b and more |',
+].join('\n')
+
+async function linkCellsOf($: Engine, on: On) {
+  const table = await tableOf($, on, LINKS, 23)
+  expect(table.rules[0]).toBe('┌────────┬────────────┐')
+  return Object.fromEntries(table.rows.slice(1).map(row => [row.cells[0], row.cells[1]]))
+}
+
+// Claude Code links a bare URL by itself. A newline in it would cut the target, so it is a link on each line.
+test('a URL that Claude Code links keeps its full target on each line', { plugins: [HOST] }, async ($, on) => {
+  const cells = await linkCellsOf($, on)
+  expect(cells.bare).toBe('[https://\nexample.\ncom/pull/\n16](https://example.com/pull/16)')
+  expect(cells.auto).toBe('[https://\nexample.\ncom/a/b](https://example.com/a/b)')
+  expect(cells.bold).toBe('**[https://\nexample.\ncom/a/b](https://example.com/a/b)**')
+  // A dot and a closing parenthesis with no opening one after a URL are not part of it.
+  expect(cells.punct).toBe('([https://\nexample.\ncom/a/b](https://example.com/a/b)).')
+  expect(cells.code).toBe('`https://`\n`example.`\n`com/a/b`')
+  expect(cells.text).toBe('[https://\nexample.\ncom/a/b](https://example.com/a/b)')
+  expect(cells.www).toBe('[www.\nexample.\ncom/a/b](http://www.example.com/a/b)')
+  expect(cells.mail).toBe('mailto:som\neone@examp\nle.com')
+  expect(cells.single).toBe('http://a.b')
+  expect(cells.http).toBe('[http://\nexample.\ncom/a/b](http://example.com/a/b)')
+  // A closing parenthesis with an opening one in the URL is part of it.
+  expect(cells.bal).toBe('[https://\nex.io/w/T_\n(x)](https://ex.io/w/T_(x))')
+  expect(cells.comma).toBe('[https://\nex.io/a/b](https://ex.io/a/b),\nthen')
+  expect(cells.colon).toBe('[https://\nex.io/a/b](https://ex.io/a/b):\nnote')
+  // A backtick in the target would pair with a backtick of the link marks and show them as code.
+  expect(cells.tick).toBe('[https://\nex.io/a/b](https://ex.io/a/b)`\nx')
+})
+
+test('a backtick or two stars with no partner are text', { plugins: [HOST] }, async ($, on) => {
+  const cells = await linkCellsOf($, on)
+  expect(cells.lone).toBe('press the\n` key to\nopen')
+  expect(cells.stars).toBe('a ** b and\nmore')
+})
+
+// The longest cells have 5 and 21 characters, and the table fits in 60: 5 + 3 + 21 + 3 + 1 = 33 columns.
+const MARKS = [
+  '| Mark | Cell |',
+  '| --- | --- |',
+  '| none | - |',
+  '| step | 1. Step |',
+  '| plus | + x |',
+  '| star | * x |',
+  '| paren | 7) x |',
+  '| head | ## x |',
+  '| box | [ ] open and [x] done |',
+  '| wip | [WIP] draft |',
+].join('\n')
+
+test('a cell of one line does not start a list or a heading, and a [ or ** with no partner is text', { plugins: [HOST] }, async ($, on) => {
+  const table = await tableOf($, on, MARKS, 60)
+  expect(table.rules[0]).toBe('┌───────┬───────────────────────┐')
+  expect(Object.fromEntries(table.rows.slice(1).map(row => [row.cells[0], row.cells[1]]))).toEqual({
+    none: '\u200b-',
+    step: '\u200b1. Step',
+    plus: '\u200b+ x',
+    star: '\u200b* x',
+    paren: '\u200b7) x',
+    head: '\u200b## x',
+    box: '[ ] open and [x] done',
+    wip: '[WIP] draft',
+  })
+  // Two stars with no partner count in the width: the cell has 25 characters.
+  expect((await tableOf($, on, '| Pow |\n| --- |\n| 2 ** 10 is 1024 in a cell |', 60)).rules[0]).toBe('┌───────────────────────────┐')
+})
+
+test('a table on the first line has no empty line above it', { plugins: [HOST] }, async ($, on) => {
+  const ui = await drawn($, on, 'terminal', '| A | B |\n| --- | --- |\n| a | b |\n\nAfter.', 40)
+  const parts = elementsOf(await ui.drawn()).find(element => element.props?.rowGap === 1)?.children as Drawn[]
+  expect(parts.map(part => part.type)).toEqual(['Box', 'Markdown'])
+  await ui.unmount()
+})
+
+test('a table with no body row ends with the bottom rule after its header', { plugins: [HOST] }, async ($, on) => {
+  expect((await tableOf($, on, '| A | B |\n| --- | --- |', 40)).rules).toEqual(['┌─────┬─────┐', '└─────┴─────┘'])
+})
+
+test('a table, a diagram, and a table in a code block keep the text around them', { plugins: [HOST] }, async ($, on) => {
+  const clock = mock.clock(on)
+  const fenced = '~~~text\n| Key | Value |\n| --- | --- |\n| one | two |\n~~~'
+  const diagram = `Between.\n\n${SOURCE}\n\n${fenced}\n\nAfter.`
+  on('process.run', (_, e) => {
+    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(`\n${diagram}`)
+    return { value: {
+      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: 'drawn' } }),
+      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+    } }
+  })
+  const ui = await $.ui.mount(hostPane('terminal', `Before.\n\n${TABLE}\n\n${diagram}`, 52))
+  await clock.advance(1)
+  const tree = elementsOf(await ui.drawn())
+  // Each Markdown drops its outer empty lines. One empty line is between the parts.
+  const parts = tree.find(element => element.props?.rowGap === 1)?.children as Drawn[]
+  expect(parts.map(part => (part.type === 'Markdown' ? part.props?.text : part.type))).toEqual(['Before.\n', 'Box', 'drawn'])
   await ui.unmount()
 })
 
