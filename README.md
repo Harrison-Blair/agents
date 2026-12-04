@@ -117,6 +117,10 @@ cell. A table that does not fit in the width with its least widths shows as
 one list for each row. The widths count
 characters, so a wide character, such as a Chinese character or an emoji,
 counts as one column.
+In the terminal, the component also draws a box for each task line. A list
+line that starts with `[ ]` shows `☐`, and a list line that starts with `[x]`
+or `[X]` shows `☑`. The list mark and the indent stay. A line in a code
+block, the text of a table cell, and `[ ]` in a sentence show as written.
 
 The plugin bundles Termaid 0.14.1 and its MIT license. It needs Python 3.9 or
 later (`python3` or `python` on PATH). On Windows the streaming hook also

@@ -501,3 +501,43 @@ test('a wide table does not change on a surface that is not the terminal', { plu
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe(TABLE)
   await ui.unmount()
 })
+
+test('a task line shows a box sign, and its list mark and indent stay', { plugins: [HOST] }, async ($, on) => {
+  const text = [
+    '# Tasks',
+    '',
+    '- [ ] Open item',
+    '- [x] Done item',
+    '* [X] Done item with a star',
+    '  - [x] Nested done item',
+    '+ [ ]',
+    '- Normal item',
+    '- [x]no space',
+  ].join('\n')
+  expect(await shown($, on, text, 60)).toEqual([[
+    '# Tasks',
+    '',
+    '- ☐ Open item',
+    '- ☑ Done item',
+    '* ☑ Done item with a star',
+    '  - ☑ Nested done item',
+    '+ ☐',
+    '- Normal item',
+    '- [x]no space',
+  ].join('\n')])
+})
+
+test('a task line in a code block, a table cell, and brackets in a sentence stay as written', { plugins: [HOST] }, async ($, on) => {
+  const code = '```text\n- [ ] Item in a code block\n~~~\n- [x] Still code\n```'
+  const sentence = 'Write [ ] in a sentence, and [x] too.\nA step line is - [ ] <step> in the file.\nA done line is `- [x] step` in code.\n1. [ ] Numbered item'
+  const parts = await shown($, on, `${code}\n\n| Check |\n| --- |\n| [x] |\n\n${sentence}`, 60)
+  expect(parts[0]).toBe(`${code}\n`)
+  expect(parts).toContain('[x]')
+  expect(parts[parts.length - 1]).toBe(`\n${sentence}`)
+})
+
+test('a task line does not change on a surface that is not the terminal', { plugins: [HOST] }, async ($, on) => {
+  const ui = await drawn($, on, 'desktop', '- [ ] Open item\n- [x] Done item', 60)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('- [ ] Open item\n- [x] Done item')
+  await ui.unmount()
+})

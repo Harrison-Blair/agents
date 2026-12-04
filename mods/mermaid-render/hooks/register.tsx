@@ -210,10 +210,18 @@ function widthsOf(names: string[], rows: string[][], columns: number) {
 
 type Part = { text: string } | { names: string[]; rows: string[][]; widths: number[] }
 
+// A list line that starts with `[ ]` shows `☐`, and one that starts with `[x]` or `[X]` shows `☑`.
+// Claude Code draws the brackets as written.
+const taskLine = /^(\s*[-*+] )\[([ xX])\](?=\s|$)/
+
+function boxOf(line: string) {
+  return line.replace(taskLine, (_, list: string, mark: string) => `${list}${mark === ' ' ? '☐' : '☑'}`)
+}
+
 // The text parts and the tables of a document. Claude Code draws a table for the width of the
 // terminal, also in a pane that is narrower, so the mod draws each table that fits in `columns`.
 // A table that cannot fit becomes one list for each row in its text part. A table in a code block
-// does not change.
+// does not change. A task line outside a code block and a table gets its box sign.
 function partsOf(text: string, columns: number) {
   const lines = text.split('\n')
   const parts: Part[] = []
@@ -239,7 +247,7 @@ function partsOf(text: string, columns: number) {
     const below = lines[i + 1] ?? ''
     const names = line.includes('|') && delimiterRow.test(below) ? cellsOf(line) : []
     if (names.length === 0 || cellsOf(below).length !== names.length) {
-      out.push(line)
+      out.push(boxOf(line))
       continue
     }
     let end = i + 2
