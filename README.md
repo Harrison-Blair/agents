@@ -257,6 +257,19 @@ global instructions, Claude uses the pane only when you ask for it.
   names the command `/sidecar`, and a pane that Claude opens waits for room.
   Claude then names `/sidecar` in the chat. That command opens the document in
   the full window, and Esc closes it.
+- When Claude shows a document and the pane is closed, the pane opens beside
+  the chat from 110 columns, also after you closed the pane. Claude Code keeps
+  a list of the panes that you opened yourself, in the file `.claude.json` of
+  its configuration folder. A pane on the list opens by itself from 110
+  columns, and a pane that is not on the list from 144 columns. Your close of
+  a pane takes it off the list. So the mod stops your close and closes the
+  pane itself, and the pane stays on the list. These limits remain:
+  - Until your first `/sidecar` with a configuration folder, a pane that
+    Claude opens needs 144 columns.
+  - Below 110 columns, a pane that Claude opens always waits. Claude Code
+    gives the full window only to an open that you ask for.
+  - Claude Code does not promise that a close by a mod keeps the pane on the
+    list. A later version of Claude Code can change this.
 - `/sidecar` always opens the pane: the document in view when the
   conversation has tabs, else the selector. A selector with no documents says
   "No documents". The command runs at once, also while Claude works, and adds

@@ -568,8 +568,7 @@ async function tabs($: EngineInterface, input: Input) {
     // the last draw, before the close, is not true of it.
     if (!(await $.ui.panes()).some(one => one.id === PANE)) {
       isLine = false
-      const opened = await openPane($, false)
-      if (!opened.isPlaced) return `The pane is not on the screen (${opened.reason}). Tell the person that the command /sidecar opens it.`
+      await openPane($, false)
     }
     return (await paneNote($)) || 'The pane is open.'
   }
@@ -675,7 +674,7 @@ export const register: Register = on => {
     const opened = isDocked || !(await isOnScreen($)) ? await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' }) : undefined
     await update($, isOpen, () => true, { lasts: 'transcript' })
     if (opened?.isPlaced === false) {
-      return { result: `The display area is not on the screen (${opened.reason}). Tell the person that the command /sidecar opens "${title}".` }
+      return { result: `"${title}" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.` }
     }
     const note = await paneNote($)
     return { result: note === '' ? `The display area shows "${title}".` : `"${title}" is the tab that the display area shows. ${note}` }
@@ -709,9 +708,16 @@ export const register: Register = on => {
 
   // The close mark of the pane, its key, and Escape in the full window.
   // Claude Code does not run this hook when it unloads the pane.
+  // A close by the person takes the pane off the list of Claude Code of the panes that the person asked for, and an
+  // open by Claude then waits below 144 columns. So the mod stops that close and closes the pane itself: the pane
+  // stays on the list, and an open by Claude is placed from 110 columns. Claude Code does not run this hook for the
+  // close that this hook makes.
   on('ui.close', async ($, e, next) => {
-    if (e.id === PANE) await update($, isOpen, () => false, { lasts: 'transcript' })
-    return next(e)
+    if (e.id !== PANE) return next(e)
+    await update($, isOpen, () => false, { lasts: 'transcript' })
+    if (e.origin.kind !== 'person') return next(e)
+    await $.ui.close({ id: PANE })
+    return { value: undefined }
   })
 
   // Claude Code starts the hook of a post while the hook of the post before it still runs. The mod handles the posts
