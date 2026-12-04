@@ -213,6 +213,67 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertTrue(self.is_junction(self.shared / "shared-one"))
         self.assert_hook_names(self.repo)
 
+    def processes(self, name):
+        """The id and the command line of each process with this name."""
+        listing = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-CimInstance Win32_Process -Filter \"Name='%s'\" | "
+             "ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }" % name],
+            text=True, capture_output=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        return [line.split(" ", 1) for line in listing.stdout.splitlines() if " " in line]
+
+    def test_a_start_in_a_terminal_of_git_bash_waits_for_a_key_and_ends(self):
+        # PowerShell gives ./scripts/setup.sh to the program of the .sh file
+        # type. Git for Windows registers git-bash.exe, which runs
+        # bash --login -i with the file in a terminal. mintty is the terminal
+        # here, because it can write a log.
+        log = self.base / "terminal.log"
+        history = self.home / ".bash_history"
+        history.write_text("first\n", encoding="utf-8", newline="\n")
+        self.env.update(MSYSTEM="MINGW64", CHERE_INVOKING="1", HISTFILE=history.as_posix())
+
+        def terminals():
+            return [pid for pid, command in self.processes("mintty.exe")
+                    if log.as_posix() in command]
+
+        def key_waits():
+            return [pid for pid, command in self.processes("dd.exe")
+                    if "bs=1 count=1" in command]
+
+        def close():
+            for pid in terminals():
+                subprocess.run(["taskkill", "/F", "/T", "/PID", pid], capture_output=True)
+
+        self.addCleanup(close)
+        subprocess.Popen(
+            [str(self.git_root() / "usr/bin/mintty.exe"), "--log", log.as_posix(), "--exec",
+             "/usr/bin/bash", "--login", "-i", str(self.repo / "scripts/setup.sh")],
+            cwd=self.repo, env=self.env,
+        )
+        limit = time.time() + 120
+        while not key_waits():
+            self.assertLess(time.time(), limit, "the run did not get to the key wait")
+            time.sleep(2)
+        # The run waits for the key, and it does not hold the lock.
+        time.sleep(2)
+        waits = key_waits()
+        self.assertEqual(len(waits), 1, waits)
+        self.assertFalse((self.repo / ".sync.lock").exists())
+        # The end of dd is the key. Then the script ends, and the window closes.
+        subprocess.run(["taskkill", "/F", "/PID", waits[0]], capture_output=True, check=True)
+        limit = time.time() + 60
+        while terminals():
+            self.assertLess(time.time(), limit, "the window did not close")
+            time.sleep(2)
+        text = log.read_text(encoding="utf-8", errors="replace")
+        self.assertIn("Next steps:", text)
+        self.assertIn("Press any button to continue...", text)
+        for error in ("event not found", "syntax error", "command not found"):
+            self.assertNotIn(error, text)
+        self.assert_hook_names(self.repo)
+        self.assertEqual(history.read_bytes(), b"first\n")
+
     def test_the_hook_command_runs_a_sync_with_the_path_of_a_default_git_installation(self):
         self.run_setup()
         command = self.hook_command()
