@@ -16,6 +16,29 @@ from test_setup import STUB_CLAUDE
 # The two lines that an interactive bash prints when it has no terminal.
 NO_TERMINAL = ("bash: cannot set terminal process group", "bash: no job control in this shell")
 
+# Stand-ins for git. They are functions from BASH_ENV, not PATH entries:
+# bash.exe of Git puts its own git before each PATH entry that the test gives.
+# This pull moves HEAD and puts a new script into the clone.
+PULL_GIT = r"""git() {
+  case "$3 ${4:-}" in
+    "rev-parse HEAD") if [ -e "$2/.pulled" ]; then echo 2222222; else echo 1111111; fi ;;
+    pull*)
+      : > "$2/.pulled"
+      cp "$2/pulled-setup.sh" "$2/scripts/setup.new" && mv "$2/scripts/setup.new" "$2/scripts/setup.sh"
+      ;;
+    *) return 1 ;;
+  esac
+}
+"""
+
+# This clone copies the fixture and records the URL.
+CLONE_GIT = r"""git() {
+  [ "$1" = clone ] || return 1
+  printf '%s\n' "$2" > "$HOME/cloned-url"
+  cp -R "$AGENTS_FIXTURE" "$3"
+}
+"""
+
 
 @unittest.skipUnless(os.name == "nt", "native junction tests run on Windows CI")
 class WindowsSetupTests(unittest.TestCase):
@@ -221,6 +244,26 @@ class WindowsSetupTests(unittest.TestCase):
         self.make_junction(link, target.resolve())
         target.rmdir()
 
+    def test_pi_junctions_are_made_and_dead_ones_pruned(self):
+        (self.repo / "pi/agents-autopull").mkdir(parents=True)
+        extensions = self.home / ".pi/agent/extensions"
+        extensions.mkdir(parents=True)
+        old = extensions / "old-extension"
+        self.dangling_junction(old, self.repo / "pi/old-extension")
+        foreign = extensions / "foreign"
+        self.dangling_junction(foreign, self.base / "missing")
+        result = self.run_setup()
+        self.assertIn("pruned: old-extension", result.stdout.splitlines())
+        self.assertFalse(self.is_junction(old), self.targets(old))
+        self.assertTrue(self.is_junction(foreign))
+        link = extensions / "agents-autopull"
+        self.assertTrue(self.is_junction(link))
+        self.assertEqual(link.resolve(), (self.repo / "pi/agents-autopull").resolve())
+        # Uninstall takes each junction into the pi folder of this clone.
+        self.dangling_junction(old, self.repo / "pi/old-extension")
+        self.run_setup("--uninstall")
+        self.assertEqual(sorted(p.name for p in extensions.iterdir()), ["foreign"])
+
     def test_a_broken_junction_in_the_claude_folder_goes_only_with_the_name_of_its_target(self):
         # The same test runs with symlinks in test_setup.py.
         local = self.add_skill(self.shared / "machine-shared")
@@ -233,6 +276,84 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertNotIn("pruned: claude/different-name", result.stdout.splitlines())
         self.assertFalse(self.is_junction(self.claude / "machine-shared"))
         self.assertTrue(self.is_junction(different), result.stdout)
+
+    def test_a_new_lock_stops_a_sync_and_an_old_lock_is_reclaimed(self):
+        lock = self.repo / ".sync.lock"
+        lock.mkdir()
+        result = self.run_setup("--sync")
+        self.assertEqual((result.stdout, result.stderr), ("", ""))
+        self.assertFalse(self.is_junction(self.shared / "shared-one"))
+        self.assertTrue(lock.is_dir())
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        result = self.run_setup("--sync")
+        self.assertIn("stale lock", result.stderr)
+        self.assertTrue(self.is_junction(self.shared / "shared-one"))
+        self.assertFalse(lock.exists())
+
+    def test_a_pull_that_moves_head_starts_the_new_script_one_time(self):
+        script = (self.repo / "scripts/setup.sh").read_bytes()
+        marker = b'\nprintf pulled >> "$HOME/pulled-runs"\nmain "$@"'
+        self.assertEqual(script.count(b'\nmain "$@"'), 1)
+        (self.repo / "pulled-setup.sh").write_bytes(script.replace(b'\nmain "$@"', marker))
+        self.bash_env(PULL_GIT)
+        self.run_setup("--sync")
+        self.assertEqual((self.home / "pulled-runs").read_text(encoding="utf-8"), "pulled")
+        self.assertTrue(self.is_junction(self.shared / "shared-one"))
+        self.assertFalse((self.repo / ".sync.lock").exists())
+
+    def test_a_script_with_no_clone_makes_the_clone_and_gives_the_run_to_it(self):
+        clone = self.base / "clone"
+        loose = self.base / "loose/setup.sh"
+        loose.parent.mkdir()
+        shutil.copy2(self.repo / "scripts/setup.sh", loose)
+        self.bash_env(CLONE_GIT)
+        self.env.update(AGENTS_HOME=clone.as_posix(), AGENTS_FIXTURE=self.repo.as_posix())
+        result = subprocess.run([self.bash, loose.as_posix()], cwd=self.base, env=self.env,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("cloning", result.stdout)
+        self.assertEqual((self.home / "cloned-url").read_text(encoding="utf-8").strip(),
+                         "https://github.com/Harrison-Blair/agents.git")
+        link = self.shared / "shared-one"
+        self.assertTrue(self.is_junction(link))
+        self.assertEqual(link.resolve(), (clone / "plugins/hb/skills/shared-one").resolve())
+        self.assert_hook_names(clone)
+        self.assertEqual(len(self.claude_calls()), 1)
+        self.assertIn("Next steps:", result.stdout)
+
+    def run_powershell(self, shell, command):
+        return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", command],
+                              cwd=self.repo, env=self.env, text=True, capture_output=True,
+                              stdin=subprocess.DEVNULL)
+
+    def test_each_start_from_powershell_runs_to_the_end(self):
+        git_bash = self.git_root() / "bin/bash.exe"
+        ways = ["bash scripts/setup.sh", "bash .\\scripts\\setup.sh",
+                '& "%s" scripts/setup.sh' % git_bash]
+        if shutil.which("sh"):
+            ways.append("sh scripts/setup.sh")
+        for shell in filter(shutil.which, ("powershell", "pwsh")):
+            for way in ways:
+                with self.subTest(shell=shell, way=way):
+                    result = self.run_powershell(shell, way)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+                    self.assertIn("repo: ", result.stdout)
+                    self.assertIn("Next steps:", result.stdout)
+                    self.assert_hook_names(self.repo)
+
+    def test_the_one_line_install_of_the_readme_runs_from_powershell(self):
+        # The README gives this line with the URL of the script on GitHub.
+        url = (self.repo / "scripts/setup.sh").resolve().as_uri()
+        line = '& "%s" -c "curl -fsSL %s | sh"' % (self.git_root() / "bin/bash.exe", url)
+        self.env["AGENTS_HOME"] = self.repo.as_posix()
+        for shell in filter(shutil.which, ("powershell", "pwsh")):
+            with self.subTest(shell=shell):
+                result = self.run_powershell(shell, line)
+                self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
+                self.assertIn("using clone: ", result.stdout)
+                self.assertIn("Next steps:", result.stdout)
+                self.assert_hook_names(self.repo)
 
     def test_fresh_and_repeated_setup_create_real_root_and_junctions(self):
         local = self.add_skill(self.shared / "machine-shared")
