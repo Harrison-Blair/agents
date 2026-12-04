@@ -108,9 +108,15 @@ continues writing. The saved transcript keeps the original Markdown. When you
 reopen a session, Claude draws the diagrams again at the terminal width.
 The plugin also draws a Markdown document for a second mod: its component
 `document` takes the text and a width. [Sidecar](#sidecar) uses it.
-In the terminal, a table that is wider than that width shows as one list for
-each row. Claude Code draws a table for the width of the terminal, also in a
-pane that is narrower.
+Claude Code draws a table for the width of the terminal, also in a pane that is
+narrower. So in the terminal, the component draws each table itself, with line
+breaks in its cells. The least width of a column is the length of its longest
+word, but not more than 8 and not less than 3 columns. A word that is longer
+than its column breaks after a `/`, `-`, `.`, or `_`, else at the edge of the
+cell. A table that does not fit in the width with its least widths shows as
+one list for each row. The widths count
+characters, so a wide character, such as a Chinese character or an emoji,
+counts as one column.
 
 The plugin bundles Termaid 0.14.1 and its MIT license. It needs Python 3.9 or
 later (`python3` or `python` on PATH). On Windows the streaming hook also
@@ -252,7 +258,9 @@ global instructions, Claude uses the pane only when you ask for it.
   close mark, with no bar above them.
 - `mermaid-render` draws each document, so a Mermaid block shows as a diagram
   at the width of the pane. `sidecar` has no renderer of its own.
-- A table that is wider than the pane shows as one list for each row.
+- A table shows as a table, with line breaks in its cells. A table that does
+  not fit in the pane with the least widths of its columns shows as one list
+  for each row.
 - In the fullscreen layout, the pane docks beside the chat from 110 columns.
   On a narrower terminal, an open pane shows one line above the prompt that
   names the command `/sidecar`, and a pane that Claude opens waits for room.
@@ -320,6 +328,12 @@ Limits:
 - The mod needs the event `tool.run`. Claude Code 2.1.334 has it, and 2.1.311
   does not. The mod is tested on Linux with Claude Code 2.1.334 and 2.1.335.
 - The display area accepts a `.md` file of at most 100,000 characters.
+  Claude Code draws at most 100,000 characters of text in one pane, and the
+  borders and rules of a table count, so a document with long tables can pass
+  that bound sooner. Then Claude Code cuts the pane and writes a line in the
+  transcript. In a test, a table of 3 columns and 500 rows (49,030 characters)
+  showed whole at a width of 46 columns, and one of 600 rows (58,850 characters)
+  was cut.
 - Claude Code decides the width from which it docks a pane that you did not
   open. Its documentation gives 144 columns, and 110 columns after you opened
   the pane one time. In a test, the pane docked at 119 columns.

@@ -60,12 +60,168 @@ function cellsOf(row: string) {
   return inner.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'))
 }
 
-// Claude Code draws a table for the width of the terminal, also in a pane
-// that is narrower. A table that does not fit in `columns` becomes one list
-// for each row. A table in a code block does not change.
-function listWideTables(text: string, columns: number) {
+// A mark of bold text, inline code or a link, or one character that shows.
+type Token = { mark: string; opens: boolean } | { char: string }
+
+// A backtick or `**` with no partner, and `[` with no target, are text.
+// A URL that Claude Code links by itself becomes a link, so that each of its lines keeps the full target.
+function tokensOf(cell: string) {
+  const tokens: Token[] = []
+  let code = false
+  let bold = false
+  let link = false
+  for (let at = 0; at < cell.length;) {
+    const url = code || link ? undefined : urlAt(cell, at)
+    if (url) {
+      tokens.push({ mark: '[', opens: true }, ...[...url.shown].map(char => ({ char })), { mark: `](${url.target})`, opens: false })
+      at += url.length
+      continue
+    }
+    const text = /`|\*\*|\]\([^)]*\)|[^]/uy.exec(cell.slice(at))?.[0] as string
+    at += text.length
+    if (text === '`' && (code || cell.includes('`', at))) tokens.push({ mark: text, opens: (code = !code) })
+    else if (code) tokens.push(...[...text].map(char => ({ char })))
+    else if (text === '**' && (bold || cell.includes('**', at))) tokens.push({ mark: text, opens: (bold = !bold) })
+    else if ((text === '[' && /^[^\]]*\]\([^)]*\)/.test(cell.slice(at))) || (text.startsWith('](') && link)) tokens.push({ mark: text, opens: (link = text === '[') })
+    else tokens.push(...[...text].map(char => ({ char })))
+  }
+  return tokens
+}
+
+// The URL that Claude Code links at `at`, seen live: `<https://…>`, or `http://`, `https://` or `www.` up to a space,
+// with no punctuation at its end and no `)` that has no `(`.
+function urlAt(cell: string, at: number) {
+  const auto = /<(https?:\/\/[^\s<>]+)>/y.exec(cell.slice(at))
+  if (auto) return { shown: auto[1] as string, target: auto[1] as string, length: auto[0].length }
+  let url = /(?:https?:\/\/|www\.)[^\s<`]+/y.exec(cell.slice(at))?.[0] ?? ''
+  const isOpen = () => url.split('(').length < url.split(')').length
+  while (/[?!.,:;*_~"']$/.test(url) || (url.endsWith(')') && isOpen())) url = url.slice(0, -1)
+  return url ? { shown: url, target: url.startsWith('www.') ? `http://${url}` : url, length: url.length } : undefined
+}
+
+// The characters that show, with no marks.
+function shownOf(cell: string) {
+  return tokensOf(cell).flatMap(token => ('char' in token ? [token.char] : []))
+}
+
+// The lines of the shown characters at `width`, as [start, end) places. A word longer than
+// `width` breaks after the last `/`, `-`, `.` or `_` that fits, else at the edge.
+function spansOf(chars: string[], width: number) {
+  const spans: [number, number][] = []
+  for (let start = 0; start < chars.length;) {
+    if (chars[start] === ' ') {
+      start++
+      continue
+    }
+    let end = start
+    while (end < chars.length && chars[end] !== ' ') end++
+    const last = spans[spans.length - 1]
+    if (last && last[1] < start && end - last[0] <= width) {
+      last[1] = end
+    } else {
+      while (end - start > width) {
+        let cut = start + width
+        for (let at = start + width - 1; at > start; at--) {
+          if ('/-._'.includes(chars[at] as string)) {
+            cut = at + 1
+            break
+          }
+        }
+        spans.push([start, cut])
+        start = cut
+      }
+      spans.push([start, end])
+    }
+    start = end
+  }
+  return spans
+}
+
+// A cell holds text only. A line of its Markdown that would start a list, a heading or a quote starts with
+// a zero-width space. A backslash before the dot of a number shows when the Markdown has no other mark.
+function textOf(line: string) {
+  return line.replace(/^(?=[-+*](?: |$)|\d+[.)](?: |$)|#{1,6}(?: |$)|>)/, '\u200b')
+}
+
+// Claude Code breaks a line that is wider than its cell at the edge, and puts the space after a
+// word that fills the cell on a line of its own. So the mod breaks each line itself, with a newline.
+// A mark that opens goes to the next line and a mark that closes stays. A line of code closes and
+// opens again, because Markdown makes a newline in code a space.
+function linesOf(cell: string, width: number) {
+  const spans = spansOf(shownOf(cell), width)
+  if (spans.length < 2) return [textOf(cell)]
+  const lines: string[] = []
+  let line = ''
+  let shown = 0
+  let at = 0
+  let code = false
+  const isAtBreak = () => at < spans.length - 1 && shown >= (spans[at] as [number, number])[1]
+  const breakLine = () => {
+    lines.push(code ? `${line}\`` : line)
+    line = code ? '`' : ''
+    at++
+  }
+  for (const token of tokensOf(cell)) {
+    if ('mark' in token) {
+      if (token.opens && isAtBreak()) breakLine()
+      line += token.mark
+      if (token.mark === '`') code = token.opens
+      continue
+    }
+    if (isAtBreak()) breakLine()
+    if (shown >= (spans[at] as [number, number])[0]) line += token.char
+    shown++
+  }
+  lines.push(line)
+  return lines.map(textOf)
+}
+
+const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
+
+// The text width of each column, or undefined when the table cannot fit in `columns`.
+// A column takes 3 more columns for its border and spaces, and the table 1 more for its last border.
+// When the longest cells fit, each column is as wide as its longest cell. Else each column starts at
+// its least width: its longest word, at most 8 and at least 3. A column whose longest word is cut then
+// grows to that word, up to an equal part of the room. The room that is left goes to the columns in
+// proportion to how much each still lacks for its longest cell, the remainder from the left.
+function widthsOf(names: string[], rows: string[][], columns: number) {
+  const shown = [names, ...rows].map(row => names.map((_, at) => shownOf(row[at] ?? '').join('')))
+  const longest = (at: number, parts: (cell: string) => string[]) =>
+    Math.max(0, ...shown.flatMap(row => parts(row[at] as string).map(part => [...part].length)))
+  const cells = names.map((_, at) => Math.max(3, longest(at, cell => [cell])))
+  const words = names.map((_, at) => longest(at, cell => cell.split(' ')))
+  const room = columns - 3 * names.length - 1
+  const least = words.map(word => Math.max(3, Math.min(word, 8)))
+  if (total(least) > room) return undefined
+  if (total(cells) <= room) return cells
+  const share = Math.floor(room / names.length)
+  const widths = least.map((width, at) => Math.max(width, Math.min(words[at] as number, share)))
+  const lacks = widths.map((width, at) => (cells[at] as number) - width)
+  const left = room - total(widths)
+  lacks.forEach((lack, at) => { widths[at] = (widths[at] as number) + Math.floor((left * lack) / total(lacks)) })
+  for (let at = 0, rest = room - total(widths); rest > 0; at = (at + 1) % widths.length) {
+    if ((widths[at] as number) < (cells[at] as number)) {
+      widths[at] = (widths[at] as number) + 1
+      rest--
+    }
+  }
+  return widths
+}
+
+type Part = { text: string } | { names: string[]; rows: string[][]; widths: number[] }
+
+// The text parts and the tables of a document. Claude Code draws a table for the width of the
+// terminal, also in a pane that is narrower, so the mod draws each table that fits in `columns`.
+// A table that cannot fit becomes one list for each row in its text part. A table in a code block
+// does not change.
+function partsOf(text: string, columns: number) {
   const lines = text.split('\n')
-  const out: string[] = []
+  const parts: Part[] = []
+  let out: string[] = []
+  const endText = () => {
+    if (out.some(line => line.trim())) parts.push({ text: out.join('\n') })
+    out = []
+  }
   let open = ''
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? ''
@@ -89,13 +245,10 @@ function listWideTables(text: string, columns: number) {
     let end = i + 2
     while (end < lines.length && lines[end]?.trim() && lines[end]?.includes('|')) end++
     const rows = lines.slice(i + 2, end).map(cellsOf)
-    // Each column is as wide as its longest cell, with one space on each side and one border.
-    const width = names.reduce(
-      (sum, name, at) => sum + Math.max(3, [...name].length, ...rows.map(row => [...(row[at] ?? '')].length)) + 3,
-      1,
-    )
-    if (width <= columns) {
-      out.push(...lines.slice(i, end))
+    const widths = widthsOf(names, rows, columns)
+    if (widths) {
+      endText()
+      parts.push({ names, rows, widths })
     } else {
       const indent = /^\s*/.exec(line)?.[0] ?? ''
       // Claude Code draws two lists with the same marker as one list, with no empty line between them.
@@ -108,7 +261,14 @@ function listWideTables(text: string, columns: number) {
     }
     i = end - 1
   }
-  return out.join('\n')
+  endText()
+  return parts
+}
+
+// A rule across the table: `marks` is the left end, the line, the cross and the right end, as `├─┼┤`.
+function ruleOf(widths: number[], marks: string) {
+  const [left, line, cross, right] = [...marks] as [string, string, string, string]
+  return left + widths.map(width => line.repeat(width + 2)).join(cross) + right
 }
 
 export const register: Register = on => {
@@ -141,13 +301,54 @@ export const register: Register = on => {
   })
   // Another mod draws a Markdown document through this component, so that
   // each Mermaid block has one renderer. `columns` is the width it draws into.
-  // A table that is wider than `columns` becomes lists.
   on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e) => {
-    const { Markdown } = $.ui.resolve(e)
-    const { columns } = e.props
-    const isTerminal = e.surface === 'terminal'
-    const text = isTerminal ? listWideTables(e.props.text, columns) : e.props.text
-    const isDrawn = isTerminal && mermaidFence.test(text)
-    return <Markdown text={isDrawn ? await displayAt($, text, columns) : text} />
+    const { Box, Markdown, Text } = $.ui.resolve(e)
+    const { text, columns } = e.props
+    if (e.surface !== 'terminal') return <Markdown text={text} />
+    const table = ({ names, rows, widths }: Exclude<Part, { text: string }>, key: string) => {
+      // Each border is a column of `│` between the cells, as tall as the tallest cell of the row. The mod breaks
+      // each line itself, so it knows the height. Claude Code draws at most 100,000 characters of text in a pane.
+      const row = (cells: string[], key: string, isHead: boolean) => {
+        const lines = widths.map((width, at) => linesOf(cells[at] ?? '', width))
+        const height = Math.max(...lines.map(cell => cell.length))
+        const border = (at: number) => (
+          <Box key={`b${at}`} width={1} flexShrink={0}>
+            <Text>{Array(height).fill('│').join('\n')}</Text>
+          </Box>
+        )
+        return (
+          <Box key={key}>
+            {lines.flatMap((cell, at) => {
+              const shown = cell.join('\n')
+              return [
+                border(at),
+                <Box key={String(at)} width={(widths[at] as number) + 2} paddingX={1} flexShrink={0}>
+                  <Markdown text={isHead && shown ? `**${shown}**` : shown} />
+                </Box>,
+              ]
+            })}
+            {border(widths.length)}
+          </Box>
+        )
+      }
+      return (
+        <Box key={key} flexDirection="column">
+          <Text>{ruleOf(widths, '┌─┬┐')}</Text>
+          {row(names, 'head', true)}
+          <Text>{rows.length ? ruleOf(widths, '╞═╪╡') : ruleOf(widths, '└─┴┘')}</Text>
+          {rows.flatMap((cells, nth) => [
+            row(cells, `r${nth}`, false),
+            <Text key={`l${nth}`}>{ruleOf(widths, nth < rows.length - 1 ? '├─┼┤' : '└─┴┘')}</Text>,
+          ])}
+        </Box>
+      )
+    }
+    const parts = await Promise.all(partsOf(text, columns).map(async (part, at) => {
+      if (!('text' in part)) return table(part, String(at))
+      const isDrawn = mermaidFence.test(part.text)
+      return <Markdown key={String(at)} text={isDrawn ? await displayAt($, part.text, columns) : part.text} />
+    }))
+    // Each part drops its outer empty lines, so one empty line is between the parts.
+    return <Box flexDirection="column" rowGap={1}>{parts}</Box>
   })
 }
