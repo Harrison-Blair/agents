@@ -322,9 +322,11 @@ async function close($: EngineInterface, gone: string) {
   const path = await read($, shown)
   const isPicking = (await read($, picking)) || list.length === 0
   const after = list.filter(one => one.path !== gone)
+  // The tab in view goes: its neighbor, whose text is in `texts`, comes into view before the list loses the tab. A draw
+  // between the two writes then has the tab row and its stops, so the ring of Claude Code stays on its stop.
+  if (gone === path) await update($, shown, () => neighborOf(list, after, gone), { lasts: 'transcript' })
   await update($, docs, now => now.filter(one => one.path !== gone), { lasts: 'transcript' })
   if (isPicking) {
-    if (gone === path) await update($, shown, () => neighborOf(list, after, gone), { lasts: 'transcript' })
     await listChoices($)
     return
   }
