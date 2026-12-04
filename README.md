@@ -252,8 +252,10 @@ global instructions, Claude uses the pane only when you ask for it.
   at the width of the pane. `sidecar` has no renderer of its own.
 - A table that is wider than the pane shows as one list for each row.
 - In the fullscreen layout, the pane docks beside the chat from 110 columns.
-  On a narrower terminal, the chat names the command `/sidecar`. That command
-  opens the document in the full window, and Esc closes it.
+  On a narrower terminal, an open pane shows one line above the prompt that
+  names the command `/sidecar`, and a pane that Claude opens waits for room.
+  Claude then names `/sidecar` in the chat. That command opens the document in
+  the full window, and Esc closes it.
 - `/sidecar` always opens the pane: the document in view when the
   conversation has tabs, else the selector. A selector with no documents says
   "No documents". The command runs at once, also while Claude works, and adds
@@ -315,7 +317,6 @@ Limits:
   its tabs back. An open pane shows the tab in view, or the selector when the
   conversation has no tab. A closed pane stays closed, with no notice:
   `/sidecar` opens it. After `/clear`, an open pane shows the selector.
-- The rows of the selector take clicks only: Tab and Enter do not reach them.
 - A double click on a row whose file went away opens the row below it: the
   first click removes the row, and the second lands on the next one.
 - In tmux, Claude Code draws 256 colors unless `CLAUDE_CODE_TMUX_TRUECOLOR` is
