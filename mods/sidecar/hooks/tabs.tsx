@@ -128,7 +128,7 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
         {tabs.map(tab => (
           <Box key={tab.path}>
             <Text dimColor={tab.path !== view}>│ </Text>
-            <Box width={room} flexShrink={0}>
+            <Box width={room} flexShrink={0} justifyContent="center">
               <Text
                 wrap="truncate-end"
                 dimColor={tab.path !== view}

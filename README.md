@@ -179,8 +179,9 @@ global instructions, Claude uses the pane only when you ask for it.
   the document. The pointer highlights the title of a tab. All tabs stay in
   one row, and all document tabs have one width. A title has room for 16
   columns at most. When the room gets smaller, all tabs get narrower together,
-  down to 4 columns. A title that does not fit ends with `…`. A Chinese,
-  Japanese, or Korean character and most emoji use two columns.
+  down to 4 columns. A title that fits is in the center of its room. A title
+  that does not fit ends with `…`. A Chinese, Japanese, or Korean character
+  and most emoji use two columns.
 - When the tabs do not fit at the smallest size, the row shows the tabs that
   fit, and a scroll bar above the tabs shows which part of the row is in view.
   A click on an arrow of the bar moves the row by one tab. A click on the track,
