@@ -388,21 +388,24 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertEqual(len(self.claude_calls()), 1)
         self.assertIn("Next steps:", result.stdout)
 
-    def run_powershell(self, shell, command):
+    def run_powershell(self, shell, command, folder=None):
         return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", command],
-                              cwd=self.repo, env=self.env, text=True, capture_output=True,
-                              stdin=subprocess.DEVNULL)
+                              cwd=folder or self.repo, env=self.env, text=True,
+                              capture_output=True, stdin=subprocess.DEVNULL)
 
     def test_each_start_from_powershell_runs_to_the_end(self):
         git_bash = self.git_root() / "bin/bash.exe"
-        ways = ["bash scripts/setup.sh", "bash .\\scripts\\setup.sh",
-                '& "%s" scripts/setup.sh' % git_bash]
+        ways = {"bash scripts/setup.sh": self.repo, "bash .\\scripts\\setup.sh": self.repo,
+                '& "%s" scripts/setup.sh' % git_bash: self.repo,
+                # The command of the README: the full Windows path of the script,
+                # from a folder that is not the clone.
+                '& "%s" "%s"' % (git_bash, self.repo / "scripts/setup.sh"): self.home}
         if shutil.which("sh"):
-            ways.append("sh scripts/setup.sh")
+            ways["sh scripts/setup.sh"] = self.repo
         for shell in filter(shutil.which, ("powershell", "pwsh")):
-            for way in ways:
+            for way, folder in ways.items():
                 with self.subTest(shell=shell, way=way):
-                    result = self.run_powershell(shell, way)
+                    result = self.run_powershell(shell, way, folder)
                     self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
                     self.assertIn("repo: ", result.stdout)
                     self.assertIn("Next steps:", result.stdout)
