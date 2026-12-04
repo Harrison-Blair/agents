@@ -399,17 +399,26 @@ async function placeNow($: EngineInterface) {
 
 // At the start of a continued conversation, Claude Code gives back the kept values before `session.start`.
 // A tab whose file cannot be read does not come back. The others show the text of the file as it is now.
-async function restore($: EngineInterface) {
+// The text of each tab is not kept with the conversation. At the start of a process and after /clear or /resume, the mod
+// reads the file of each tab, drops a tab whose file is gone, and moves the tab in view to a neighbor when its tab went.
+// After it, each tab of the list has its text in `texts`. Before it ends the prompt or a dialog has the keyboard, so a draw
+// with no text for the tab in view drops no ring. It gives the tabs.
+async function readTabs($: EngineInterface) {
   // The kept values are in the transcript file, and a person can edit that file.
   const kept = (await read($, docs)).filter(one => typeof one?.path === 'string' && typeof one.title === 'string' && isDocument(one.path))
-  if (kept.length === 0) return
+  if (kept.length === 0) return []
   const files = await Promise.all(kept.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
   const found = files.filter(each => each.text !== undefined)
   const list = found.map(each => each.one)
   await update($, texts, () => Object.fromEntries(found.map(each => [each.one.path, each.text as string])))
-  await update($, docs, () => list, { lasts: 'transcript' })
   const path = await read($, shown)
   if (!list.some(one => one.path === path)) await update($, shown, () => neighborOf(kept, list, path), { lasts: 'transcript' })
+  await update($, docs, () => list, { lasts: 'transcript' })
+  return list
+}
+
+async function restore($: EngineInterface) {
+  const list = await readTabs($)
   if (list.length === 0) return
   putInView($, await read($, shown))
   const count = list.length === 1 ? 'one document' : `${list.length} documents`
@@ -443,14 +452,11 @@ export const register: Register = on => {
   })
 
   // /clear and /resume bind a different conversation. With no tab, the pane shows the selector of the project.
-  // The tabs of a resumed conversation come back with no text: the mod reads the file of the tab in view.
+  // The tabs of a resumed conversation come back with no text: the mod reads them as at the start of a process.
   on('session.load', async ($, e, next) => {
     const loaded = await next(e)
-    if ((await read($, docs)).length === 0) await pick($)
-    else {
-      await refresh($, await read($, shown))
-      putInView($, await read($, shown))
-    }
+    if ((await readTabs($)).length === 0) await pick($)
+    else putInView($, await read($, shown))
     return loaded
   })
 

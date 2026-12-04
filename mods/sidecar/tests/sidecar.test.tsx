@@ -2768,3 +2768,63 @@ test('a click on a row of the selector whose file is gone leaves the mark on "+"
   expect(await inView(ui)).toEqual(['+'])
   await ui.unmount()
 })
+
+// /resume in a running process: Claude Code binds the conversation and gives back its kept values. The text of the tabs
+// is not kept, so the mod has none until it reads the files. The kit has no conversation to bind: the stand-in answers
+// as a load that Claude Code refused, and the hook of the mod runs after it all the same.
+function resumeLater(on: On) {
+  const lost = { isLost: false }
+  // Claude Code changes the values when it binds the conversation, before the hooks of the mods run.
+  on('session.load', () => {
+    lost.isLost = true
+    return { skip: 'the test binds no conversation' }
+  })
+  on('state.get', async ($, e, next) => {
+    const got = await next(e)
+    if (!lost.isLost || e.plugin !== 'sidecar' || e.key !== 'texts' || got.value === undefined) return got
+    return { value: { ...got.value, value: {} } }
+  })
+  on('state.set', ($, e, next) => {
+    if (e.plugin === 'sidecar' && e.key === 'texts') lost.isLost = false
+    return next(e)
+  })
+  return async ($: Engine) => {
+    await $.session.load({})
+  }
+}
+
+const docsOf = (count: number) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < count; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  return files
+}
+
+test('after /resume, a tab whose file is gone is not in the row, and the tab in view has its document', async ($, on) => {
+  const files = docsOf(3)
+  engine(on, files)
+  const resume = resumeLater(on)
+  const paths = Object.keys(files) as string[]
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  delete files[paths[1] as string]
+  delete files[paths[2] as string]
+  await resume($)
+  const ui = await $.ui.mount(pane(100))
+  expect(await labelsOf(ui)).toEqual(['+', 'Doc 0', '✕'])
+  expect(await inView(ui)).toEqual(['Doc 0'])
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Text 0.')
+  await ui.unmount()
+})
+
+test('after /resume with the file of each tab gone, the selector shows', async ($, on) => {
+  const files = docsOf(2)
+  engine(on, files)
+  const resume = resumeLater(on)
+  const paths = Object.keys(files) as string[]
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  for (const path of paths) delete files[path]
+  await resume($)
+  const ui = await $.ui.mount(pane(100))
+  expect([await labelsOf(ui), await inView(ui)]).toEqual([['+'], ['+']])
+  expect(await ui.find({ type: 'Text', text: 'No document.' })).toBeUndefined()
+  await ui.unmount()
+})
