@@ -1295,16 +1295,19 @@ link_claude_skills "$1"
         self.assertIn("warn: could not read the plugins of Claude Code", result.stderr)
         self.assertIn("the plugin list is locked", result.stderr)
 
-    def run_in_terminal(self, mode, shell, key=None):
+    def run_in_terminal(self, mode, shell, key=None, flags=(), stderr=None):
         """Run the script with a terminal. Return its output and its exit code.
 
         With a key, wait for the prompt, check that the run waits, then send the key.
+        With stderr, a file descriptor, the error lines go there and not to the terminal.
         """
         import pty
 
         pid, terminal = pty.fork()
         if pid == 0:
-            os.execvpe(shell, [shell, str(self.script), mode], self.env)
+            if stderr is not None:
+                os.dup2(stderr, 2)
+            os.execvpe(shell, [shell, *flags, str(self.script), mode], self.env)
         output = b""
         prompt = b"Press any button to continue..."
         sent = False
@@ -1351,6 +1354,49 @@ link_claude_skills "$1"
         output, code = self.run_in_terminal("--sync", "bash")
         self.assertEqual(code, 0, output)
         self.assertNotIn("Press any button", output)
+
+    def interactive_home(self, profile=""):
+        """Make the fixture home the home of an interactive bash. Return its history file.
+
+        An interactive bash reads the profile of its home and writes its history
+        there. The home of the person who runs the tests must not be that home.
+        """
+        (self.home / ".bashrc").write_text(profile)
+        history = self.home / ".bash_history"
+        history.write_text("first\nsecond\nthird\n")
+        self.env.update(HOME=str(self.home), HISTFILE=str(history),
+                        BASH_SILENCE_DEPRECATION_WARNING="1")
+        return history
+
+    def run_interactive(self):
+        """Start setup with `bash -i` in a terminal. Return its output, its error lines, and its exit code."""
+        with open(self.base / "errors", "w+b") as errors:
+            output, code = self.run_in_terminal("setup", "bash", key=b"x", flags=("-i",),
+                                                stderr=errors.fileno())
+            errors.seek(0)
+            return output, errors.read().decode(), code
+
+    @unittest.skipIf(os.name == "nt", "the test needs a pseudo-terminal")
+    def test_an_interactive_bash_start_runs_to_the_end_and_keeps_the_history(self):
+        history = self.interactive_home()
+        output, errors, code = self.run_interactive()
+        self.assertEqual((errors, code), ("", 0), output)
+        self.assertTrue(output.rstrip().endswith("Press any button to continue..."), output)
+        self.assertEqual(history.read_text(), "first\nsecond\nthird\n")
+
+    @unittest.skipIf(os.name == "nt", "the test needs a pseudo-terminal")
+    def test_an_interactive_bash_start_ignores_the_aliases_of_the_profile(self):
+        # With this alias, rm asks before it removes the dangling link below.
+        # An alias with the name of a function of the script breaks its definition.
+        self.interactive_home("alias rm='rm -i'\nalias pull='git pull'\n")
+        self.add_harnesses()
+        shared, _ = self.agents_paths()
+        shared.symlink_to(self.base / "missing")
+        output, errors, code = self.run_interactive()
+        self.assertEqual((errors, code), ("", 0), output)
+        self.assertIn("relinked: %s" % shared, output)
+        self.assert_agents_linked()
+        self.assertTrue(output.rstrip().endswith("Press any button to continue..."), output)
 
     def set_dependencies(self, *names):
         """Write the manifest of the plugin with this dependency list."""

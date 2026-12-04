@@ -23,6 +23,36 @@
 # the shell parses the whole script before a pull can replace it on disk.
 set -u
 
+is_windows() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac
+}
+
+# The shell the hooks invoke this script with, and the one every hand-off here
+# uses, so a re-exec or a bootstrap lands on the same interpreter as a session.
+interpreter() {
+  if is_windows; then
+    command -v bash || echo bash
+  else
+    command -v sh || echo sh
+  fi
+}
+
+# An interactive shell (bash -i; on Windows, a double click on this file) has
+# the aliases, the functions and the options of the person, and it keeps each
+# line that it reads as history. An alias with the name of a function below is
+# a syntax error at that definition. So the script starts again here, before
+# the shell reads the rest, in the shell of interpreter, which reads no profile.
+# HISTFILE goes first, because exec writes the history file. A sourced script
+# has no file in $0, and goes on in the shell that reads it.
+case $- in
+  *i*)
+    if [ -f "$0" ]; then
+      unset HISTFILE
+      exec "$(interpreter)" "$0" "$@"
+    fi
+    ;;
+esac
+
 REPO_URL="https://github.com/Harrison-Blair/agents.git"
 AGENTS_SKILLS="$HOME/.agents/skills"
 # Wrappers for commands skills ship in plugins/hb/skills/<name>/bin/, so every
@@ -34,7 +64,8 @@ OLD_WRAPPER_MARK="# skills repo command:"
 # The shared instructions every harness file links to, and the fixed start of
 # the first line of a copy written where no link can be made (see link_file).
 AGENTS_MD="$HOME/.agents/AGENTS.md"
-MANAGED_MARK="<!-- Managed by the agents repository: "
+# Single quotes: in double quotes an interactive bash reads "!-" as history.
+MANAGED_MARK='<!-- Managed by the agents repository: '
 # Directory holding this script's clone, empty when the script has no file to
 # sit next to: piped into a shell, $0 is the shell's own name and `dirname` of
 # it would silently point at whatever happens to be above the current directory.
@@ -46,10 +77,6 @@ DEPS_RECORD=""
 MODE=setup
 FORCE=0
 LOCK_HELD=0
-
-is_windows() {
-  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac
-}
 
 # Physical path of a link target (or of a plain path).
 resolve() { (cd "$1" 2>/dev/null && pwd -P); }
@@ -1257,16 +1284,6 @@ acquire_lock() {
     [ "$MODE" != --sync ] && echo "warn: another run holds $LOCK; nothing done" >&2
     return 1
   done
-}
-
-# The shell the hooks invoke this script with, and the one every hand-off here
-# uses, so a re-exec or a bootstrap lands on the same interpreter as a session.
-interpreter() {
-  if is_windows; then
-    command -v bash || echo bash
-  else
-    command -v sh || echo sh
-  fi
 }
 
 # Re-run this script once from the freshly pulled copy, on the interpreter the
