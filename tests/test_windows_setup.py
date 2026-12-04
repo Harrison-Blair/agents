@@ -120,6 +120,12 @@ class WindowsSetupTests(unittest.TestCase):
         shim.write_text(definitions, encoding="utf-8", newline="\n")
         self.env["BASH_ENV"] = shim.as_posix()
 
+    def git_root(self):
+        """The folder of Git for Windows."""
+        root = subprocess.run([self.bash, "-c", "cygpath -w /"], text=True, capture_output=True)
+        self.assertEqual(root.returncode, 0, root.stderr)
+        return Path(root.stdout.strip())
+
     def settings(self):
         return json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))
 
@@ -180,6 +186,19 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertEqual([line for line in errors if "wrote a managed copy" not in line], [])
         self.assertTrue(self.is_junction(self.shared / "shared-one"))
         self.assert_hook_names(self.repo)
+
+    def test_the_hook_command_runs_a_sync_with_the_path_of_a_default_git_installation(self):
+        self.run_setup()
+        command = self.hook_command()
+        self.add_skill(self.repo / "plugins/hb/skills/new-skill")
+        windows = Path(os.environ["SystemRoot"])
+        # The installer of Git puts only its cmd folder on the PATH.
+        path = [windows / "System32", windows, windows / "System32/WindowsPowerShell/v1.0",
+                self.git_root() / "cmd", Path(sys.executable).parent, self.base / "bin"]
+        env = dict(self.env, PATH=os.pathsep.join(str(entry) for entry in path))
+        result = subprocess.run(command, shell=True, env=env, text=True, capture_output=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertTrue(self.is_junction(self.shared / "new-skill"))
 
     def test_a_python3_that_cannot_start_gives_the_work_to_python(self):
         # The Store alias of Windows has the name python3 and starts no Python.
