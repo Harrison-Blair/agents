@@ -23,6 +23,10 @@
 # the shell parses the whole script before a pull can replace it on disk.
 set -u
 
+# A hook on Windows starts usr/bin/bash.exe of Git by its full path. With the
+# PATH of a default Git installation, that shell finds no tool of Git Bash.
+command -v uname >/dev/null 2>&1 || PATH="/usr/bin:$PATH"
+
 is_windows() {
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac
 }
