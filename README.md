@@ -177,9 +177,19 @@ global instructions, Claude uses the pane only when you ask for it.
   Claude writes or edits the file, the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The pointer highlights the title of a tab. All tabs stay in
-  one row. When the titles do not fit, the pane cuts the longest titles. When
-  the tabs do not fit even with short titles, the row ends at the right edge of
-  the pane, and the tabs past it are out of view.
+  one row, and all document tabs have one width. A title has room for 16
+  columns at most. When the room gets smaller, all tabs get narrower together,
+  down to 4 columns. A title that does not fit ends with `…`. A Chinese,
+  Japanese, or Korean character and most emoji use two columns.
+- When the tabs do not fit at the smallest size, the row shows the tabs that
+  fit, and a scroll bar above the tabs shows which part of the row is in view.
+  A click on an arrow of the bar moves the row by one tab. A click on the track,
+  or a drag of the thumb, moves the row to that position. The `+` tab stays in
+  its place. These tabs come into the row by themselves: a new tab, the tab
+  that the keys choose (also the first one, at the first Tab), the tab that
+  comes into view after a close, and the tab in view after a continue, a
+  resume, `/sidecar`, or a change of the terminal width. The row of the
+  bar stays empty while the tabs fit.
 - Each tab has a close mark `✕` after its title. The pointer highlights the
   mark and the title separately. A click on the mark closes only that tab, and
   the file stays on disk. When the tab in view closes, the tab on its right
@@ -204,11 +214,30 @@ global instructions, Claude uses the pane only when you ask for it.
   click on a row whose file went away opens no tab, removes the row, and gives
   one line on the notification bar.
 - When a document does not fit in the pane, the pane has a scroll bar at its
-  right edge. A click on an arrow moves one page. A click on the track, or a
-  drag of the thumb, moves the document to that position.
+  right edge, beside the document, below the tabs. A click on an arrow moves
+  one page. A click on the track, or a drag of the thumb, moves the document to
+  that position.
+- When the pane has the keyboard (`Ctrl+X Tab`, or a click on a tab or on a
+  row of the selector), Tab goes to the tab row: the tab in view is marked.
+  Left and Right choose a tab, and Enter shows it. When the selector is in
+  view, the next Tab goes to its rows: Up and Down choose a row, the list moves
+  so that the row is in view, and Enter opens it. Left and Right do nothing
+  there. After a scroll of the list, the chosen row is a row that is
+  completely in view. When the selector goes (a row opens, Claude shows a
+  document, a click on a tab), the keys go to the tab row, with the mark on the
+  tab in view. From there, Enter on `+` opens the selector with its first row
+  chosen. From the rows, Tab goes on to the close mark of the pane, and the Tab
+  after it to the tab row again. One mark shows at a time. Up and Down on a
+  document scroll it. In the tab row, Down goes to the rows of the selector
+  when its list fits in the pane, and scrolls the list when it does not. A
+  click gives the pane the keyboard only when the prompt is empty and no dialog
+  is open. In the full window the pane has the keyboard: the keys work the same
+  way there, and Escape closes the window.
 - While a question dialog is open, Claude Code sends no wheel and no keys to
-  the pane. The scroll bar and the tabs work then, because clicks and drags
+  the pane. The scroll bars and the tabs work then, because clicks and drags
   reach the pane.
+- The mobile app and VS Code draw each tab as two buttons, its title and its
+  close mark, with no bar above them.
 - `mermaid-render` draws each document, so a Mermaid block shows as a diagram
   at the width of the pane. `sidecar` has no renderer of its own.
 - A table that is wider than the pane shows as one list for each row.
