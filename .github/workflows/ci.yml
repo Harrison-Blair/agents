@@ -81,21 +81,6 @@ jobs:
       - name: Run native junction tests
         run: python -B -m unittest discover -s tests -p 'test_windows_setup.py' -v
 
-  # Temporary: the start test of this branch must fail when the setup branch is
-  # broken.
-  windows-breaks:
-    name: Windows start test with a broken setup branch (temporary)
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: '3.13'
-      - name: Break the setup branch and run the start test
-        run: python -B .github/probe/mutate.py
   mods:
     name: Mod tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
