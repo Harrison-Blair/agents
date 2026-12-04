@@ -11,6 +11,7 @@ from pathlib import Path
 import select
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -221,20 +222,34 @@ class SetupTests(unittest.TestCase):
     def hide_claude(self):
         """Take the claude command off the PATH, also a real one."""
         (self.base / "bin/claude").unlink()
+        self.hide_command("claude")
+
+    def hide_command(self, name):
+        """Take each command with this name off the PATH."""
         entries = []
         for number, entry in enumerate(self.env["PATH"].split(os.pathsep)):
-            if not shutil.which("claude", path=entry):
+            if not shutil.which(name, path=entry):
                 entries.append(entry)
                 continue
-            # The directory of a real claude can also hold tools that the
-            # script needs, so a copy of it without claude takes its place.
-            mirror = self.base / ("path-%d" % number)
+            # The directory of the command can also hold tools that the
+            # script needs, so a copy of it without the command takes its place.
+            mirror = self.base / ("path-%s-%d" % (name, number))
             mirror.mkdir()
             for tool in Path(entry).iterdir():
-                if tool.name != "claude":
+                if tool.name != name:
                     (mirror / tool.name).symlink_to(tool)
             entries.append(str(mirror))
         self.env["PATH"] = os.pathsep.join(entries)
+
+    def add_python(self, name, runs):
+        """Put a python command with this name first on the PATH."""
+        command = self.base / "bin" / name
+        if runs:
+            command.write_text('#!/bin/sh\nexec "%s" "$@"\n' % sys.executable)
+        else:
+            # A command that is there and cannot start, as the Windows Store alias.
+            command.write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 49\n")
+        command.chmod(0o755)
 
     def add_other_clone(self):
         """A second clone that still exists, with the layout that setup.sh looks for."""
@@ -637,10 +652,10 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.hook_commands(settings), [live, self.sync_command()])
         self.assertIn("another clone", result.stderr)
 
-    def status_command(self, repo=None, harness="claude"):
+    def status_command(self, repo=None, harness="claude", python="python3"):
         """The statusLine command setup.sh writes for a clone."""
-        return 'python3 "%s/statusline/statusline.py" render %s' % (
-            Path(repo or self.repo).resolve(), harness)
+        return '%s "%s/statusline/statusline.py" render %s' % (
+            python, Path(repo or self.repo).resolve(), harness)
 
     def test_setup_points_both_harnesses_at_the_statusline(self):
         (self.home / ".codex").mkdir()
@@ -1397,6 +1412,50 @@ link_claude_skills "$1"
         self.assertIn("relinked: %s" % shared, output)
         self.assert_agents_linked()
         self.assertTrue(output.rstrip().endswith("Press any button to continue..."), output)
+
+    def test_a_python3_that_cannot_run_gives_the_work_to_python(self):
+        self.add_python("python3", runs=False)
+        self.add_python("python", runs=True)
+        self.set_dependencies("mermaid-render")
+        result = self.run_setup()
+        self.assertNotIn("Python was not found", result.stderr)
+        settings = self.claude.parent / "settings.json"
+        self.assertEqual(self.hook_commands(settings), [self.sync_command()])
+        self.assertEqual((self.repo / ".plugin-deps").read_text(), '["mermaid-render"]\n')
+        self.assertEqual(json.loads(settings.read_text())["statusLine"]["command"],
+                         self.status_command(python="python"))
+        self.run_setup("--uninstall")
+        self.assertIn("plugin uninstall hb@harrison-blair --prune -y", self.claude_calls())
+        self.assertFalse((self.claude_state / "list").exists())
+
+    def test_the_statusline_runs_with_a_python_that_has_only_the_name_python(self):
+        self.hide_command("python3")
+        self.add_python("python", runs=True)
+        self.run_setup()
+        settings = json.loads((self.claude.parent / "settings.json").read_text())
+        command = settings["statusLine"]["command"]
+        self.assertEqual(command, self.status_command(python="python"))
+        # Claude Code gives the command to a shell, with the session as JSON.
+        line = subprocess.run(command, shell=True, input='{"model": {"display_name": "Example"}}',
+                              env=self.env, text=True, capture_output=True)
+        self.assertEqual(line.returncode, 0, line.stderr)
+        self.assertIn("Example", line.stdout)
+
+    def test_uninstall_removes_the_statusline_that_another_python_name_wrote(self):
+        settings = self.claude.parent / "settings.json"
+        self.hide_command("python3")
+        self.add_python("python", runs=True)
+        self.run_setup()
+        self.assertEqual(json.loads(settings.read_text())["statusLine"]["command"],
+                         self.status_command(python="python"))
+        # Uninstall finds python3, so the command that it makes has a different name.
+        self.add_python("python3", runs=True)
+        self.run_setup("--uninstall")
+        self.assertNotIn("statusLine", json.loads(settings.read_text()))
+        other = {"type": "command", "command": self.status_command(self.add_other_clone())}
+        settings.write_text(json.dumps({"statusLine": other}))
+        self.run_setup("--uninstall")
+        self.assertEqual(json.loads(settings.read_text())["statusLine"], other)
 
     def set_dependencies(self, *names):
         """Write the manifest of the plugin with this dependency list."""
@@ -2234,6 +2293,8 @@ class ModTests(unittest.TestCase):
     run_setup = SetupTests.run_setup
     add_skill = SetupTests.add_skill
     hide_claude = SetupTests.hide_claude
+    hide_command = SetupTests.hide_command
+    add_python = SetupTests.add_python
     claude_calls = SetupTests.claude_calls
 
     def setUp(self):
@@ -2319,10 +2380,9 @@ class ModTests(unittest.TestCase):
     def test_uninstall_keeps_the_plugin_and_the_cache_when_python_fails(self):
         self.run_setup()
         self.make_legacy_cache()
-        # A python3 that is there and cannot start, as the Windows Store alias.
-        python = self.base / "bin/python3"
-        python.write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 49\n")
-        python.chmod(0o755)
+        # No Python that can start: setup.sh uses python3, else python.
+        for name in ("python3", "python"):
+            self.add_python(name, runs=False)
         result = self.run_setup("--uninstall")
         self.assertIn("warn: could not read the Claude Code catalogs", result.stderr)
         self.assertNotIn("plugin uninstall hb@harrison-blair --prune -y", self.claude_calls())

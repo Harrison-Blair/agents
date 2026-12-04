@@ -181,6 +181,22 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertTrue(self.is_junction(self.shared / "shared-one"))
         self.assert_hook_names(self.repo)
 
+    def test_a_python3_that_cannot_start_gives_the_work_to_python(self):
+        # The Store alias of Windows has the name python3 and starts no Python.
+        self.bash_env('python3() { echo "Python was not found" >&2; return 49; }\n')
+        result = self.run_setup()
+        self.assertNotIn("Python was not found", result.stderr)
+        self.assert_hook_names(self.repo)
+        command = self.settings()["statusLine"]["command"]
+        self.assertTrue(command.startswith('python "'), command)
+        # Claude Code gives the command to a shell, with the session as JSON.
+        line = subprocess.run(command, shell=True, env=self.env, capture_output=True,
+                              input=b'{"model": {"display_name": "Example"}}')
+        self.assertEqual(line.returncode, 0, line.stderr)
+        self.assertIn(b"Example", line.stdout)
+        self.run_setup("--uninstall")
+        self.assertNotIn("statusLine", self.settings())
+
     def test_fresh_and_repeated_setup_create_real_root_and_junctions(self):
         local = self.add_skill(self.shared / "machine-shared")
         for _ in range(2):
@@ -470,14 +486,11 @@ class WindowsSetupTests(unittest.TestCase):
             self.assertFalse(path.exists(), path)
 
     def run_powershell_merge(self, hooks, action="merge"):
-        """Merge the Cursor template with python hidden, so PowerShell runs."""
+        """Merge the Cursor template with no Python, so PowerShell runs."""
         definitions = (self.repo / "scripts/setup.sh").read_text(encoding="utf-8")
         harness = self.repo / "scripts/powershell-merge.sh"
+        # The definitions leave PYTHON empty: only main looks for a Python.
         harness.write_text(definitions.split('\nmain "$@"')[0] + r'''
-command() {
-  if [ "$1" = -v ] && { [ "$2" = python3 ] || [ "$2" = python ]; }; then return 1; fi
-  builtin command "$@"
-}
 merge_hooks "$1" "$REPO/hooks/cursor.json" "$2"
 ''', encoding="utf-8")
         return subprocess.run([self.bash, "scripts/powershell-merge.sh", hooks.as_posix(),
