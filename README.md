@@ -258,6 +258,30 @@ global instructions, Claude uses the pane only when you ask for it.
   conversation has tabs, else the selector. A selector with no documents says
   "No documents". The command runs at once, also while Claude works, and adds
   no text to the conversation.
+- Ask Claude to change the tabs or the pane, for example "close the report
+  tab", "put the plan first", "name that tab Design", or "close Sidecar".
+  Claude uses the tool `tabs`, which makes one change for each call. It names
+  a tab by the path of its file. Its actions:
+  - `list`: the open tabs in the order of the row, with path and title, the
+    tab in view, and what you see of the pane. The `+` tab is not in it.
+  - `close`: close a tab, as a click on its close mark does. The file stays,
+    and the close of the last tab closes the pane.
+  - `rename`: give a tab a new title. The selector shows the new title too. A
+    later show of the file with a different title changes it again.
+  - `move`: put a tab at a place in the order that `list` gives. Place 1 is
+    the first tab. The tab in view does not change.
+  - `view`: show the document of a tab. The row slides to it.
+  - `open_pane`: open the pane, as `/sidecar` does. When Claude Code does not
+    let Claude open the pane (a narrow terminal), or the pane waits for room
+    or shows one line above the prompt, Claude tells you to use `/sidecar`.
+    When the pane is behind the pane of another mod, Claude tells you to
+    click its tab.
+  - `close_pane`: close the pane. The tabs stay.
+
+  An action takes no keyboard. `move` and `view` do not open a closed pane. A
+  wrong input changes nothing: Claude gets an error that says what to send.
+  Claude finds the tool with its tool search, so only the name of the tool is
+  in the list of tools until Claude needs it.
 - To change the width of the pane, drag the line between the chat and the pane
   with the mouse. When the pane has the keyboard (`Ctrl+X Tab`), `Ctrl+X Left`
   makes the pane wider and `Ctrl+X Right` makes it narrower. The pane uses at

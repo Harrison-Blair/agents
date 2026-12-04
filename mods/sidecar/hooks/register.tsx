@@ -95,6 +95,8 @@ function rowOf(count: number, width: number) {
 // A draw that started before a write of the list places the tab in the old list, so the next draw places it again.
 let first = 0
 let wanted = ''
+// Whether the last draw of the pane was the one line above the prompt of a narrow terminal.
+let isLine = false
 
 // Put a tab in the row at the next draw.
 function putInView($: EngineInterface, path: string) {
@@ -230,10 +232,9 @@ async function select($: EngineInterface, path: string) {
   await update($, picking, () => false)
 }
 
-// Move the tab `path` of the row to the position `to` of the list of the conversation, in one step on the list.
-// The "+" tab is not in the list, so no tab goes to its left. A tab that is not in the row stays where it is: a show
-// slid the row during the drag, or a close removed the tab.
-async function moveTab($: EngineInterface, path: string, to: number) {
+// Move the tab `path` to the position `to` of the list of the conversation, in one step on the list.
+// The "+" tab is not in the list, so no tab goes to its left. A tab at a place `at` where `canMove` is false stays.
+async function moveTab($: EngineInterface, path: string, to: number, canMove: (at: number) => boolean) {
   // `update` writes also a list that it gives back unchanged: a move over the place of the tab writes nothing.
   if ((await read($, docs)).findIndex(one => one.path === path) === to) return
   await update(
@@ -241,7 +242,7 @@ async function moveTab($: EngineInterface, path: string, to: number) {
     docs,
     list => {
       const at = list.findIndex(one => one.path === path)
-      if (at < first || at >= first + drawnFit) return list
+      if (!canMove(at)) return list
       const rest = list.filter(one => one.path !== path)
       return [...rest.slice(0, to), list[at] as Tab, ...rest.slice(to)]
     },
@@ -257,7 +258,8 @@ async function drag($: EngineInterface, path: string, to: number, number: number
     drags = number
     await pressTab($, 'show', path)
   }
-  await moveTab($, path, to)
+  // A tab that is not in the row stays where it is: a show slid the row during the drag, or a close removed the tab.
+  await moveTab($, path, to, at => at >= first && at < first + drawnFit)
 }
 
 // A press on the tab row: on "+" ('pick'), on a title or a border ('show'), or on a close mark ('close').
@@ -434,6 +436,147 @@ async function restore($: EngineInterface) {
   if (!opened.isPlaced) notice(`Sidecar has ${count}. The terminal has no room for the pane: /sidecar shows ${list.length === 1 ? 'it' : 'them'}.`)
 }
 
+// The pane opens as with /sidecar: with no tab, it shows the selector; else the tab in view, in the row.
+// The full window is for a terminal narrower than the dock.
+async function openPane($: EngineInterface, isFull: boolean) {
+  if ((await read($, docs)).length === 0) await pick($)
+  else {
+    await update($, picking, () => false)
+    await refresh($, await read($, shown))
+    putInView($, await read($, shown))
+  }
+  const opened = isFull
+    ? await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
+    : await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
+  await update($, isOpen, () => true, { lasts: 'transcript' })
+  return opened
+}
+
+// The state of the pane as the person sees it, for each reply that speaks about the pane: '' when the pane shows its
+// tabs, else what is true and what to tell the person. It reads the entry of `$.ui.panes()` (none: closed;
+// `isPlaced` false: it waits for room; `isShown` false: behind the pane of another mod), and the last draw: a pane
+// above the prompt of a narrow terminal draws one line (`isLine`). The entry comes first: `isLine` is not drawn anew
+// while the pane is not drawn.
+async function paneNote($: EngineInterface) {
+  const entry = (await $.ui.panes()).find(one => one.id === PANE)
+  if (!entry) return 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'
+  if (!entry.isPlaced) return 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'
+  if (!entry.isShown) return 'The pane is behind the pane of another mod. Tell the person to click the tab "Sidecar" at the top of the pane area.'
+  if (isLine) return 'The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window.'
+  return ''
+}
+
+// The tool `tabs`. The search of the tools reads the start of the description: it starts with the words of the requests.
+const TABS_DESCRIPTION = [
+  'Tab, close, rename, order, pane: control the tabs and the pane of the Sidecar display area. One change for each call.',
+  'A tab is named by the `path` of its file, as `show` was given it. The "+" tab opens the list of closed documents: it is not a tab of this tool.',
+  'Actions and their fields:',
+  '- `list`: the open tabs in the order of the row, with path and title, the tab in view, and what the person sees of the pane.',
+  '- `close`, `path`: close the tab. The file stays on disk. The close of the last tab closes the pane.',
+  '- `rename`, `path`, `title`: give the tab a new title. The list of closed documents shows it too.',
+  '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
+  '- `view`, `path`: show the document of the tab.',
+  '`move` and `view` do not open a closed pane.',
+  '- `open_pane`: open the pane. When only the person can bring it on the screen, the reply says what to tell the person.',
+  '- `close_pane`: close the pane. The tabs stay.',
+  'To open a document as a new tab, use the tool `show`.',
+].join('\n')
+// The fields of each action. Each field that is not in the list of the action is an error.
+const FIELDS: Record<string, string[]> = {
+  list: [],
+  close: ['path'],
+  rename: ['path', 'title'],
+  move: ['path', 'position'],
+  view: ['path'],
+  open_pane: [],
+  close_pane: [],
+}
+// The keys of the call that Claude Code puts beside the input of the tool.
+const RESERVED = ['tool', 'tool_use_id', 'agentId', 'requestMeta']
+type Input = { action: string; path: string; title: string; position: number }
+
+// The input comes from a model: say what is wrong and what to send. An error changes nothing.
+async function wrongInput($: EngineInterface, input: Record<string, unknown>) {
+  const names = Object.keys(FIELDS).map(one => `\`${one}\``).join(', ')
+  if (typeof input.action !== 'string' || !(input.action in FIELDS)) return `give \`action\` as one of ${names}.`
+  const fields = FIELDS[input.action] as string[]
+  const send = fields.length === 0 ? 'no other field' : fields.map(one => `\`${one}\``).join(' and ')
+  const extra = Object.keys(input).filter(one => one !== 'action' && !fields.includes(one))
+  if (extra.length > 0) return `the action \`${input.action}\` takes ${send}, not ${extra.map(one => `\`${one}\``).join(', ')}.`
+  for (const one of fields) if (input[one] === undefined) return `the action \`${input.action}\` needs ${send}.`
+  if (fields.includes('path')) {
+    if (typeof input.path !== 'string') return 'give `path` as text.'
+    const list = await read($, docs)
+    if (!list.some(one => one.path === input.path)) return `no open tab has the path ${input.path}. Call the action \`list\` for the paths of the open tabs.`
+    const position = input.position
+    if (fields.includes('position') && (typeof position !== 'number' || !Number.isInteger(position) || position < 1 || position > list.length)) {
+      return `give \`position\` as a whole number from 1 to ${list.length}, the number of open tabs.`
+    }
+  }
+  if (fields.includes('title') && (typeof input.title !== 'string' || input.title.trim() === '')) return 'give `title` as text that is not empty.'
+  return ''
+}
+
+// One action of the tool. Each action uses the code of the person's action, and takes no keyboard.
+async function tabs($: EngineInterface, input: Input) {
+  const { action, path } = input
+  if (action === 'list') return listOf($)
+  if (action === 'close') {
+    // A press closes a tab of the row. The tool can close the tab in view also while the row shows other tabs.
+    const wasInView = !(await read($, picking)) && (await read($, shown)) === path
+    await close($, path)
+    if (wasInView) putInView($, await read($, shown))
+    return `The tab ${path} is closed. The file stays on disk.`
+  }
+  if (action === 'rename') {
+    const rename = (list: Tab[]) => list.map(one => (one.path === path ? { ...one, title: input.title } : one))
+    await update($, docs, rename, { lasts: 'transcript' })
+    await changeList($, all => all.map(one => (one.path === path ? { ...one, title: input.title } : one)))
+    return `The tab ${path} has the title "${input.title}".`
+  }
+  if (action === 'move') {
+    // A drag moves a tab of the row. The tool moves each open tab. A close by the person during the call removes the tab.
+    await moveTab($, path, input.position - 1, at => at >= 0)
+    if (!(await read($, picking))) putInView($, await read($, shown))
+    return [`The tab ${path} is at position ${input.position}.`, await paneNote($)].join(' ').trim()
+  }
+  if (action === 'view') {
+    await select($, path)
+    putInView($, path)
+    // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
+    if ((await placeNow($)) === 'tabs') mark = path
+    const note = await paneNote($)
+    return note === '' ? `The tab ${path} is in view.` : `The tab ${path} is the tab that the pane shows. ${note}`
+  }
+  if (action === 'open_pane') {
+    // An open of a pane that Claude Code holds neither places it nor brings it to the front, nor gives the one line
+    // more room: only the person does. So only a closed pane gets an open. A new pane is not drawn yet: `isLine` of
+    // the last draw, before the close, is not true of it.
+    if (!(await $.ui.panes()).some(one => one.id === PANE)) {
+      isLine = false
+      const opened = await openPane($, false)
+      if (!opened.isPlaced) return `The pane is not on the screen (${opened.reason}). Tell the person that the command /sidecar opens it.`
+    }
+    return (await paneNote($)) || 'The pane is open.'
+  }
+  await $.ui.close({ id: PANE })
+  return 'The pane is closed. The tabs stay.'
+}
+
+// The reply of the action `list`: short text for a model.
+async function listOf($: EngineInterface) {
+  const list = await read($, docs)
+  const path = await read($, shown)
+  const isPicking = await read($, picking)
+  const pane = (await paneNote($)) || 'The pane is open.'
+  if (list.length === 0) return `${pane} No tab is open.`
+  return [
+    `${pane} The open tabs, in the order of the row:`,
+    ...list.map((one, index) => `${index + 1}. "${one.title}", ${one.path}${!isPicking && one.path === path ? ' (in view)' : ''}`),
+    ...(isPicking ? ['The list of closed documents ("+") is in view.'] : []),
+  ].join('\n')
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // The command runs at once, also during a turn. It adds no text to the conversation.
@@ -451,6 +594,25 @@ export const register: Register = on => {
         required: ['path', 'title'],
       },
       isDeferred: false,
+    })
+    // Claude finds the tool with the tool search, which reads the start of the description and the hint.
+    // The tool is not read-only and not destructive: no action deletes a file.
+    await $.tool.register({
+      name: 'tabs',
+      description: TABS_DESCRIPTION,
+      searchHint: 'tab close rename order move pane sidecar',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: Object.keys(FIELDS) },
+          path: { type: 'string', description: 'The path of an open tab, as the action `list` gives it.' },
+          title: { type: 'string', description: 'The new title of the tab.' },
+          position: { type: 'integer', minimum: 1, description: 'The new place of the tab in the order that `list` gives. 1 is the first tab of `list`.' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      isDeferred: true,
     })
     const started = await next(e)
     await restore($)
@@ -501,6 +663,13 @@ export const register: Register = on => {
     }
   })
 
+  on('tool.run', { tool: 'mcp__sidecar__tabs' }, async ($, e) => {
+    const input = Object.fromEntries(Object.entries(e).filter(([name]) => !RESERVED.includes(name)))
+    const wrong = await wrongInput($, input)
+    if (wrong) return { deny: `sidecar: ${wrong}` }
+    return { result: await tabs($, input as Input) }
+  })
+
   // A write or an edit of a shown file changes the document on the screen.
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     const ran = await next(e)
@@ -516,18 +685,7 @@ export const register: Register = on => {
   // Below the dock width, the person reads the document in the full window. Escape goes back to the chat.
   // With no tab, the pane shows the selector.
   on('command.run', { command: 'sidecar' }, async ($, e) => {
-    if ((await read($, docs)).length === 0) await pick($)
-    else {
-      await update($, picking, () => false)
-      await refresh($, await read($, shown))
-      putInView($, await read($, shown))
-    }
-    if (e.presentation.columns < DOCK_COLUMNS) {
-      await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
-    } else {
-      await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
-    }
-    await update($, isOpen, () => true, { lasts: 'transcript' })
+    await openPane($, e.presentation.columns < DOCK_COLUMNS)
     return {}
   })
 
@@ -597,7 +755,8 @@ export const register: Register = on => {
     if (!isPicking && (!doc || text === undefined)) return <Text dimColor>No document.</Text>
     // A terminal that became too narrow for the dock moves the pane above the prompt.
     // One line there keeps the room for the chat.
-    if (e.props.placement === 'inline' && e.viewport?.isFullscreen) {
+    isLine = e.props.placement === 'inline' && e.viewport?.isFullscreen === true
+    if (isLine) {
       return (
         <Text dimColor wrap="truncate-end">
           {isPicking ? 'Documents: /sidecar opens the pane' : `${doc?.title}: /sidecar opens the document`} in the full window.
