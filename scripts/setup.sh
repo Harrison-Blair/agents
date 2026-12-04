@@ -77,6 +77,9 @@ DEPS_RECORD=""
 MODE=setup
 FORCE=0
 LOCK_HELD=0
+# The command of the Python that each Python part of this script uses, from
+# find_python; empty when no Python runs.
+PYTHON=""
 
 # Physical path of a link target (or of a plain path).
 resolve() { (cd "$1" 2>/dev/null && pwd -P); }
@@ -229,6 +232,20 @@ link_skills() {
   done
 }
 
+# The Python for the Python parts of this script: python3, else python. A name
+# counts only when the command runs. On Windows, python3 can be the Store alias,
+# which is on the PATH and starts no Python. Prints nothing when no Python runs.
+# OURS_RE in json_statusline knows the statusLine command by these two names.
+find_python() {
+  local py
+  for py in python3 python; do
+    if "$py" -c '' >/dev/null 2>&1; then
+      echo "$py"
+      return 0
+    fi
+  done
+}
+
 # The plugin Claude Code installs from this clone, and the catalog that lists
 # it: .claude-plugin/marketplace.json, which claude adds by the clone's path.
 PLUGIN="hb"
@@ -286,15 +303,12 @@ remove_old_claude_links() {
 # directory, else the kind of its source; nothing when there is no catalog of
 # that name. Fails when the list cannot be read.
 catalog_origin() {
-  local py="" list
-  if command -v python3 >/dev/null 2>&1; then py=python3
-  elif command -v python >/dev/null 2>&1; then py=python
-  fi
-  [ -n "$py" ] || return 1
+  local list
+  [ -n "$PYTHON" ] || return 1
   list="$(claude plugin marketplace list --json)" || return 1
   # Python ends the pipeline, so its failure is the failure of this function.
   # No print: on Windows it ends a line with CR LF.
-  printf '%s' "$list" | CATALOG="$CATALOG" "$py" -c '
+  printf '%s' "$list" | CATALOG="$CATALOG" "$PYTHON" -c '
 import json, os, sys
 for entry in json.load(sys.stdin):
     if entry.get("name") == os.environ["CATALOG"]:
@@ -341,13 +355,9 @@ run_plugin_install() {
 # The dependency list in the manifest of the plugin, as one line of JSON;
 # nothing when the plugin has no dependency.
 plugin_deps() {
-  local py=""
-  if command -v python3 >/dev/null 2>&1; then py=python3
-  elif command -v python >/dev/null 2>&1; then py=python
-  fi
-  [ -n "$py" ] || return 1
+  [ -n "$PYTHON" ] || return 1
   # No print: on Windows it ends a line with CR LF.
-  "$py" -c '
+  "$PYTHON" -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     deps = json.load(handle).get("dependencies")
@@ -377,14 +387,11 @@ setup_claude() {
 # the catalog. Only setup prints this list, because the list starts claude one
 # more time. A clone with no mod prints nothing.
 report_mods() {
-  local py="" list
+  local list
   set -- "$REPO"/mods/*/.claude-plugin/plugin.json
   [ -f "$1" ] || return 0
   command -v claude >/dev/null 2>&1 || return 0
-  if command -v python3 >/dev/null 2>&1; then py=python3
-  elif command -v python >/dev/null 2>&1; then py=python
-  fi
-  if [ -z "$py" ]; then
+  if [ -z "$PYTHON" ]; then
     echo "skip: python not found; the mods are not listed"
     return 0
   fi
@@ -393,7 +400,7 @@ report_mods() {
     return 0
   fi
   echo "mods:"
-  printf '%s' "$list" | CATALOG="$CATALOG" "$py" -c '
+  printf '%s' "$list" | CATALOG="$CATALOG" "$PYTHON" -c '
 import json, os, sys
 installed = {entry.get("id") for entry in json.load(sys.stdin)}
 for manifest in sys.argv[1:]:
@@ -752,13 +759,8 @@ merge_hooks() {
   cmd_json="$(printf '%s' "$cmd" | sed 's/\\/\\\\/g; s/"/\\"/g')"
   snippet="$(sed "s|__SYNC_CMD__|$(printf '%s' "$cmd_json" | sed 's/[\\&|]/\\&/g')|" "$template")"
 
-  local py=""
-  if command -v python3 >/dev/null 2>&1; then py=python3
-  elif command -v python >/dev/null 2>&1; then py=python
-  fi
-
-  if [ -n "$py" ]; then
-    SNIPPET="$snippet" SYNC_CMD="$cmd" HOOK_ACTION="$action" "$py" - "$file" <<'PY'
+  if [ -n "$PYTHON" ]; then
+    SNIPPET="$snippet" SYNC_CMD="$cmd" HOOK_ACTION="$action" "$PYTHON" - "$file" <<'PY'
 import json, os, re, sys, tempfile
 
 path = sys.argv[1]
@@ -1114,15 +1116,15 @@ apply_hooks() {
 json_statusline() {
   local repo="$REPO"
   is_windows && repo="$(cygpath -m "$REPO")"
-  STATUS_CMD="python3 \"$repo/statusline/statusline.py\" render $2" \
+  STATUS_CMD="$PYTHON \"$repo/statusline/statusline.py\" render $2" \
     SET_STATUSLINE="$([ "${3:-merge}" = merge ] && echo 1)" FORCE="$FORCE" \
-    python3 - "$1" <<'PY'
+    "$PYTHON" - "$1" <<'PY'
 import json, os, re, sys, tempfile
 
 path, status_cmd = sys.argv[1], os.environ["STATUS_CMD"]
 setting = os.environ["SET_STATUSLINE"] == "1"
 OLD_HOOK_RE = re.compile(r'/scripts/setup\.sh" --sync --hook=statuslines$')
-OURS_RE = re.compile(r'^python3 "(.+)/statusline\.py" render (?:claude|cursor)$')
+OURS_RE = re.compile(r'^python3? "(.+)/statusline\.py" render (?:claude|cursor)$')
 LEGACY_RE = re.compile(
     r"""^(?:(?:ba)?sh\s+)?(["']?)(?:~|\$HOME|\$\{HOME\}|/[^"']*)?"""
     r"""/\.claude/statusline-command\.sh\1\s*$"""
@@ -1177,7 +1179,9 @@ for event, groups in hooks.items():
 current = data.get("statusLine")
 command = current.get("command") if isinstance(current, dict) else None
 if not setting:
-    if command == status_cmd:
+    # The Python name in the command is the name that the run that wrote it found.
+    ours = OURS_RE.match(command) if isinstance(command, str) else None
+    if ours and ours.group(1) == OURS_RE.match(status_cmd).group(1):
         del data["statusLine"]
 elif (current is None or os.environ["FORCE"] == "1"
       or (isinstance(command, str) and (OURS_RE.match(command) or LEGACY_RE.match(command)))):
@@ -1213,12 +1217,14 @@ PY
 }
 
 # apply_statusline [ACTION]: set up (or, with "remove", take out) the shared
-# statusline in Claude, Cursor and Codex. It needs python3 >= 3.11 for tomllib; without
-# it the statusline is skipped with a warning and the rest of the run goes on.
+# statusline in Claude, Cursor and Codex. It needs Python 3.11 or later for
+# tomllib; without it the statusline is skipped with a warning and the rest of
+# the run goes on.
 apply_statusline() {
   local action="${1:-merge}"
-  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1; then
-    [ "$action" = merge ] && echo "warn: python3 >= 3.11 not found; statusline skipped" >&2
+  if [ -z "$PYTHON" ] ||
+    ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1; then
+    [ "$action" = merge ] && echo "warn: Python 3.11 or later not found (python3 or python); statusline skipped" >&2
     return 0
   fi
   if [ -d "$HOME/.claude" ]; then
@@ -1232,7 +1238,7 @@ apply_statusline() {
     # status line in config.toml, so setting one is skipped for this file.
     json_statusline "$HOME/.codex/hooks.json" claude remove
     if [ "$action" = merge ]; then
-      python3 "$REPO/statusline/statusline.py" --config "$REPO/statusline/config.json" \
+      "$PYTHON" "$REPO/statusline/statusline.py" --config "$REPO/statusline/config.json" \
         sync codex --target "$HOME/.codex/config.toml" ||
         echo "warn: Codex status line not synced" >&2
     else
@@ -1495,6 +1501,7 @@ main() {
     [ "$MODE" = --sync ] && exit 0
     exit 1
   fi
+  PYTHON="$(find_python)"
 
   case "$MODE" in
     --uninstall) uninstall; pause ;;
