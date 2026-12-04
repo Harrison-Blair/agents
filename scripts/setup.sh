@@ -419,7 +419,7 @@ for manifest in sys.argv[1:]:
 # lose a skill.
 link_claude_skills() {
   [ -d "$HOME/.claude" ] || { echo "skip: ~/.claude not found (Claude Code)"; return 0; }
-  local root="$HOME/.claude/skills" installed="$1" target d name
+  local root="$HOME/.claude/skills" installed="$1" target agents d name
   target="$(resolve "$AGENTS_SKILLS")" || return 1
   if is_link "$root"; then
     if [ "$(resolve "$root")" != "$target" ]; then
@@ -450,15 +450,15 @@ link_claude_skills() {
     esac
     link_dir "$root/$name" "$d"
   done
-  if is_windows; then
-    prune_junctions "$root" "$AGENTS_SKILLS"
-    return 0
-  fi
+  # The link of a machine-local skill that is gone: a broken link that has the
+  # name of the skill and points at that name in ~/.agents/skills. The rule is
+  # the same for a symlink and for a junction.
+  agents="$(unix_path "$AGENTS_SKILLS")"
   for d in "$root"/*; do
-    [ -L "$d" ] || continue
+    [ -e "$d" ] && continue
     name="$(basename "$d")"
-    if [ "$(readlink "$d")" = "$AGENTS_SKILLS/$name" ] && [ ! -e "$d" ]; then
-      rm "$d" && echo "pruned: claude/$name"
+    if [ "$(link_target "$d")" = "$agents/$name" ]; then
+      unlink_dir "$d" && echo "pruned: claude/$name"
     fi
   done
 }

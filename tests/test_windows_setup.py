@@ -197,6 +197,24 @@ class WindowsSetupTests(unittest.TestCase):
         self.run_setup("--uninstall")
         self.assertNotIn("statusLine", self.settings())
 
+    def dangling_junction(self, link, target):
+        target.mkdir(parents=True)
+        self.make_junction(link, target.resolve())
+        target.rmdir()
+
+    def test_a_broken_junction_in_the_claude_folder_goes_only_with_the_name_of_its_target(self):
+        # The same test runs with symlinks in test_setup.py.
+        local = self.add_skill(self.shared / "machine-shared")
+        self.run_setup()
+        different = self.claude / "different-name"
+        self.dangling_junction(different, self.shared / "gone")
+        shutil.rmtree(local)
+        result = self.run_setup()
+        self.assertIn("pruned: claude/machine-shared", result.stdout.splitlines())
+        self.assertNotIn("pruned: claude/different-name", result.stdout.splitlines())
+        self.assertFalse(self.is_junction(self.claude / "machine-shared"))
+        self.assertTrue(self.is_junction(different), result.stdout)
+
     def test_fresh_and_repeated_setup_create_real_root_and_junctions(self):
         local = self.add_skill(self.shared / "machine-shared")
         for _ in range(2):
