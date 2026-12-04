@@ -78,18 +78,16 @@ function moveView(viewRows: number, by: number) {
 const TAB_ROWS = 5
 // The columns before the first document tab: one empty column, the "+" tab, and one column after it.
 const PLUS_COLUMNS = 7
-// The title room of a document tab, in columns: 16 at most. All tabs get narrower together, down to 4.
-const MOST_ROOM = 16
-const LEAST_ROOM = 4
+// The title room of each document tab, in columns.
+const ROOM = 12
 
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
 // Each document has a tab, also when the session has only one document. All document tabs have one width:
 // the title room and six columns, and one column after each tab. Claude Code cuts a long title with "…".
-// When the tabs do not fit at the least room, the row shows the tabs that fit, from the tab `first`.
-function rowOf(count: number, width: number) {
-  const room = Math.min(MOST_ROOM, Math.floor((width - PLUS_COLUMNS) / count) - 7)
-  if (room >= LEAST_ROOM) return { room, fit: count }
-  return { room: LEAST_ROOM, fit: Math.floor((width - PLUS_COLUMNS) / (LEAST_ROOM + 7)) }
+// When the tabs do not fit, the row shows the whole tabs that fit, from the tab `first`. A pane too narrow for one
+// whole tab shows one tab, with the title room that is left: Claude Code cannot cut a tab cleanly at the edge.
+function fitOf(count: number, width: number) {
+  return Math.min(count, Math.max(1, Math.floor((width - PLUS_COLUMNS) / (ROOM + 7))))
 }
 // The first tab in the row. The tab whose path is in `wanted` is in the row at each draw, until the bar moves the row.
 // A draw that started before a write of the list places the tab in the old list, so the next draw places it again.
@@ -882,7 +880,8 @@ export const register: Register = on => {
     }
     // The tab row slides by whole tabs. The tab in `wanted` is in the row.
     // When the number of tabs that fit changes (the pane gets narrower or wider), the tab in view comes into the row.
-    const { room, fit } = rowOf(list.length, width)
+    const fit = fitOf(list.length, width)
+    const room = Math.min(ROOM, width - PLUS_COLUMNS - 7)
     if (fit !== drawnFit && !isPicking) wanted = path
     drawnFit = fit
     const index = list.findIndex(one => one.path === wanted)

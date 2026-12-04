@@ -177,13 +177,14 @@ global instructions, Claude uses the pane only when you ask for it.
   Claude writes or edits the file, the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The pointer highlights the title of a tab. All tabs stay in
-  one row, and all document tabs have one width. A title has room for 16
-  columns at most. When the room gets smaller, all tabs get narrower together,
-  down to 4 columns. A title that fits is in the center of its room. A title
-  that does not fit ends with `…`. A Chinese, Japanese, or Korean character
-  and most emoji use two columns.
-- When the tabs do not fit at the smallest size, the row shows the tabs that
-  fit, and a scroll bar above the tabs shows which part of the row is in view.
+  one row, and each document tab has one fixed size. A title has room for 12
+  columns. The tabs do not get narrower in a narrow pane. A title that fits is
+  in the center of its room. A title that does not fit ends with `…`. A
+  Chinese, Japanese, or Korean character and most emoji use two columns.
+- When the tabs do not fit in the row, the row shows the whole tabs that fit,
+  and a scroll bar above the tabs shows which part of the row is in view. A
+  pane of 94 columns shows 4 tabs. A pane that is too narrow for one whole tab
+  shows one tab, and that tab gets narrower.
   A click on an arrow of the bar moves the row by one tab. A click on the track,
   or a drag of the thumb, moves the row to that position. The `+` tab stays in
   its place. These tabs come into the row by themselves: a new tab, the tab
