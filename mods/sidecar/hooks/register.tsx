@@ -132,6 +132,13 @@ async function refresh($: EngineInterface, path: string) {
   await update($, texts, all => ({ ...all, [path]: text }))
 }
 
+// A title is one line of text. A control character (a line break, a tab character, an escape sequence) breaks the tab
+// row, and a line or paragraph separator (U+2028, U+2029) has no width on the screen.
+function isOneLine(title: string) {
+  return !/[\p{Cc}\u2028\u2029]/u.test(title)
+}
+const ONE_LINE = 'give `title` as one line of text, with no line break, tab character, or other control character.'
+
 function isDocument(path: string) {
   return /^(?:\/|[A-Za-z]:[\\/])/.test(path) && /\.md$/i.test(path)
 }
@@ -520,6 +527,7 @@ async function wrongInput($: EngineInterface, input: Record<string, unknown>) {
     }
   }
   if (fields.includes('title') && (typeof input.title !== 'string' || input.title.trim() === '')) return 'give `title` as text that is not empty.'
+  if (fields.includes('title') && !isOneLine(input.title as string)) return ONE_LINE
   return ''
 }
 
@@ -639,6 +647,7 @@ export const register: Register = on => {
     if (typeof path !== 'string' || typeof title !== 'string' || title === '') {
       return { deny: 'sidecar: give `path` and `title` as text.' }
     }
+    if (!isOneLine(title)) return { deny: `sidecar: ${ONE_LINE}` }
     if (!isDocument(path)) {
       return { deny: `sidecar: ${path} is not the absolute path of a .md file.` }
     }

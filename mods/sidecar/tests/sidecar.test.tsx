@@ -3510,3 +3510,22 @@ test('a show by Claude while the pane is in the full window keeps the window and
   expect(seen.opens.slice(opens)).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
   await docked.unmount()
 })
+
+test('show and rename refuse a title with a control character, and change nothing', async ($, on) => {
+  const files = docsOf(2)
+  const seen = engine(on, files)
+  const values = kept(on)
+  const paths = Object.keys(files) as string[]
+  await show($, paths[0] as string, 'Doc 0')
+  const ui = await $.ui.mount(pane(100))
+  const before = [JSON.stringify(values), JSON.stringify(seen.store), await labelsOf(ui)]
+  const error = 'sidecar: give `title` as one line of text, with no line break, tab character, or other control character.'
+  for (const title of ['Red \u001b[31mtitle', 'Two\nlines', 'A\ttab', 'Bell\u0007', 'Del\u007f', 'C1 \u009b', 'Line\u2028sep', 'Para\u2029sep']) {
+    expect([title, (await show($, paths[1] as string, title)).deny]).toEqual([title, error])
+    expect([title, (await tabsCall($, { action: 'rename', path: paths[0], title })).deny]).toEqual([title, error])
+  }
+  expect([JSON.stringify(values), JSON.stringify(seen.store), await labelsOf(ui)]).toEqual(before)
+  // Letters of other scripts and emoji are one line.
+  expect((await tabsCall($, { action: 'rename', path: paths[0], title: 'Plan 計画 ✓' })).deny).toBeUndefined()
+  await ui.unmount()
+})
