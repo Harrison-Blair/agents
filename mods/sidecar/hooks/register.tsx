@@ -832,7 +832,7 @@ export const register: Register = on => {
     if (isLine) {
       return (
         <Text dimColor wrap="truncate-end">
-          {isPicking ? 'Documents: /sidecar opens the pane' : `${doc?.title}: /sidecar opens the document`} in the full window.
+          {list.length === 1 ? '1 tab' : `${list.length} tabs`} open in /sidecar
         </Text>
       )
     }

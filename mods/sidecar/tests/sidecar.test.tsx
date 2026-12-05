@@ -631,8 +631,9 @@ test('a pane that the fullscreen terminal moved above the prompt draws one line'
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
 
   const narrow = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
-  expect((await narrow.find({ type: 'Text' }))?.text).toBe('Plan: /sidecar opens the document in the full window.')
-  // A long title does not make the line wrap to a second row.
+  expect((await narrow.find({ type: 'Text' }))?.text).toBe('1 tab open in /sidecar')
+  // A narrow pane does not make the line wrap to a second row.
+  expect((await narrow.find({ type: 'Text' }))?.props).toMatchObject({ dimColor: true })
   expect((await narrow.find({ type: 'Text' }))?.props).toMatchObject({ wrap: 'truncate-end' })
   expect(await narrow.find({ type: 'Markdown' })).toBeUndefined()
   await narrow.unmount()
@@ -1629,12 +1630,37 @@ test('a press with the left button anywhere on a row opens its document, and oth
   await ui.unmount()
 })
 
-test('the line above the prompt names the pane when the selector is in view', async ($, on) => {
+test('the line above the prompt counts no tab when the selector is in view with no tab', async ($, on) => {
   engine(on, {})
   await $.command.run(command(200))
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
   const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('Documents: /sidecar opens the pane in the full window.')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('0 tabs open in /sidecar')
+  await ui.unmount()
+})
+
+test('the line above the prompt counts the open tabs when the selector is in view', async ($, on) => {
+  const files = docsOf(2)
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, 'Doc')
+  const docked = await $.ui.mount(pane(100))
+  await press(docked, 'pick')
+  // The selector is in view: the pane draws no document.
+  expect(await docked.find({ type: 'Markdown' })).toBeUndefined()
+  await docked.unmount()
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
+  const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('2 tabs open in /sidecar')
+  await ui.unmount()
+})
+
+test('the line above the prompt counts three tabs with a document in view', async ($, on) => {
+  const files = docsOf(3)
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, 'Doc')
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
+  const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('3 tabs open in /sidecar')
   await ui.unmount()
 })
 
@@ -3736,7 +3762,7 @@ test('with the pane as one line above the prompt, list and open_pane say so and 
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const
   const ui = await $.ui.mount(inline)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('Doc 1: /sidecar opens the document in the full window.')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('2 tabs open in /sidecar')
   const line = 'The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window.'
   const opens = seen.opens.length
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe(line)
