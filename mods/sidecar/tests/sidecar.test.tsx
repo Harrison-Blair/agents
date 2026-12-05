@@ -197,6 +197,13 @@ async function labelsOf(ui: Mount) {
   return (titles?.parts ?? []).filter(part => part.isBox || /^(\+|✕)$/.test(part.text)).map(part => part.text.trim())
 }
 
+// Waits until the work of each post before it has ended. The mod handles the posts one at a time, and it ignores this
+// post, so the post ends after that work. The kit ends an act early when a hook of the test reads the drawing during
+// the work of the act, so a read right after a press can see the middle of the press work.
+async function settled(ui: Mount) {
+  await (ui as unknown as { post: (data: object, scope: { in: string }) => Promise<void> }).post({}, { in: 'tab-row' })
+}
+
 // A press with the left button at a column of the line of the titles.
 async function pressAt(ui: Mount, x: number, y = 2) {
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
@@ -506,6 +513,8 @@ test('a pane too narrow for one whole tab shows one narrower tab with its close 
   expect(bar?.parts.map(part => part.props.dimColor)).toEqual([undefined, undefined, true, undefined, true, undefined])
   await pressAt(ui, 7, 0)
   expect(await row()).toEqual(['Doc 1'])
+  // The row shows Doc 1, the second of 3 places: 7 × 1 / 2 = 3.5, so 4 columns of track before the thumb, 3 after it.
+  expect((await linesOf(ui))[0]?.parts.map(part => part.text)).toEqual([' '.repeat(7), '◀', '─'.repeat(4), '━'.repeat(4), '─'.repeat(3), '▶'])
   await pressAt(ui, 19, 0)
   expect(await row()).toEqual(['Doc 2'])
   await press(ui, 'pick')
@@ -1435,12 +1444,16 @@ test('the "+" tab is open to the selector and closed to a document', async ($, o
 })
 
 // The look of each part of the tab row that shows: its theme color, "dim", or "none", and "b" for bold and "u" for
-// underlined. The parts of only spaces are left out.
+// underlined. A part with a theme color that is also dim gets "dim" after the color: Claude Code then draws the dim
+// color in place of the theme color. The parts of only spaces are left out.
 async function colorsOf(ui: Mount) {
   const [, top, middle, bottom] = await linesOf(ui as never)
-  const colorOf = (part: Part) =>
-    [(part.props.color as string | undefined) ?? (part.props.dimColor === true ? 'dim' : 'none'), part.props.bold && 'b', part.props.underline && 'u']
+  const colorOf = (part: Part) => {
+    const color = part.props.color as string | undefined
+    const isDim = part.props.dimColor === true
+    return [color ?? (isDim ? 'dim' : 'none'), color !== undefined && isDim && 'dim', part.props.bold && 'b', part.props.underline && 'u']
       .filter(Boolean).join('+')
+  }
   const shown = (line: { parts: Part[] } | undefined) => (line?.parts ?? []).filter(part => part.text.trim() !== '')
   return {
     top: shown(top).map(colorOf),
@@ -3041,36 +3054,99 @@ test('after one or two clicks that get no keyboard (text in the prompt, a dialog
   await ui.unmount()
 })
 
-test('a click on "+", on a row of the selector, or on a close mark puts the keys where commit 3 marks after one Tab, with no mark', async ($, on) => {
+test('a click on "+", on a row of the selector, or on a close mark shows no mark, also while the press work runs', async ($, on) => {
   const files: Record<string, string> = {}
   for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
   const seen = engine(on, files)
   const paths = Object.keys(files)
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount({ ...pane(100), props: { ...pane(100).props, isFocused: true } })
-  // The marks that the tab row draws while the press work runs, after the ring came.
+  // The marks that the tab row draws while the press work runs, after the ring came. The ring comes once in each press.
+  // The read of the drawing during the press work can end the press before the work: see `settled`.
   const during: string[][] = []
-  const ringNow = async () => {
-    await ringToTabs($)
-    during.push(await markedOf(ui))
+  let rung = Promise.resolve()
+  const ringNow = () => {
+    seen.duringOpen = async () => {}
+    seen.duringRead = async () => {}
+    rung = (async () => {
+      await ringToTabs($)
+      during.push(await markedOf(ui))
+    })()
+    return rung
+  }
+  const afterRing = async () => {
+    await rung
+    await settled(ui)
   }
   // A close of Doc 1, the tab in view is Doc 3. A close of a tab out of view reads no file: the ring comes while
   // Claude Code gives the pane the keyboard, during the press work (as live).
   seen.duringOpen = ringNow
   await press(ui, `close ${paths[1]}`)
-  seen.duringOpen = async () => {}
+  await afterRing()
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 3'], []])
   // For "+" and a row, the ring comes while the mod reads a file, during the press work (as live).
   await ring($)
   seen.duringRead = ringNow
   await press(ui, 'pick')
+  await afterRing()
   expect([await inView(ui), await markedOf(ui)]).toEqual([['+'], []])
   await ring($)
+  seen.duringRead = ringNow
   await pressRow(ui as never, paths[1] as string)
+  await afterRing()
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], []])
   // No mark showed during the press work either: the close, "+", and the row each brought one ring move.
   expect(during.length).toBeGreaterThanOrEqual(3)
   expect(during.filter(one => one.length > 0)).toEqual([])
+  await ui.unmount()
+})
+
+test('after a click on a title, on "+", or on a row, the first key moves the mark from the tab in view; after a click on a close mark, from where the keys were', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  const paths = Object.keys(files)
+  for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  // The full window keeps the keys in the tab row. The row: "+", Doc 0, Doc 1, Doc 2, Doc 3; Doc 3 is in view.
+  const ui = await $.ui.mount(fullPane(103))
+  await ring($, 'keys-tabs')
+  // A click on Doc 1: the keys are on Doc 1, and Right marks the tab after it.
+  await press(ui, paths[1] as string)
+  await stopKey(ui, 'right')
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 2']])
+  // A click on the close mark of Doc 0 keeps the keys on Doc 2 (commit 3): Left marks Doc 1.
+  await press(ui, `close ${paths[0]}`)
+  await stopKey(ui, 'left')
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
+  // A click on "+": the keys are on "+", and Right marks the first tab, Doc 1.
+  await press(ui, 'pick')
+  await stopKey(ui, 'right')
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['+'], ['Doc 1']])
+  // A click on the row of Doc 0 opens it at the right end, in view: Left marks the tab before it, Doc 3.
+  await press(ui, 'pick')
+  await pressRow(ui as never, paths[0] as string)
+  await stopKey(ui, 'left')
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 0'], ['Doc 3']])
+  await ui.unmount()
+})
+
+test('after a click on "+" and Tab onto the rows, a show by Claude puts the keys on the shown tab, with the mark', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  engine(on, files)
+  const paths = Object.keys(files)
+  for (const path of paths.slice(0, 3)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(103))
+  await ring($, 'keys-tabs')
+  // The close puts Doc 0 in the list. A click on "+" shows the list, with no mark.
+  await press(ui, `close ${paths[0]}`)
+  await press(ui, 'pick')
+  expect(await markedOf(ui)).toEqual([])
+  // Tab moves the ring onto the rows: a key that the pane uses. Then Claude shows Doc 3: the selector goes, and the
+  // keys come to the tab row on Doc 3, with the mark.
+  await ring($, 'keys-rows')
+  await show($, paths[3] as string, 'Doc 3')
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 3'], ['Doc 3']])
   await ui.unmount()
 })
 
@@ -3198,20 +3274,34 @@ test('after /resume with the file of each tab gone, the selector shows', async (
 test('the close of the tab in view moves the tab in view before the row loses the tab', async ($, on) => {
   const files = docsOf(3)
   engine(on, files)
-  // Live, Claude Code can draw the pane between two writes of the mod. A hook beneath the writes gives the kit that draw.
-  const drawn = { after: async () => {} }
+  // Live, Claude Code can draw the pane between two writes of the mod. A hook beneath the writes gives the kit that draw,
+  // up to the write that takes the tab from the row, and reads the tab in view there.
+  const drawn = { after: async (_: string) => {} }
   on('state.set', async ($, e, next) => {
     const done = await next(e)
-    await drawn.after()
+    await drawn.after((e as { key: string }).key)
     return done
   })
   const paths = Object.keys(files)
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount(fullPane(100))
-  drawn.after = async () => void (await ui.drawn())
+  let inViewThen: string[] = []
+  let isRead = () => {}
+  const read = new Promise<void>(resolve => (isRead = resolve))
+  drawn.after = async key => {
+    await ui.drawn()
+    if (key !== 'docs') return
+    drawn.after = async () => {}
+    inViewThen = await inView(ui)
+    isRead()
+  }
   await ring($, 'keys-tabs')
   await press(ui, `close ${paths[2]}`)
-  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
+  // The hook reads the drawing during the press work, so the press can end before the work: see `settled`.
+  await read
+  await settled(ui)
+  // When the row lost Doc 2, Doc 1 was in view. After the press work Doc 1 is in view, with no mark: a click shows none.
+  expect([inViewThen, await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1'], []])
   await ui.unmount()
 })
 
