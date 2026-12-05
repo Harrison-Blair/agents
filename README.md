@@ -182,15 +182,20 @@ global instructions, Claude uses the pane only when you ask for it.
   starts at its top. When
   Claude writes or edits the file, the pane shows the new text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
-  the document. The pointer highlights the title of a tab. All tabs stay in
-  one row, and each document tab has one fixed size. A title has room for 16
-  columns. The tabs do not get narrower in a narrow pane. A title that fits is
+  the document. The title of the tab in view has the bright text color of the
+  theme, and it is bold and underlined. The other titles, each border, each
+  close mark, and the line below the tabs are dim. The pointer highlights the
+  title of a tab. The tabs in the row share the row in equal parts, and the
+  row shows at most 4 tabs. A title has room for at least 12 columns: when 4
+  tabs give less, the row shows 3 tabs, then 2, then 1. A pane of 94 columns
+  gives a title room of 77 columns to 1 tab, 35 to 2 tabs, 21 to 3 tabs, and
+  14 to 4 tabs. A pane of 71 columns shows at most 3 tabs. A title that fits is
   in the center of its room. A title that does not fit ends with `…`. A
   Chinese, Japanese, or Korean character and most emoji use two columns.
-- When the tabs do not fit in the row, the row shows the whole tabs that fit,
-  and a scroll bar above the tabs shows which part of the row is in view. A
-  pane of 94 columns shows 3 tabs. A pane that is too narrow for one whole tab
-  shows one tab, and that tab gets narrower.
+- When more tabs are open than the row shows, a scroll bar above the tabs
+  shows which part of the row is in view: a thin line, with a heavy line for
+  the part in view. The row always shows one tab. In a pane that is too narrow
+  for a title room of 12 columns, that tab gets the room that is left.
   A click on an arrow of the bar moves the row by one tab. A click on the track,
   or a drag of the thumb, moves the row to that position. The `+` tab stays in
   its place. These tabs come into the row by themselves: a new tab, the tab
@@ -234,23 +239,29 @@ global instructions, Claude uses the pane only when you ask for it.
   one page. A click on the track, or a drag of the thumb, moves the document to
   that position.
 - When the pane takes the keyboard (`Ctrl+X Tab`, or a click on a tab or on a
-  row of the selector), the keys are in the tab row at once, with the mark on
-  the tab in view (`+` while the selector is in view). Left and Right choose a
-  tab, and Enter shows it. From the tab row, Tab goes to the rows of the
-  selector when they show, else to the close mark of the pane; from the rows,
-  Tab goes to the close mark; and from the close mark, Tab goes to the tab row
-  again. In the rows, Up and Down choose a row, the list moves so that the row
-  is in view, and Enter opens it. Left and Right do nothing there. After a
-  scroll of the list, the chosen row is a row that is completely in view. When
-  the selector goes (a row opens, Claude shows a document, a click on a tab),
-  the keys go to the tab row, with the mark on the tab in view. From there,
-  Enter on `+` opens the selector with its first row chosen. One mark shows at
-  a time. Up and Down on a document scroll it. In the tab row, Down goes to the
-  rows of the selector when its list fits in the pane, and scrolls the list
-  when it does not. A click gives the pane the keyboard only when the prompt is
-  empty and no dialog is open. In the full window the pane has the keyboard,
-  with the keys in the tab row: the keys work the same way there, and Escape
-  closes the window.
+  row of the selector), the keys are in the tab row at once, on the tab in
+  view (`+` while the selector is in view). The mark is the title (or `+`) of
+  the tab that the keys are on, in the accent color of the theme. `Ctrl+X Tab`
+  shows the mark at once, also after a click that did not get the keyboard.
+  After a click that got the keyboard, the mark shows at the first key that the
+  pane uses: Left and Right move it to the next tab, and Enter shows the tab.
+  Up and Down on a document that scrolls scroll it and show no mark. On a
+  document that fits, Up and Down show the mark. From the tab row, Tab goes
+  to the rows of the selector when they show, else to the close mark of the
+  pane; from the rows, Tab goes to the close mark; and from the close mark, Tab
+  goes to the tab row again. In the rows, Up and Down choose a row, the list
+  moves so that the row is in view, and Enter opens it. Left and Right do
+  nothing there. After a scroll of the list, the chosen row is a row that is
+  completely in view. When the selector goes (a row opens, Claude shows a
+  document, a click on a tab), the keys go to the tab row, on the tab in view.
+  From there, Enter on `+` opens the selector with its first row chosen. One
+  mark shows at a time. In the tab row, Down goes to the rows of the selector
+  when its list fits in the pane, and scrolls the list when it does not. A
+  click on a tab or on a row of the selector gives the pane the keyboard only
+  when the prompt is empty and no dialog is open. A click on the body of the
+  pane gives it the keyboard also with text in the prompt, and the mark then
+  shows. In the full window the pane has the keyboard, with the keys in the tab
+  row: the keys work the same way there, and Escape closes the window.
 - While a question dialog is open, Claude Code sends no wheel and no keys to
   the pane. The scroll bars and the tabs work then, because clicks and drags
   reach the pane.

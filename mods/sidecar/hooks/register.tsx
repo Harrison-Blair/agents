@@ -78,16 +78,20 @@ function moveView(viewRows: number, by: number) {
 const TAB_ROWS = 5
 // The columns before the first document tab: one empty column, the "+" tab, and one column after it.
 const PLUS_COLUMNS = 7
-// The title room of each document tab, in columns.
-const ROOM = 16
+// The most tabs in the row, and the least title room of a tab when the row shows more than one tab.
+const MOST_TABS = 4
+const LEAST_ROOM = 12
 
 // The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
-// Each document has a tab, also when the session has only one document. All document tabs have one width:
-// the title room and six columns, and one column after each tab. Claude Code cuts a long title with "…".
-// When the tabs do not fit, the row shows the whole tabs that fit, from the tab `first`. A pane too narrow for one
-// whole tab shows one tab, with the title room that is left: Claude Code cannot cut a tab cleanly at the edge.
-function fitOf(count: number, width: number) {
-  return Math.min(count, Math.max(1, Math.floor((width - PLUS_COLUMNS) / (ROOM + 7))))
+// Each document has a tab, also when the session has only one document. The tabs in the row share the row in equal
+// parts: each tab is its title room and six columns, and one column follows it. Claude Code cuts a long title with "…".
+// The row shows at most 4 tabs, and fewer when the title room would be less than 12 columns. It always shows one tab.
+// When more tabs are open, the row shows `fit` tabs from the tab `first`.
+function rowOf(count: number, width: number) {
+  const roomOf = (fit: number) => Math.floor((width - PLUS_COLUMNS) / fit) - 7
+  let fit = Math.max(1, Math.min(count, MOST_TABS))
+  while (fit > 1 && roomOf(fit) < LEAST_ROOM) fit -= 1
+  return { fit: Math.min(count, fit), room: roomOf(fit) }
 }
 // The first tab in the row. The tab whose path is in `wanted` is in the row at each draw, until the bar moves the row.
 // A draw that started before a write of the list places the tab in the old list, so the next draw places it again.
@@ -119,6 +123,11 @@ let mark = ''
 let row = 0
 // When true, the next draw moves the selector so that the row `row` is completely in view.
 let isRowWanted = false
+// Whether the tab row shows the mark. A click gives the keys to the tab row with no mark. A key that the mod uses, and a
+// move of the ring onto a stop of the mod that no click made (the focus chord, Tab), show it. `isClickTaking`: during
+// the press work of a click that asked for the keyboard, the next move of the ring comes from it.
+let isMarkShown = false
+let isClickTaking = false
 // The rows of each row of the selector, by path, as the module over the row measured them.
 const heights = new Map<string, number>()
 
@@ -279,6 +288,10 @@ async function pressTab($: EngineInterface, press: string, path: string) {
   // A close keeps the mark that the keys put on another tab (commit 3). A mark on the closed tab goes to the tab in
   // view when the pane draws, and a take of the keyboard with the close marks the tab in view.
   if ((await placeNow($)) === 'tabs' && press !== 'close') await markInView($)
+  // The keys are in the tab row, and the mark shows after the first key. A ring move after the press work is not
+  // from the click: Claude Code refused the keyboard (text in the prompt, a dialog), and a later move is the person's.
+  isMarkShown = false
+  isClickTaking = false
 }
 
 // The modules of the pane post here. Claude Code sends clicks and drags to them
@@ -291,8 +304,10 @@ async function message($: EngineInterface, e: Args<'ui.message'>) {
     else {
       await takeKeys($)
       await choose($, path)
-      // As after a press on the tab row: the mark is on what the work put in view.
+      // As after a press on the tab row: the keys are on what the work put in view, with no mark.
       if ((await placeNow($)) === 'tabs') await markInView($)
+      isMarkShown = false
+      isClickTaking = false
     }
   } else if (e.element === 'tab-row') {
     if (typeof data.first === 'number') {
@@ -348,14 +363,24 @@ async function close($: EngineInterface, gone: string) {
 // A press on the tab row or on a row of the selector gives the pane the keyboard, as a press on a button does,
 // so that the arrows scroll the document and the keys reach the tab row. Claude Code refuses it while
 // the person has text in the prompt or a dialog is open. A pane in the full window has the keyboard.
+// A pane with no ring takes the keyboard, and the ring moves onto the tab row before, during, or after the press work.
 async function takeKeys($: EngineInterface) {
-  if (isDocked) await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', focus: true })
+  if (!isDocked) return
+  isClickTaking = ring === ''
+  await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', focus: true })
 }
 
 // One key while the ring is on a stop of the mod. It answers false for a key that the mod does not use.
+// A key that the mod uses shows the mark.
+async function key($: EngineInterface, name: string) {
+  const isUsed = await useKey($, name)
+  if (isUsed) isMarkShown = true
+  return isUsed
+}
+
 // In the tab row Left and Right choose a tab, and Enter shows it. In the selector Up and Down choose a row,
 // and Enter opens it; Left and Right do nothing. Each other key goes on: Up and Down on a document scroll it, and Tab moves the ring.
-async function key($: EngineInterface, name: string) {
+async function useKey($: EngineInterface, name: string) {
   const list = await read($, docs)
   const place = await placeNow($)
   if (place === 'tabs') {
@@ -742,6 +767,8 @@ export const register: Register = on => {
     const moved = await next(e)
     if (moved.deny === undefined) {
       ring = e.element === 'keys-tabs' || e.element === 'keys-rows' ? e.element : ''
+      // A ring that came before the press work: the press work hides the mark (pressTab).
+      if (ring !== '') isMarkShown = !isClickTaking
       await placeNow($)
     }
     $.ui.invalidate('ui.render')
@@ -880,8 +907,7 @@ export const register: Register = on => {
     }
     // The tab row slides by whole tabs. The tab in `wanted` is in the row.
     // When the number of tabs that fit changes (the pane gets narrower or wider), the tab in view comes into the row.
-    const fit = fitOf(list.length, width)
-    const room = Math.min(ROOM, width - PLUS_COLUMNS - 7)
+    const { fit, room } = rowOf(list.length, width)
     if (fit !== drawnFit && !isPicking) wanted = path
     drawnFit = fit
     const index = list.findIndex(one => one.path === wanted)
@@ -920,7 +946,7 @@ export const register: Register = on => {
               room,
               columns: width,
               view,
-              mark: place === 'tabs' ? mark : '',
+              mark: place === 'tabs' && isMarkShown ? mark : '',
               drags,
             }}
             width={width}

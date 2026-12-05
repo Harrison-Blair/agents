@@ -21,6 +21,9 @@ type State = { hover?: { x: number; y: number }; held?: 'bar'; dragged?: { path:
 const PLUS = '+'
 // The background of the part under the pointer.
 const HIGHLIGHT = '#3d3558'
+// The theme colors: the bright text of the title in view, and the accent of the title that the keys chose.
+const BRIGHT = 'text'
+const ACCENT = 'suggestion'
 // One column before the "+" tab, the "+" tab, and one column after it. The document tabs start there.
 const START = 7
 
@@ -91,6 +94,13 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
   const hover = state.hover && partAt(state.hover.x, state.hover.y)
   const isHover = (part: string, path: string) => hover?.part === part && hover.path === path
   const isPicking = view === PLUS
+  // Each border and each close mark is dim. The title in view ("+" with the selector) is bright, bold, and underlined,
+  // and each other title is dim. The title that the keys chose has the accent color in the place of either.
+  const title = (path: string) => {
+    const color = path === mark ? ACCENT : path === view ? BRIGHT : undefined
+    if (path === view) return { color, bold: true, underline: true }
+    return color === undefined ? { dimColor: true } : { color }
+  }
   const rest = Math.max(0, columns - START - tabs.length * span)
   return (
     <Box flexDirection="column">
@@ -98,9 +108,9 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
         <Box>
           <Text>{' '.repeat(START)}</Text>
           <Text>◀</Text>
-          <Text dimColor>{'━'.repeat(thumbAt)}</Text>
-          <Text>{'█'.repeat(thumb)}</Text>
-          <Text dimColor>{'━'.repeat(track - thumbAt - thumb)}</Text>
+          <Text dimColor>{'─'.repeat(thumbAt)}</Text>
+          <Text>{'━'.repeat(thumb)}</Text>
+          <Text dimColor>{'─'.repeat(track - thumbAt - thumb)}</Text>
           <Text>▶</Text>
         </Box>
       ) : (
@@ -108,57 +118,45 @@ const Tabs: ClientModule<Props, State> = ({ tabs, first, count, room, columns, v
       )}
       <Box>
         <Text> </Text>
-        <Text dimColor={!isPicking}>╭───╮ </Text>
+        <Text dimColor>╭───╮ </Text>
         {tabs.map(tab => (
-          <Text key={tab.path} dimColor={tab.path !== view}>{`╭${'─'.repeat(room + 4)}╮ `}</Text>
+          <Text key={tab.path} dimColor>{`╭${'─'.repeat(room + 4)}╮ `}</Text>
         ))}
       </Box>
       <Box>
         <Text> </Text>
-        <Text dimColor={!isPicking}>│</Text>
-        <Text
-          dimColor={!isPicking}
-          bold={isPicking}
-          inverse={mark === PLUS}
-          backgroundColor={isHover('pick', PLUS) ? HIGHLIGHT : undefined}
-        >
-          {' + '}
+        <Text dimColor>│</Text>
+        <Text backgroundColor={isHover('pick', PLUS) ? HIGHLIGHT : undefined}>
+          {' '}
+          <Text {...title(PLUS)} backgroundColor={isHover('pick', PLUS) ? HIGHLIGHT : undefined}>
+            +
+          </Text>
+          {' '}
         </Text>
-        <Text dimColor={!isPicking}>│ </Text>
+        <Text dimColor>│ </Text>
         {tabs.map(tab => (
           <Box key={tab.path}>
-            <Text dimColor={tab.path !== view}>│ </Text>
+            <Text dimColor>│ </Text>
             <Box width={room} flexShrink={0} justifyContent="center">
-              <Text
-                wrap="truncate-end"
-                dimColor={tab.path !== view}
-                bold={tab.path === view}
-                inverse={mark === tab.path}
-                backgroundColor={isHover('show', tab.path) ? HIGHLIGHT : undefined}
-              >
+              <Text wrap="truncate-end" {...title(tab.path)} backgroundColor={isHover('show', tab.path) ? HIGHLIGHT : undefined}>
                 {tab.title}
               </Text>
             </Box>
             <Text> </Text>
-            <Text dimColor={tab.path !== view} backgroundColor={isHover('close', tab.path) ? HIGHLIGHT : undefined}>✕</Text>
-            <Text dimColor={tab.path !== view}> │ </Text>
+            <Text dimColor backgroundColor={isHover('close', tab.path) ? HIGHLIGHT : undefined}>✕</Text>
+            <Text dimColor> │ </Text>
           </Box>
         ))}
       </Box>
-      <Box>
-        <Text dimColor>─</Text>
-        <Text dimColor={!isPicking}>{isPicking ? '╯   ╰' : '┴───┴'}</Text>
-        <Text dimColor>─</Text>
-        {tabs.map(tab => (
-          <Box key={tab.path}>
-            <Text dimColor={tab.path !== view}>
-              {tab.path === view ? `╯${' '.repeat(room + 4)}╰` : `┴${'─'.repeat(room + 4)}┴`}
-            </Text>
-            <Text dimColor>─</Text>
-          </Box>
-        ))}
-        <Text dimColor>{'─'.repeat(rest)}</Text>
-      </Box>
+      <Text dimColor>
+        {[
+          '─',
+          isPicking ? '╯   ╰' : '┴───┴',
+          '─',
+          ...tabs.map(tab => `${tab.path === view ? `╯${' '.repeat(room + 4)}╰` : `┴${'─'.repeat(room + 4)}┴`}─`),
+          '─'.repeat(rest),
+        ].join('')}
+      </Text>
     </Box>
   )
 }
