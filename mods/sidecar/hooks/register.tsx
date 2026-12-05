@@ -49,7 +49,33 @@ function procedure(folder: string) {
     '3. In the chat, write one line that names the document. Do not repeat its content.',
     '',
     'To change a document that is shown, edit its file. The display area then shows the new text. A Mermaid block in the document shows as a diagram.',
+    '',
+    'A plan gets the title `Plan: <plan name>`. A plan has a section `Tasks` with one line `- [ ] <step>` for each step of the work. When a step is done, change its line to `- [x] <step>`.',
   ].join('\n')
+}
+
+// A document is a plan when its title starts with this text.
+const PLAN = 'Plan: '
+// A task line: optional spaces, a list mark, one space, a box, and a space or the end of the line.
+// A line that starts a fence of three backticks or tildes opens or closes a code block. A task line in a code block does not count.
+const TASK = /^ *[-*+] \[([ xX])\]( |$)/
+const FENCE = /^ *(```|~~~)/
+
+// The sentence that tells the agent the state of the task list of a plan.
+function tasksNote(text: string) {
+  let isCode = false
+  let tasks = 0
+  let open = 0
+  for (const line of text.split(/\r?\n/)) {
+    if (FENCE.test(line)) isCode = !isCode
+    const box = isCode ? undefined : TASK.exec(line)?.[1]
+    if (box === undefined) continue
+    tasks += 1
+    if (box === ' ') open += 1
+  }
+  if (tasks === 0) return 'The plan has no task list. Add a section `Tasks` with one line `- [ ] <step>` for each step of the work.'
+  if (open === 0) return 'Each task of the plan is done.'
+  return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }
 
 // The rows of the document as the pane last drew it. The ruler measures them.
@@ -693,11 +719,12 @@ export const register: Register = on => {
     if (!(await $.ui.panes()).some(one => one.id === PANE)) isLine = false
     const opened = isDocked || !(await isOnScreen($)) ? await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' }) : undefined
     await update($, isOpen, () => true, { lasts: 'transcript' })
+    const plan = title.startsWith(PLAN) ? ` ${tasksNote(text)}` : ''
     if (opened?.isPlaced === false) {
-      return { result: `"${title}" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.` }
+      return { result: `"${title}" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.${plan}` }
     }
     const note = await paneNote($)
-    return { result: note === '' ? `The display area shows "${title}".` : `"${title}" is the tab that the display area shows. ${note}` }
+    return { result: (note === '' ? `The display area shows "${title}".` : `"${title}" is the tab that the display area shows. ${note}`) + plan }
   })
 
   on('tool.run', { tool: 'mcp__sidecar__tabs' }, async ($, e) => {
