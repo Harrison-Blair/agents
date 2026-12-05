@@ -547,6 +547,84 @@ test('on a narrow terminal the result names the command, and the command opens t
   expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true })
 })
 
+// A plan with 3 open and 2 done task lines.
+const TASKS = '# Plan: Demo\n\n## Tasks\n\n- [ ] One\n- [x] Two\n- [ ] Three\n- [X] Four\n- [ ] Five\n'
+
+test('the reply for a plan states the number of open tasks', async ($, on) => {
+  const files: Record<string, string> = {
+    [PLAN]: TASKS,
+    [NOTES]: '# Plan: Demo\n\n## Tasks\n\n- [x] One\n- [ ] Two\n',
+  }
+  engine(on, files)
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 3 open tasks.')
+  expect((await show($, NOTES, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 1 open task.')
+  // A line in Windows form ends with \r\n. Each of its task lines counts, also a box at the end of the line.
+  files[NOTES] = '## Tasks\r\n\r\n- [ ] One\r\n- [ ]\r\n- [x] Two\r\n'
+  expect((await show($, NOTES, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 2 open tasks.')
+})
+
+test('the reply for a plan says when each task is done or when the plan has no task list', async ($, on) => {
+  const files: Record<string, string> = {}
+  engine(on, files)
+  for (const text of ['## Tasks\n\n- [x] One\n', '## Tasks\n\n- [X] One\n']) {
+    files[PLAN] = text
+    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". Each task of the plan is done.')
+  }
+  // A box with no space after it, and a box in a sentence, are not task lines.
+  for (const text of ['# Plan: Demo\n\nStep one.\n', '- [x]text\nWrite each step as - [ ] <step> in the list.\n']) {
+    files[PLAN] = text
+    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. Add a section `Tasks` with one line `- [ ] <step>` for each step of the work.')
+  }
+})
+
+test('the count of a plan uses each task line outside a fenced code block', async ($, on) => {
+  const text = [
+    '## Tasks', '',
+    '- [x] Done',
+    '  - [ ] Nested open',
+    '* [ ] Star open',
+    '+ [ ] Plus open',
+    '    - [ ] Deep nested open',
+    '~~Dropped step~~',
+    '- [x] Wrap each example in a ``` fence',
+    '- [ ]text',
+    '-[ ] No space',
+    'Write each step as - [ ] <step> in the list.',
+    '',
+    '```md', '- [ ] In a backtick fence', '```',
+    '',
+    // A fence in a list item has spaces before it.
+    '  ~~~', '  - [ ] In a tilde fence', '  ~~~',
+    '',
+    '- [ ] After the fences',
+  ].join('\n')
+  engine(on, { [PLAN]: text })
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 5 open tasks.')
+})
+
+test('a call whose title does not start with "Plan: " gets the reply with no task text', async ($, on) => {
+  engine(on, { [PLAN]: TASKS })
+  for (const title of ['Demo', 'Plan', 'Plan:Demo', 'My Plan: Demo']) {
+    expect((await show($, PLAN, title)).result).toBe(`The display area shows "${title}".`)
+  }
+})
+
+test('the task text of a plan follows the reply of a pane that is not on the screen', async ($, on) => {
+  engine(on, { [PLAN]: TASKS }, false)
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('"Plan: Demo" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person. The plan has 3 open tasks.')
+})
+
+test('the task text of a plan follows the note about the pane', async ($, on) => {
+  const seen = engine(on, { [PLAN]: TASKS, [NOTES]: TASKS })
+  await show($, PLAN, 'Plan: Demo')
+  // The pane waits for room.
+  seen.pane = { isPlaced: false, isShown: false }
+  const ui = await $.ui.mount(pane(100))
+  await ui.drawn()
+  expect((await show($, NOTES, 'Plan: Demo')).result).toBe('"Plan: Demo" is the tab that the display area shows. The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The plan has 3 open tasks.')
+  await ui.unmount()
+})
+
 test('a pane that the fullscreen terminal moved above the prompt draws one line', async ($, on) => {
   engine(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
@@ -650,6 +728,8 @@ test('the tool description gives the procedure and the document folder of the pr
   expect(descriptions[0]).toContain(`Put a new document in ${FOLDER}.`)
   expect(descriptions[1]).toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
   expect(descriptions[2]).toContain('Put a new document in /home/u/projects/.claude/sidecar/-home-u-app.')
+  // The title rule and the task list of a plan.
+  expect(descriptions[0]).toContain('A plan gets the title `Plan: <plan name>`. A plan has a section `Tasks` with one line `- [ ] <step>` for each step of the work. When a step is done, change its line to `- [x] <step>`.')
 })
 
 test('the mod adds no section to the system prompt', async ($, on) => {

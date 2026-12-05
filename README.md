@@ -173,6 +173,14 @@ lines. The description of the tool gives Claude the procedure and the document
 folder of the project. The mod adds no text to the system prompt. Without the
 global instructions, Claude uses the pane only when you ask for it.
 
+A plan gets the title `Plan: <plan name>` and a section `Tasks` with one line
+`- [ ] <step>` for each step of the work. The description of the tool gives
+Claude this rule, and tells Claude to change a line to `- [x] <step>` when its
+step is done. When a title starts with `Plan: `, the reply of the tool tells
+Claude the number of open tasks, that each task is done, or that the plan has
+no task list. A task line in a fenced code block does not count, and the tool
+refuses no document because of these rules.
+
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
   `~/.claude/projects/`. Claude can also show a Markdown file that exists.
