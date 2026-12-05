@@ -128,8 +128,8 @@ let isRowWanted = false
 // the press work of a click that asked for the keyboard, the next move of the ring comes from it.
 let isMarkShown = false
 let isClickTaking = false
-// The rows of each row of the selector, by path, as the module over the row measured them.
-const heights = new Map<string, number>()
+// The lines of each document in the selector.
+const ROW_LINES = 3
 
 // Read the file of a shown document again. A file that is gone keeps the text on the screen.
 async function refresh($: EngineInterface, path: string) {
@@ -300,15 +300,12 @@ async function message($: EngineInterface, e: Args<'ui.message'>) {
   const data = (e.data ?? {}) as { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown; move?: unknown; to?: unknown; drag?: unknown }
   if (e.element.startsWith('pick ')) {
     const path = e.element.slice('pick '.length)
-    if (typeof data.rows === 'number') heights.set(path, data.rows)
-    else {
-      await takeKeys($)
-      await choose($, path)
-      // As after a press on the tab row: the keys are on what the work put in view, with no mark.
-      if ((await placeNow($)) === 'tabs') await markInView($)
-      isMarkShown = false
-      isClickTaking = false
-    }
+    await takeKeys($)
+    await choose($, path)
+    // As after a press on the tab row: the keys are on what the work put in view, with no mark.
+    if ((await placeNow($)) === 'tabs') await markInView($)
+    isMarkShown = false
+    isClickTaking = false
   } else if (e.element === 'tab-row') {
     if (typeof data.first === 'number') {
       first = data.first
@@ -818,19 +815,18 @@ export const register: Register = on => {
     // The rows of the pane below the tab area.
     const viewRows = bodyRows - TAB_ROWS
     if (place === 'rows') {
-      // The first row of each row of the selector, and its rows. The header and the line are the first two rows.
-      const sizes = (await read($, choices)).map(one => heights.get(one.path) || 1)
-      const starts = sizes.map((_, index) => 2 + sizes.slice(0, index).reduce((sum, one) => sum + one, 0))
+      // The first row of the pane of each row of the selector. The header and the line are the first two rows.
+      const startOf = (index: number) => 2 + index * ROW_LINES
       // The row that the keys chose comes completely into view.
       if (isRowWanted) {
         const now = tops.get(SELECTOR) ?? 0
-        tops.set(SELECTOR, Math.max(Math.min(now, starts[row] as number), (starts[row] as number) + (sizes[row] as number) - viewRows))
+        tops.set(SELECTOR, Math.max(Math.min(now, startOf(row)), startOf(row) + ROW_LINES - viewRows))
       }
       // After a scroll (a page key, the wheel, the bar), the chosen row is a row that is completely in view:
       // the first one when the chosen row went out above, the last one when it went out below.
       const top = tops.get(SELECTOR) ?? 0
-      const shown = sizes.map((size, index) => index).filter(index => (starts[index] as number) >= top && (starts[index] as number) + (sizes[index] as number) <= top + viewRows)
-      if (shown.length > 0 && !shown.includes(row)) row = (starts[row] as number) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
+      const shown = (await read($, choices)).map((_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
+      if (shown.length > 0 && !shown.includes(row)) row = startOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
     }
     isRowWanted = false
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
@@ -840,11 +836,18 @@ export const register: Register = on => {
         await $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: text as string, columns: width } })
     const isInView = (one: string) => !isPicking && one === path
     // The selector: a table of the documents of the project that are not open. A press on a row opens it.
-    // Claude Code measures the text of the columns, and a long path continues on the next line of its row.
+    // Each document has 3 lines. A long text continues on the next line, and Claude Code cuts it with "…" after 3 lines.
     // The row that the keys chose has the highlight of the pointer.
+    // With no document, "No documents" is in the center of the area below the tab area.
     async function selector() {
       const rows = await read($, choices)
-      if (rows.length === 0) return <Text dimColor>No documents</Text>
+      if (rows.length === 0) {
+        return (
+          <Box width={width} height={viewRows} justifyContent="center" alignItems="center">
+            <Text dimColor>No documents</Text>
+          </Box>
+        )
+      }
       const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
       return (
         <Box flexDirection="column">
@@ -857,13 +860,14 @@ export const register: Register = on => {
           {rows.map((one, index) => (
             <Box
               key={one.path}
+              height={ROW_LINES}
               columnGap={2}
               backgroundColor={place === 'rows' && index === row ? HIGHLIGHT : index % 2 === 1 ? TINT : undefined}
               hover={{ backgroundColor: HIGHLIGHT }}
             >
-              <Box width="30%" flexShrink={0}><Text>{one.title}</Text></Box>
+              <Box width="30%" flexShrink={0}><Text maxLines={ROW_LINES}>{one.title}</Text></Box>
               <Box flexGrow={1} flexShrink={1}>
-                <Text>{placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix)}</Text>
+                <Text maxLines={ROW_LINES}>{placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix)}</Text>
               </Box>
               <Box width={16} flexShrink={0}><Text>{dateOf(one.shown)}</Text></Box>
               <Box position="absolute" top={0} bottom={0} left={0} right={0}>
