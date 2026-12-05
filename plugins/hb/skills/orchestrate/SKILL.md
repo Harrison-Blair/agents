@@ -119,7 +119,7 @@ Use this form:
 - The first line is the flow of "Delivery", with a mark on each step: `✔` done, `●` running, no mark not started.
 - **New:** what changed, with its proof.
 - **Now:** what runs, with its ETA.
-- **You:** what the user must do now, or "nothing now".
+- **You:** what the user must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for the user as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
 A task is done when each action of its line ended and you checked its result. For a build task, its report must also pass the gate. Do not mark a task before that. Then mark the task in the plan: change its line to `- [x]`. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans).
 
@@ -142,4 +142,5 @@ The completion report has the same first line, then the bullets **Changed**, **P
 - Did the builder report pass the gate before a reviewer started?
 - Is each task spec self-contained, with each decision of the user so far?
 - Is each decision for the user a decision card, and not a line in an update?
+- Is each question or permission for the user in the question tool? When you cannot call the tool, is it in chat with numbered suggestions or actions?
 - Is each term and label of a report explained where it first appears?

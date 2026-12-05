@@ -90,7 +90,7 @@ Edit → Test → Commit. This session builds it. The work ends at a local commi
 
 ## Ask for approval
 
-Ask the user to choose an action after the consolidated plan. Show the actions in chat with these numbers. Repeat them in the question tool when the harness has one, and when the plan fits one screen.
+Ask the user to choose an action after the consolidated plan. Show the actions in chat with these numbers. Repeat them in the question tool when you can call it, as [Ask in rounds](../SKILL.md#ask-in-rounds) describes. A plan can be longer than one screen. Then say in chat that the user can close the dialog to read the plan. Say it before the tool opens, and only when you can call the tool. After that, the user answers in chat or asks for the dialog again. The reference of the harness gives the key. For Claude Code, see [claude-code.md](claude-code.md#one-screen).
 
 1. **Approve: agents build it.** Read [orchestrate](../../orchestrate/SKILL.md) by its link. Start it with the approved plan. That orchestration ends when the plan reaches its end.
 2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".
