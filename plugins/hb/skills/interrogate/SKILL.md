@@ -13,7 +13,7 @@ Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to th
 
 1. Find the facts before you ask. Do not ask the user for a fact that you can read, test, or measure.
 2. Give each design decision to the user as a decision card in chat. Put the question first.
-3. After the cards of a round, open the question tool when the harness has one.
+3. When you can call a question tool, put each question that needs an answer of the user in it. This includes the cards of a round, an open question, a permission, and the actions of a plan. [Ask in rounds](#ask-in-rounds) says when you cannot call it.
 4. For each option, say what it gives the user and what it costs.
 5. Define each term before you use it in a question or an option.
 6. Give one recommendation on each card. Say why it fits the goal of the user.
@@ -29,9 +29,9 @@ Say in one or two sentences how you read the request. If two readings lead to di
 
 When the user asks for an explanation, explain first, as [Explain](#explain) describes. Write a card only when a decision follows.
 
-Learn the goal before you write options. If you do not know the result that the user wants, ask one open question without options. Ask no card in that round, and wait for the answer. Establish the goal, the success criteria, and the constraints before you ask implementation questions.
+Learn the goal before you write a decision card. If you do not know the result that the user wants, ask one open question with suggestions, as [Ask in rounds](#ask-in-rounds) describes. Ask no card in that round, and wait for the answer. Establish the goal, the success criteria, and the constraints before you ask implementation questions.
 
-For a feature, the round that settles the goal also asks a second open question. Ask: "What do you expect to add or change next in this area?" When the request gives the goal, ask it in the first round. Do not ask it for a [small change](references/planning-agents.md#small-change).
+For a feature, the round that settles the goal also asks a second open question. Ask: "What do you expect to add or change next in this area?" Ask it with suggestions, as [Ask in rounds](#ask-in-rounds) describes. When the request gives the goal, ask it in the first round. Do not ask it for a [small change](references/planning-agents.md#small-change).
 
 Cover these areas when they affect the intended result:
 
@@ -148,7 +148,7 @@ Write each round in this sequence:
 3. **Calls I made.** List the choices that you made without a question. Omit the list when it is empty.
 4. **Answer line.** Show the answer form, for example `Answer like: 3: 1, 4: 2 but keep the old name`.
 
-Do not start a round with a summary of the round before. Keep the text outside the cards short. Then open the question tool, when the harness has one. The tool repeats the cards. The cards stay in chat.
+Do not start a round with a summary of the round before. Keep the text outside the cards short. Then open the question tool, when you can call it. The tool repeats the cards. The cards stay in chat.
 
 - Use the question of the card as the question text.
 - Start each option label with the option number of the card, for example `1. Dim line (Recommended)`.
@@ -156,7 +156,19 @@ Do not start a round with a summary of the round before. Keep the text outside t
 - Do not put a project term in a label unless the card defines it.
 - When the round has more questions than one call permits, use more calls in the same round.
 
-When the tool returns no answer, or the user dismisses it, say in one line that the cards are open. Then wait for the answer in chat. Call the tool again in that round only if the user asks.
+Give an open question 2 to 4 suggestions. Take them from the request, the project, and the conversation.
+
+An open question goes in the question tool too, when you can call it:
+
+- Use the suggestions as the options.
+- Let the user select more than one suggestion, when the tool can do that.
+- The user gives an own answer in the free-text field of the tool. When the tool has this field, do not add an option "Other".
+
+For a permission, use the actions as the options.
+
+You cannot call a question tool when the harness has none. You also cannot call it when the instructions of the tool do not permit a call in this turn. Then ask in chat. Number the suggestions of an open question and the actions of a permission. The cards are in chat already. This rule has priority over each rule that names the question tool or its dialog. This applies in this skill, in its reference files, and in each skill that links to this section.
+
+When the tool returns no answer, or the user closes it, say in one line that the questions are open. Then wait. An answer in chat is valid. When the user asks for the questions again in that round, ask them again as this section describes. When a question still has no answer at the next round, ask it again in that round. Ask it before the new questions. Use the tool call when you can call the tool. Use chat when you cannot. Give the full question. Do not replace it with a line that only names it, for example "Still open". A card from an earlier round that you ask again counts in the limit of 3 cards. An open question is not a card and does not count.
 
 ### Background document
 
@@ -166,7 +178,7 @@ Use these rules when the harness has a tool that shows a document beside the cha
 - The document fits one screen.
 - It replaces the document of the round before. Show the new document, then close the old one.
 - The document of a plan stays open through later rounds.
-- A document that is longer than one screen, for example a plan, gets its question in the chat. Do not open the question tool for it.
+- For a document that is longer than one screen, follow the rule for a long plan in [Ask for approval](references/feature-spec.md#ask-for-approval).
 
 Each background document ends with a list **Sources**. For an outside source, give the title, the year, and the link. For a source in the project, give the file and the line, the log, or the session.
 
@@ -174,10 +186,11 @@ Each background document ends with a list **Sources**. For an outside source, gi
 
 The user can answer with a number, a label, an acceptance such as `yes` or `rec good`, or other text.
 
-- **A number with added text** is that option with a change. Say your reading in one line before dependent work.
+- **A number with added text** on a card is that option with a change. Say your reading in one line before dependent work.
+- **An answer to an open question** can have one or more suggestions and own items. Record each selected suggestion and each own item. For example, `1, plus keyboard shortcuts` is suggestion 1 and one own item.
 - **A note that disagrees with the selected option** has priority. Follow the note and tell the user.
 - **An answer without a card number** can have two readings. If it has, ask which card it is for.
-- **A question or a request for explanation** is not an acceptance. Answer it in chat, as [Explain](#explain) describes. Address the specific confusion with a different explanation, example, or sketch. Then ask the card again in the same turn.
+- **A question or a request for explanation** is not an acceptance. Answer it in chat, as [Explain](#explain) describes. Address the specific confusion with a different explanation, example, or sketch. Then ask the card again in the same turn, through the question tool when you can call it. This applies also after the user closed the dialog.
 - **An answer that rejects the premise** removes the card. Go back to the goal and ask again from there.
 - **A partial answer** settles only its cards. Keep those answers and leave the other cards open.
 - **A constraint in a note** applies to later cards and to the plan. Record it.
@@ -262,7 +275,8 @@ Answer like: `4: 1, 5: 1`
 - Did you read, test, or measure each fact that a card uses, and name its source?
 - Does the round have 3 cards or fewer, and is each card complete in the chat?
 - Is each open decision a card, and not a line of plain text?
+- Is each question that needs an answer in the question tool? When you cannot call the tool, is it in chat, with numbers on the suggestions and on the actions of a permission?
 - Is each new term explained on the line where it first appears?
-- Does the round start with the new cards, and not with a summary of the round before?
+- Is each question with no answer from the round before in front of the new questions? Does the round start with no summary of the round before?
 - Is each line of the two case tables in "Cases" or "Out of scope", with its line number? Does the user see the two lists?
 - Does "Delivery" name the end state, the steps after it, and the model of each agent?
