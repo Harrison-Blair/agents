@@ -171,7 +171,9 @@ The rule for when Claude uses the pane is the section "Display area" of
 a plan, a review, or a comparison, and other text that is longer than about 15
 lines. The description of the tool gives Claude the procedure and the document
 folder of the project. The mod adds no text to the system prompt. Without the
-global instructions, Claude uses the pane only when you ask for it.
+global instructions, Claude uses the pane when you ask for it. The skills
+`interrogate` and `orchestrate` also show their plans and background
+documents there.
 
 A plan gets the title `Plan: <plan name>` and a section `Tasks` with one line
 `- [ ] <step>` for each step of the work. The description of the tool gives
