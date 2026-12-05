@@ -222,12 +222,13 @@ global instructions, Claude uses the pane only when you ask for it.
   place of the document: a table of the documents of the project that are not
   open as tabs, with the columns Document, Path, and Last shown. The document
   that was shown last is first. Each second row has a tinted background, and
-  the pointer highlights the row. A click anywhere on a row opens the document
-  as a tab at the right end, in view. A long list scrolls like a document, and
-  the selector opens at its top.
+  the pointer highlights the row. Each document uses 3 lines. A text that needs
+  more lines ends with `…` on line 3. A click anywhere on a row opens the
+  document as a tab at the right end, in view. A long list scrolls like a
+  document, and the selector opens at its top.
 - The Path column shows `~` for a file below the home folder (`HOME`, or
   `USERPROFILE` for a path with a drive), and else the complete path, with its
-  own separators. A long path continues on the next line of its row.
+  own separators. A long path continues on the next lines of its row.
 - The mod keeps the list of each project in its store, which all sessions
   share: the path, the tab title, and the time of the last show of each
   document. A file outside the project folder is in the list too. When the
@@ -292,8 +293,8 @@ global instructions, Claude uses the pane only when you ask for it.
     list. A later version of Claude Code can change this.
 - `/sidecar` always opens the pane: the document in view when the
   conversation has tabs, else the selector. A selector with no documents says
-  "No documents". The command runs at once, also while Claude works, and adds
-  no text to the conversation.
+  "No documents" in the center of the area below the tabs. The command runs at
+  once, also while Claude works, and adds no text to the conversation.
 - Ask Claude to change the tabs or the pane, for example "close the report
   tab", "put the plan first", "name that tab Design", or "close Sidecar".
   Claude uses the tool `tabs`, which makes one change for each call. It names

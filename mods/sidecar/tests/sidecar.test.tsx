@@ -581,6 +581,31 @@ test('with no document in the project, the command opens the pane, and the selec
 
 const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
 
+// The Box around the text "No documents".
+async function emptyOf(ui: Mount) {
+  const find = (node: Drawn | string): Drawn | undefined => {
+    if (typeof node === 'string') return undefined
+    if (node.type === 'Box' && (node.children ?? []).some(kid => typeof kid !== 'string' && kid.type === 'Text' && textOf(kid) === 'No documents')) return node
+    return (node.children ?? []).map(kid => find(kid as Drawn | string)).find(one => one !== undefined)
+  }
+  return find((await ui.drawn()) as Drawn)?.props
+}
+
+test('"No documents" is in the center of the area below the tab area, with no document and with all documents open', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  // A pane of 60 columns and 20 rows: the area below the tab area is 57 columns and 15 rows.
+  const center = { width: 57, height: 15, justifyContent: 'center', alignItems: 'center' }
+  await $.command.run(command(200))
+  const empty = await $.ui.mount(pane(60))
+  expect(await emptyOf(empty)).toEqual(center)
+  await empty.unmount()
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(60))
+  await press(ui, 'pick')
+  expect(await emptyOf(ui)).toEqual(center)
+  await ui.unmount()
+})
+
 test('the engine runs the command at once during a turn', async ($, on) => {
   const commands: unknown[] = []
   on('command.register', (_, e) => {
@@ -1043,6 +1068,33 @@ test('each second row of the selector has the tint', async ($, on) => {
   // The pointer highlights the whole row.
   expect((await rowsOf(again)).map(row => row.hover)).toEqual(Array(5).fill({ backgroundColor: '#3d3558' }))
   await again.unmount()
+})
+
+test('each document of the selector has 3 lines, and its title and path stop after 3 lines', async ($, on) => {
+  const long = `/home/u/${'archive/'.repeat(20)}plan.md`
+  const seen = engine(on, { [PLAN]: 'Text.', [long]: 'Text.' })
+  seen.store['documents -home-u-app'] = {
+    value: [{ path: long, title: 'A title that needs more than three lines in its column', shown: 1 }, { path: PLAN, title: 'Plan', shown: 0 }],
+    version: 1,
+  }
+  await $.command.run(command(200))
+  const ui = await $.ui.mount(pane(60))
+  // The Box of each row, and the props of the Text of each column.
+  const rows: [unknown, unknown[]][] = []
+  const walk = (node: Drawn | string) => {
+    if (typeof node === 'string') return
+    const kids = (node.children ?? []) as Drawn[]
+    if (node.props?.columnGap !== undefined && kids.some(kid => JSON.stringify(kid).includes('"key":"pick '))) {
+      const columns = kids.filter(kid => kid.props?.position !== 'absolute').map(kid => (kid.children?.[0] as Drawn | undefined)?.props?.maxLines)
+      rows.push([node.props?.height, columns])
+      return
+    }
+    kids.forEach(walk)
+  }
+  walk((await ui.drawn()) as Drawn)
+  // Claude Code ends the third line of a longer text with "…". The date has one line.
+  expect(rows).toEqual([[3, [3, 3, undefined]], [3, [3, 3, undefined]]])
+  await ui.unmount()
 })
 
 test('a document whose file cannot be read leaves the list of the project when the selector opens', async ($, on) => {
@@ -1914,31 +1966,30 @@ test('in the full window, the keys of the selector rows choose a row with Up and
   await ui.unmount()
 })
 
-test('a row that the keys choose comes completely into view, also a row of two lines', async ($, on) => {
+test('a row that the keys choose comes completely into view: each row has 3 lines', async ($, on) => {
   const entries = Array.from({ length: 20 }, (_, index) => ({ path: `${FOLDER}/doc${index}.md`, title: `Doc ${index}`, shown: index }))
   const seen = engine(on, Object.fromEntries(entries.map(one => [one.path, 'Text.'])))
   seen.store['documents -home-u-app'] = { value: entries, version: 1 }
   await $.command.run(command(200))
   const ui = await $.ui.mount(fullPane(100))
-  // Each row has two lines: the header row and the line, then 40 rows. The window shows 15 rows.
-  for (const one of entries) await ui.post({ rows: 2 }, { in: `pick ${one.path}` })
-  await ui.post({ rows: 42 }, { in: 'pane-ruler' })
+  // The header row and the line, then 20 rows of 3 lines: 62 rows. The window shows 15 rows.
+  await ui.post({ rows: 62 }, { in: 'pane-ruler' })
   // The first key puts the keys on row 0.
   await ring($, 'keys-rows')
   await stopKey(ui, 'up', 'keys-rows')
   expect(await topOf(ui)).toBe(0)
-  // Row 6 is on rows 14 and 15: the first row in view is 1.
-  for (let step = 0; step < 6; step++) await stopKey(ui, 'down', 'keys-rows')
-  expect(await topOf(ui)).toBe(1)
-  // Row 9 is on rows 20 and 21.
+  // Row 4 is on rows 14 to 16: the first row in view is 2.
+  for (let step = 0; step < 4; step++) await stopKey(ui, 'down', 'keys-rows')
+  expect(await topOf(ui)).toBe(2)
+  // Row 7 is on rows 23 to 25.
   for (let step = 0; step < 3; step++) await stopKey(ui, 'down', 'keys-rows')
-  expect(await topOf(ui)).toBe(7)
-  // Up to row 2, on rows 6 and 7.
-  for (let step = 0; step < 7; step++) await stopKey(ui, 'up', 'keys-rows')
-  expect(await topOf(ui)).toBe(6)
+  expect(await topOf(ui)).toBe(11)
+  // Up to row 1, on rows 5 to 7.
+  for (let step = 0; step < 6; step++) await stopKey(ui, 'up', 'keys-rows')
+  expect(await topOf(ui)).toBe(5)
   // A row in view does not move the list.
   await stopKey(ui, 'down', 'keys-rows')
-  expect(await topOf(ui)).toBe(6)
+  expect(await topOf(ui)).toBe(5)
   await ui.unmount()
 })
 
@@ -2313,30 +2364,29 @@ test('after a scroll, the chosen row is a row that is completely in view', async
   seen.store['documents -home-u-app'] = { value: entries, version: 1 }
   await $.command.run(command(200))
   const ui = await $.ui.mount(fullPane(100))
-  // Rows 0 to 9 have one line, rows 10 to 19 two lines: 2 + 10 + 20 = 32 rows. The window shows 15 rows.
-  for (const [index, one] of entries.entries()) await ui.post({ rows: index < 10 ? 1 : 2 }, { in: `pick ${one.path}` })
-  await ui.post({ rows: 32 }, { in: 'pane-ruler' })
+  // Row i is on rows 2 + 3 i to 4 + 3 i: 2 + 60 = 62 rows. The window shows 15 rows.
+  await ui.post({ rows: 62 }, { in: 'pane-ruler' })
   const chosen = async () => (await rowsOf(ui)).findIndex(one => one.background === '#3d3558')
   await ring($, 'keys-rows')
   expect(await chosen()).toBe(0)
-  // PageDown: rows 13 to 27 are in view. Row 0 went out above: row 11 (rows 14 and 15) is the first row in view.
+  // PageDown: rows 13 to 27 are in view. Row 0 went out above: row 4 (rows 14 to 16) is the first row in view.
   await stopKey(ui, 'pagedown', 'keys-rows')
   expect(await topOf(ui)).toBe(13)
-  expect(await chosen()).toBe(11)
+  expect(await chosen()).toBe(4)
   // Down goes on from there.
   await stopKey(ui, 'down', 'keys-rows')
-  expect(await chosen()).toBe(12)
-  // Home: rows 0 to 14 are in view. Row 12 (rows 16 and 17) went out below: row 10 (rows 12 and 13) is the last
-  // row completely in view, because row 11 is on rows 14 and 15.
+  expect(await chosen()).toBe(5)
+  // Home: rows 0 to 14 are in view. Row 5 (rows 17 to 19) went out below: row 3 (rows 11 to 13) is the last
+  // row completely in view, because row 4 is on rows 14 to 16.
   await stopKey(ui, 'home', 'keys-rows')
   expect(await topOf(ui)).toBe(0)
-  expect(await chosen()).toBe(10)
-  // The bar moves the list to row 17, the end: rows 17 to 31. Row 10 went out above: row 13 (rows 18 and 19) is first.
-  await ui.post({ top: 17 }, { in: 'pane-bar' })
-  expect(await chosen()).toBe(13)
+  expect(await chosen()).toBe(3)
+  // The bar moves the list to row 47, the end: rows 47 to 61. Row 3 went out above: row 15 (rows 47 to 49) is first.
+  await ui.post({ top: 47 }, { in: 'pane-bar' })
+  expect(await chosen()).toBe(15)
   // Enter opens the chosen row, which the person sees.
   await stopKey(ui, 'return', 'keys-rows')
-  expect(await inView(ui)).toEqual(['Doc 13'])
+  expect(await inView(ui)).toEqual(['Doc 15'])
   await ui.unmount()
 })
 
