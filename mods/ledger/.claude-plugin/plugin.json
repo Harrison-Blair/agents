@@ -1,0 +1,8 @@
+{
+  "name": "ledger",
+  "description": "Show the task lists of agents in a frame above the prompt",
+  "author": {
+    "name": "Harrison Blair"
+  },
+  "types": "./types/index.d.ts"
+}
