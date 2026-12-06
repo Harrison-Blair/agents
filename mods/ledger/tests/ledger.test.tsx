@@ -85,6 +85,13 @@ function thirty(marks: Record<number, string>, notes: Record<number, string> = {
 type Entry = string | { kind: 'dir' | 'other'; text?: string }
 
 // Stands for Claude Code: the session, the file system, and the clock. Records each write and remove of a file.
+// On Windows the engine gives a hook the path in the form of the system: a drive and backslashes, as C:\\tmp\\a.
+// The stand-in compares that path in the form of the test paths. A path with no drive stays as it is,
+// so a wrong separator from the mod still fails on Linux and macOS.
+function normal(path: string) {
+  return /^[A-Za-z]:\\/.test(path) ? path.slice(2).replaceAll('\\', '/') : path
+}
+
 function engine(on: On, files: Record<string, Entry>) {
   const seen = {
     scratchpad: DIR as string | undefined,
@@ -102,13 +109,14 @@ function engine(on: On, files: Record<string, Entry>) {
     value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl', ...(seen.scratchpad ? { scratchpadDir: seen.scratchpad } : {}) },
   }))
   on('fs.list', async (_, e) => {
+    const path = normal(e.path)
     seen.lists += 1
-    if (seen.hold && e.path === LEDGER) {
+    if (seen.hold && path === LEDGER) {
       seen.reached()
       await seen.hold
     }
-    if (!seen.folders.has(e.path)) return { deny: `ENOENT: no such file or directory, scandir '${e.path}'` }
-    const prefix = `${e.path}/`
+    if (!seen.folders.has(path)) return { deny: `ENOENT: no such file or directory, scandir '${e.path}'` }
+    const prefix = `${path}/`
     const value = Object.entries(seen.files)
       .filter(([path]) => path.startsWith(prefix) && !path.slice(prefix.length).includes('/'))
       .map(([path, entry]) => {
@@ -119,18 +127,19 @@ function engine(on: On, files: Record<string, Entry>) {
     return { value }
   })
   on('fs.read', (_, e) => {
-    const entry = seen.files[e.path]
+    const path = normal(e.path)
+    const entry = seen.files[path]
     // A read follows a symbolic link to its text.
     const text = typeof entry === 'string' ? entry : entry?.text
-    if (text === undefined || seen.failing.has(e.path)) return { deny: `ENOENT: no such file or directory, open '${e.path}'` }
+    if (text === undefined || seen.failing.has(path)) return { deny: `ENOENT: no such file or directory, open '${e.path}'` }
     return { value: text }
   })
   on('fs.write', (_, e) => {
-    seen.changes.push(`write ${e.path}`)
+    seen.changes.push(`write ${normal(e.path)}`)
     return { value: undefined }
   })
   on('fs.remove', (_, e) => {
-    seen.changes.push(`remove ${e.path}`)
+    seen.changes.push(`remove ${normal(e.path)}`)
     return { value: undefined }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
