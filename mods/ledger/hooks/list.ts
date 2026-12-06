@@ -66,14 +66,56 @@ const BEFORE = 3
 const BETWEEN = 4
 const AFTER = 2
 
+// The width of a text in characters.
+function charactersOf(text: string) {
+  return [...text].length
+}
+
+// The cells of a text as Claude Code counts them above a dialog. Each value comes from a probe of the test kit
+// of Claude Code 2.1.334 and 2.1.337. A count that is too high only cuts a text early.
+// An emoji sequence is 2 cells. In another cluster, each character counts: 2 for a wide character, else 0 for a
+// control or an invisible character, else 1. After the first character of a cluster, a mark that does not take
+// space (as the accent in a decomposed é or the voicing mark in a decomposed が) and a Hangul vowel or final
+// consonant count 0.
+const CLUSTERS = new Intl.Segmenter()
+const EMOJI = /^\p{RGI_Emoji}$/v
+const WIDE =
+  /[\u1100-\u115F\u17A4\u17D8\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E3A\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{1B2FF}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{1F93B}\u{1F946}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\p{Emoji_Modifier_Base}\p{Regional_Indicator}]/u
+const INVISIBLE = /[[\p{Cc}\p{Default_Ignorable_Code_Point}]--[\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
+const JOINED = /[[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Mn}\p{Me}\u1160-\u11FF\uD7B0-\uD7FF]--[\u115F\u20E3\u3164\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
+export function cellsOf(text: string) {
+  let count = 0
+  for (const { segment } of CLUSTERS.segment(text)) {
+    if (EMOJI.test(segment)) {
+      count += 2
+      continue
+    }
+    let isFirst = true
+    for (const one of segment) {
+      count += !isFirst && JOINED.test(one) ? 0 : one === '\u2E3B' ? 3 : WIDE.test(one) ? 2 : INVISIBLE.test(one) ? 0 : 1
+      isFirst = false
+    }
+  }
+  return count
+}
+
+// The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits.
+export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+  if (widthOf(text) <= width) return text
+  const chars = [...text]
+  let count = 0
+  while (count < chars.length && widthOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
+  return count === 0 && widthOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
+}
+
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
 // The names show from the first while they fit, then `+n`. The name in view takes the place of the last name that shows.
 // When the name in view with its count and `+n` is wider than the top line, the name in view is cut more. It ends with `…`.
-// The width of a label is its count of characters: the API of Claude Code has no function for the cells of a text.
-export function namesOf(labels: string[], view: number, columns: number) {
+// `widthOf` gives the width of a label: in the band, its count of characters. `after` is the width after the names.
+export function namesOf(labels: string[], view: number, columns: number, widthOf = charactersOf, after = AFTER) {
   const width = (shown: number[], hidden: number) =>
-    BEFORE + shown.reduce((sum, index) => sum + [...(labels[index] ?? '')].length, 0) + BETWEEN * (shown.length - 1) +
-    (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0) + AFTER
+    BEFORE + shown.reduce((sum, index) => sum + widthOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
+    (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0) + after
   const all = labels.map((_, index) => index)
   if (width(all, 0) <= columns) return { shown: all, hidden: 0, labels }
   for (let count = labels.length - 1; count > 1; count--) {
@@ -86,9 +128,9 @@ export function namesOf(labels: string[], view: number, columns: number) {
   if (over <= 0) return { shown: [view], hidden, labels }
   const label = labels[view] as string
   const at = label.lastIndexOf(' ')
-  const name = [...label.slice(0, at)]
+  const name = label.slice(0, at)
   const cut = [...labels]
-  cut[view] = name.slice(0, name.length - over - 1).join('') + '…' + label.slice(at)
+  cut[view] = cutTo(name, widthOf(name) - over, widthOf) + label.slice(at)
   return { shown: [view], hidden, labels: cut }
 }
 
@@ -102,14 +144,22 @@ export function nextHidden(count: number, shown: number[], view: number) {
 // the line `↑ n more` (up > 0), and the line `↓ n more, m in progress` (down > 0).
 export type Part = { start: number; end: number; up: number; down: number; doing: number }
 
-// The part of the rows that a body of `lines` lines shows.
-export function partOf(marks: Mark[], lines: number): Part {
+// The part of the rows that a body of `lines` lines shows. A row uses the lines that `costs` gives, else 1 line.
+// The lines `↑ n more` and `↓ n more` use 1 line each.
+export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part {
   const count = marks.length
   const doingIn = (from: number, to: number) => marks.slice(from, to).filter(mark => mark === 'doing').length
+  const costIn = (from: number, to: number) => marks.slice(from, to).reduce((sum, _, at) => sum + (costs[from + at] ?? 1), 0)
+  // The end of the rows from `start` that fit in `room` lines.
+  const endOf = (start: number, room: number) => {
+    let end = start
+    while (end < count && costIn(start, end + 1) <= room) end++
+    return end
+  }
   const part = (start: number, end: number, hasUp: boolean): Part => ({
     start, end, up: hasUp ? start : 0, down: count - end, doing: doingIn(end, count),
   })
-  if (count <= lines) return part(0, count, false)
+  if (costIn(0, count) <= lines) return part(0, count, false)
   // The row in focus: the first row in progress, else the first row that is not done, else the last row.
   let focus = marks.indexOf('doing')
   if (focus < 0) focus = marks.findIndex(mark => mark !== 'done')
@@ -117,8 +167,8 @@ export function partOf(marks: Mark[], lines: number): Part {
   // The part from `start`, with the line `↑ n more` when `hasUp` and rows are above.
   const from = (start: number, hasUp: boolean) => {
     const up = hasUp && start > 0 ? 1 : 0
-    if (start + lines - up >= count) return part(start, count, up > 0)
-    return part(start, start + lines - up - 1, up > 0)
+    if (costIn(start, count) <= lines - up) return part(start, count, up > 0)
+    return part(start, endOf(start, lines - up - 1), up > 0)
   }
   const shows = (one: Part) => one.start <= focus && focus < one.end
   // A small body loses parts until the row in focus shows: the rows above it, `↑ n more`, `↓ n more`.
@@ -139,7 +189,45 @@ export function partOf(marks: Mark[], lines: number): Part {
     if (doingIn(one.start, one.end) > doingIn(best.start, best.end)) best = one
   }
   // A body that shows the last row and has lines left starts at an earlier row.
-  const used = best.end - best.start + (best.up > 0 ? 1 : 0) + (best.down > 0 ? 1 : 0)
-  if (best.end === count && used < lines) return part(count - lines + 1, count, true)
+  const used = costIn(best.start, best.end) + (best.up > 0 ? 1 : 0) + (best.down > 0 ? 1 : 0)
+  if (best.end === count && used < lines) {
+    let start = count
+    while (start > 0 && costIn(start - 1, count) <= lines - 1) start--
+    return part(start, count, true)
+  }
   return best
+}
+
+// The frame above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells.
+// It refuses a tree of more than 12 rows: the top line, the bottom line, and a body of 10 rows.
+// A line is at most 39 cells (1 row). A row with a note is at most 79 cells (2 rows).
+export const DIALOG_LINES = 10
+export const LINE_CELLS = 39
+export const NOTE_CELLS = 79
+// The indent stops at 8 levels.
+export const DIALOG_LEVELS = 8
+
+// A line of the body above a dialog: a task row, or the line `↑ n more` or `↓ n more`.
+export type DialogLine = { kind: 'row'; indent: string; mark: Mark; text: string; note: string } | { kind: 'more'; text: string }
+// The frame above a dialog: the names of the top line with the name in view, `+n` or '', and the body.
+export type Dialog = { names: { label: string; isView: boolean }[]; more: string; body: DialogLine[] }
+
+// The frame above a dialog for the lists, with the list at index `view` in view.
+// A body line starts with "│ ". A task row has the indent, the mark (1 cell), and a space before the text, and "  " before the note.
+export function dialogOf(lists: List[], view: number): Dialog {
+  const { shown, hidden, labels } = namesOf(lists.map(labelOf), view, LINE_CELLS, cellsOf, 0)
+  const list = lists[view] as List
+  const rows = list.rows.map(row => {
+    const indent = '  '.repeat(Math.min(row.level, DIALOG_LEVELS))
+    const before = cellsOf(`│ ${indent}□ `)
+    const note = row.note === '' ? '' : cutTo(row.note, NOTE_CELLS - before - 2)
+    const room = note === '' ? LINE_CELLS - before : NOTE_CELLS - before - 2 - cellsOf(note)
+    return { kind: 'row' as const, indent, mark: row.mark, text: cutTo(row.text, room), note }
+  })
+  const part = partOf(list.rows.map(row => row.mark), DIALOG_LINES, rows.map(row => (row.note === '' ? 1 : 2)))
+  const body: DialogLine[] = []
+  if (part.up > 0) body.push({ kind: 'more', text: `↑ ${part.up} more` })
+  body.push(...rows.slice(part.start, part.end))
+  if (part.down > 0) body.push({ kind: 'more', text: `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}` })
+  return { names: shown.map(at => ({ label: labels[at] as string, isView: at === view })), more: hidden > 0 ? `+${hidden}` : '', body }
 }

@@ -436,6 +436,29 @@ in progress, and which agent and model does it.
   the row in focus.
 - With Sidecar, the frame is in the chat column beside the pane, or below the
   box of Sidecar above the prompt. The two mods do not depend on each other.
+- While a question dialog (the tool `AskUserQuestion`) or a permission prompt
+  is open, the frame above the prompt is not on screen. Then the ledger draws an
+  open frame of the list in view above the dialog. It has no right edge and no
+  buttons, and it uses at most 12 rows: the top line, 10 rows for the body, and
+  the bottom line `╰─`. A line is at most 39 cells. A row with a note is at
+  most 79 cells and uses 2 rows. The note shows whole, and the task text is cut
+  with `…`. Only a note that is too long for the row is cut. The indent stops
+  at 8 levels. The window of the rows follows the same rule as in the band. While
+  you have collapsed the band, no frame shows above a dialog.
+
+```text
+╭─ Tasks 9/30 ── Review notes 0/2
+│ ↑ 7 more
+│ ✔ Task 8
+│ ✔ Task 9
+│ ● Draw the task list and its  builder-1 (sonnet-5-5)
+│ □ Task 11
+│ □ Task 12
+│ □ Task 13
+│ □ Task 14
+│ ↓ 16 more
+╰─
+```
 
 Limits:
 
@@ -447,8 +470,24 @@ Limits:
   tests of the mod also run on macOS and Windows in CI.
 - An emptied file stays in the scratchpad directory. The operating system can
   clear that directory after a restart.
+- Above a permission prompt on the normal screen, Claude Code keeps the first
+  frame: it does not change while the prompt is open, and it stays in the
+  scroll history after you answer. A list that an agent wrote less than 1 second
+  before the prompt is not in it.
+- In fullscreen, a permission prompt shows the frame only in the rows that the
+  view leaves blank. With no blank row, no frame shows.
+- A terminal that is shorter than the frame and the dialog, or narrower than 39
+  columns, can cut the frame. In a narrow terminal the note can be cut at the
+  edge.
+- Plan approval and the other dialogs of Claude Code, for example trust and MCP
+  approval, are not tested. A confirmation that Claude Code draws as a question
+  dialog shows the frame too.
+- When another plugin also draws above the same dialog, Claude Code refuses
+  both trees, and no frame shows.
 - Not handled: the desktop app, VS Code, and mobile; a symbolic link as a list
-  file; a list file larger than 4 MiB.
+  file; a list file larger than 4 MiB; a task text or a list name that starts
+  with a combining mark: Claude Code refuses the frame, in the band and above a
+  dialog.
 
 ### Theme
 

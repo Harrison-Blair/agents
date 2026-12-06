@@ -1266,3 +1266,382 @@ test('C57: "## Tasks", "#Tasks", and "# " give the file name; prose before "# Ta
   expect(await namesOf(ui)).toEqual(['f0 0/1', 'f1 0/1', 'f2 0/1', 'Tasks 0/1', 'Two spaces 0/1', 'f5 0/1', 'f6 0/1', '2. Plan 0/1', 'f8 0/1', 'f9 0/1'])
   await ui.unmount()
 })
+
+// The frame above a dialog: the question dialog (AskUserQuestion) and the permission prompt (Ask).
+// The kit refuses a tree of more than 12 rows above the question dialog, as Claude Code counts them:
+// 1 row for each Text and 1 more for each 40 cells. So each mount of the question dialog also checks the widths.
+const QUESTION = { plugin: 'ledger', surface: 'terminal', component: 'AskUserQuestion', props: { tool: 'AskUserQuestion', questions: [] } } as const
+const PERMISSION = { plugin: 'ledger', surface: 'terminal', component: 'Ask', props: { tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' } } as const
+const DIALOGS = [QUESTION, PERMISSION] as const
+type Dialog = Mounted<'terminal', 'AskUserQuestion'> | Mounted<'terminal', 'Ask'>
+
+// The lines of the frame above a dialog, or none when the hook drew the dialog alone.
+// The dialog is the last child, once. Each other child is one Text, one line.
+async function linesOf(ui: Dialog) {
+  const root = (await ui.drawn()) as Node
+  if (root.type === 'engine') return []
+  // The frame is above the dialog: the wrapper lays out its children in a column.
+  expect(root.props?.flexDirection).toBe('column')
+  const children = root.children ?? []
+  expect(children.filter(child => (child as Node).type === 'engine').length).toBe(1)
+  expect((children.at(-1) as Node).type).toBe('engine')
+  const lines = children.slice(0, -1) as Node[]
+  for (const line of lines) expect(line.type).toBe('Text')
+  return lines.map(textOf)
+}
+
+// The Result sketch of the plan above the question dialog: list "Tasks", 30 rows, row 10 in progress.
+const RESULT_DIALOG = [
+  '╭─ Tasks 9/30 ── Review notes 0/2',
+  '│ ↑ 7 more',
+  '│ ✔ Task 8',
+  '│ ✔ Task 9',
+  '│ ● Draw the task list and its  builder-1 (sonnet-5-5)',
+  '│ □ Task 11',
+  '│ □ Task 12',
+  '│ □ Task 13',
+  '│ □ Task 14',
+  '│ ↓ 16 more',
+  '╰─',
+]
+const RESULT_FILE = thirty({ 1: 'x', 2: 'x', 3: 'x', 4: 'x', 5: 'x', 6: 'x', 7: 'x', 8: 'x', 9: 'x', 10: '~' }, { 10: 'builder-1 (sonnet-5-5)' })
+  .replace('Task 10 ::', 'Draw the task list and its ::')
+
+// A list of rows with the given texts, each at level 0 and open.
+function rowsOf(texts: string[]) {
+  return ['# Tasks', ...texts.map(text => `- [ ] ${text}`)].join('\n')
+}
+
+test('Result: the question dialog and the permission prompt show the frame of the sketch above the dialog', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: RESULT_FILE, [`${LEDGER}/x-review.md`]: REVIEW })
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect(await linesOf(ui)).toEqual(RESULT_DIALOG)
+    // The name in view is bold, the other name is dim. The marks have the colors of the band.
+    const texts = await ui.findAll({ type: 'Text' })
+    expect(texts.find(one => one.text === 'Tasks 9/30')?.props).toMatchObject({ bold: true, dimColor: false })
+    expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: false, dimColor: true })
+    expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success'])
+    expect(texts.find(one => one.text === '●')?.props.color).toBe('warning')
+    expect(texts.find(one => one.text === 'Draw the task list and its  builder-1 (sonnet-5-5)')?.props).toMatchObject({ bold: true, dimColor: false })
+    await ui.unmount()
+  }
+})
+
+test('C1: no list, no ledger folder, no scratchpad, or -p: each dialog shows alone', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/notes.md`]: '# Notes\n\nNo task line.\n' })
+  await started($)
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+  seen.folders.clear()
+  await clock.advance(1000)
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+  seen.folders.add(LEDGER)
+  seen.files[`${LEDGER}/tasks.md`] = TASKS
+  seen.scratchpad = undefined
+  await clock.advance(1000)
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+})
+
+test('C1: a run with -p shows each dialog alone', async ($, on) => {
+  const { clock } = engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  await $.session.start({ cwd: '/home/u/app', surface: null, isInteractive: false })
+  await clock.advance(3000)
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+})
+
+test('C1: with or without a viewport, and for a forwarded ask, the frame shows the lists of this session', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: REVIEW })
+  await started($)
+  const frame = ['╭─ Review notes 0/2', '│ □ Check the names', '│ □ Check the colors', '╰─']
+  const viewport = { columns: 30, rows: 20 }
+  for (const dialog of [
+    QUESTION, PERMISSION, { ...QUESTION, viewport }, { ...PERMISSION, viewport },
+    { ...PERMISSION, props: { ...PERMISSION.props, reason: 'builder-2 asks to run ls', plugin: 'other' } },
+  ]) {
+    expect(await linesOf(await $.ui.mount(dialog))).toEqual(frame)
+  }
+})
+
+test('C2: 10 body lines of 39 cells show; a text 1 cell longer is cut to 39 cells with …', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: rowsOf(Array(10).fill('x'.repeat(35))) })
+  await started($)
+  // "│ □ " (4) and 35 cells of text: 39 cells.
+  let ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(Array(10).fill(`│ □ ${'x'.repeat(35)}`))
+  await ui.unmount()
+  seen.files[`${LEDGER}/tasks.md`] = rowsOf(Array(10).fill('x'.repeat(36)))
+  await clock.advance(1000)
+  ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(Array(10).fill(`│ □ ${'x'.repeat(34)}…`))
+  await ui.unmount()
+})
+
+test('C3: emoji, ⚠️, fullwidth and CJK characters are 2 cells; ✔ and halfwidth ｱ are 1 cell; the rows are cut by cells', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/tasks.md`]: rowsOf([
+      '✅ Build done',
+      '✅'.repeat(18),
+      'a' + '✅'.repeat(17),
+      '⚠️'.repeat(18),
+      'Ａ'.repeat(18),
+      '漢'.repeat(18),
+      'a' + '漢'.repeat(17),
+      '❌⭐'.repeat(9),
+      '✔'.repeat(36),
+      'ｱ'.repeat(36),
+    ]),
+  })
+  await started($)
+  // The text has 35 cells: 17 wide characters and …, or 'a' and 17 wide characters, or 35 narrow characters and ….
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([
+    '│ □ ✅ Build done',
+    `│ □ ${'✅'.repeat(17)}…`,
+    `│ □ a${'✅'.repeat(17)}`,
+    `│ □ ${'⚠️'.repeat(17)}…`,
+    `│ □ ${'Ａ'.repeat(17)}…`,
+    `│ □ ${'漢'.repeat(17)}…`,
+    `│ □ a${'漢'.repeat(17)}`,
+    `│ □ ${'❌⭐'.repeat(8)}❌…`,
+    `│ □ ${'✔'.repeat(34)}…`,
+    `│ □ ${'ｱ'.repeat(34)}…`,
+  ])
+  await ui.unmount()
+})
+
+test('C3: a watch and a victory hand with the text selector U+FE0E are 2 cells; the selector is 0 cells', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: rowsOf(Array(5).fill('⌚\uFE0E'.repeat(18)).concat(Array(5).fill('✌\uFE0E'.repeat(18)))) })
+  await started($)
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([
+    ...Array(5).fill(`│ □ ${'⌚\uFE0E'.repeat(17)}…`),
+    ...Array(5).fill(`│ □ ${'✌\uFE0E'.repeat(17)}…`),
+  ])
+  await ui.unmount()
+})
+
+// Decomposed text (NFD), as in a copied file name: an accent or a voicing mark after its letter is 0 cells,
+// and a Hangul vowel or final consonant after its first consonant is 0 cells.
+const FRENCH = 'Vérifier les résultats de phase 2 !'.normalize('NFD')
+const TEAM = 'équipe-intégration-vérification-de-la-version (opus-5-5)'.normalize('NFD')
+
+test('C3: decomposed text: 10 rows of 35 cells show whole; one cell more is cut', async ($, on) => {
+  // A zero width space is 0 cells.
+  const space = String.fromCodePoint(0x200b)
+  const exact = [...Array(7).fill(FRENCH), `ab${space}`.repeat(17) + 'a', ('が'.repeat(17) + 'a').normalize('NFD'), ('한'.repeat(17) + 'a').normalize('NFD')]
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: rowsOf(exact) })
+  await started($)
+  let ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(exact.map(text => `│ □ ${text}`))
+  await ui.unmount()
+  seen.files[`${LEDGER}/tasks.md`] = rowsOf(exact.map(text => `${text}x`))
+  await clock.advance(1000)
+  ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([
+    ...Array(7).fill(`│ □ ${'Vérifier les résultats de phase 2 …'.normalize('NFD')}`),
+    `│ □ ${`ab${space}`.repeat(17)}…`,
+    `│ □ ${('が'.repeat(17) + '…').normalize('NFD')}`,
+    `│ □ ${('한'.repeat(17) + '…').normalize('NFD')}`,
+  ])
+  await ui.unmount()
+})
+
+test('C7: a decomposed note of 56 cells at level 8 keeps the task X and the whole model in 79 cells', async ($, on) => {
+  const row = (task: string) => `${'  '.repeat(8)}- [ ] ${task} :: ${TEAM}`
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: ['# Tasks', ...Array(5).fill(row('X'))].join('\n') })
+  await started($)
+  // "│ " (2), 16 spaces, "□ " (2), "X" (1), "  " (2), note (56): 79 cells.
+  let ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(Array(5).fill(`│ ${' '.repeat(16)}□ X  ${TEAM}`))
+  await ui.unmount()
+  // A task of 2 cells is 1 cell too long: it is cut to "…", and the note stays whole.
+  seen.files[`${LEDGER}/tasks.md`] = ['# Tasks', ...Array(5).fill(row('XY'))].join('\n')
+  await clock.advance(1000)
+  ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(Array(5).fill(`│ ${' '.repeat(16)}□ …  ${TEAM}`))
+  await ui.unmount()
+})
+
+test('C4: a list name of 20 CJK characters is cut by cells in the top line', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: `# ${'名'.repeat(20)}\n${rowsOf(Array(10).fill('a')).replace('# Tasks\n', '')}` })
+  await started($)
+  // "╭─ " (3), 15 characters (30), "…" (1), " 0/10" (5): 39 cells.
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui))[0]).toBe(`╭─ ${'名'.repeat(15)}… 0/10`)
+  await ui.unmount()
+})
+
+test('C4: a name that fills the top line exactly is not cut; one cell more cuts it', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: `# ${'名'.repeat(15)}x\n${rowsOf(Array(10).fill('a')).replace('# Tasks\n', '')}` })
+  await started($)
+  // "╭─ " (3), 15 characters and x (31), " 0/10" (5): 39 cells.
+  let ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui))[0]).toBe(`╭─ ${'名'.repeat(15)}x 0/10`)
+  await ui.unmount()
+  // With xx the name has 32 cells: it is cut to 31 cells, 15 characters and ….
+  seen.files[`${LEDGER}/tasks.md`] = seen.files[`${LEDGER}/tasks.md`]!.toString().replace('x\n', 'xx\n')
+  await clock.advance(1000)
+  ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui))[0]).toBe(`╭─ ${'名'.repeat(15)}… 0/10`)
+  await ui.unmount()
+})
+
+test('C5: the lists Tasks 9/30 and Release checklist 0/4 both show in the top line, with no +1', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/a.md`]: RESULT_FILE,
+    [`${LEDGER}/b.md`]: '# Release checklist\n- [ ] One\n- [ ] Two\n- [ ] Three\n- [ ] Four\n',
+  })
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect((await linesOf(ui))[0]).toBe('╭─ Tasks 9/30 ── Release checklist 0/4')
+    await ui.unmount()
+  }
+})
+
+test('C5: three lists that do not fit show +n in 39 cells', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/a.md`]: RESULT_FILE,
+    [`${LEDGER}/b.md`]: '# Release checklist\n- [ ] One\n- [ ] Two\n- [ ] Three\n- [ ] Four\n',
+    [`${LEDGER}/c.md`]: '# C\n- [ ] c\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui))[0]).toBe('╭─ Tasks 9/30 ── +2')
+  await ui.unmount()
+})
+
+test('C6: 30 rows with 2 rows in progress below the window: ↓ n more, 2 in progress', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: thirty({ 3: '~', 25: '~', 28: '~' }) })
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect(await linesOf(ui)).toEqual([
+      '╭─ Tasks 0/30',
+      '│ □ Task 1',
+      '│ □ Task 2',
+      '│ ● Task 3',
+      '│ □ Task 4',
+      '│ □ Task 5',
+      '│ □ Task 6',
+      '│ □ Task 7',
+      '│ □ Task 8',
+      '│ □ Task 9',
+      '│ ↓ 21 more, 2 in progress',
+      '╰─',
+    ])
+    await ui.unmount()
+  }
+})
+
+const COORDINATOR = 'agents-coordinator (opus-5-5)'
+
+test('C7: 5 rows with a note of 29 cells fill the body: the text gets the 44 cells left, and each line is 79 cells', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: rowsOf(Array(5).fill(`${'x'.repeat(44)} :: ${COORDINATOR}`)) })
+  await started($)
+  // "│ □ " (4), text (44), "  " (2), note (29): 79 cells.
+  let ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(Array(5).fill(`│ □ ${'x'.repeat(44)}  ${COORDINATOR}`))
+  await ui.unmount()
+  seen.files[`${LEDGER}/tasks.md`] = rowsOf(Array(5).fill(`${'x'.repeat(45)} :: ${COORDINATOR}`))
+  await clock.advance(1000)
+  ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual(Array(5).fill(`│ □ ${'x'.repeat(43)}…  ${COORDINATOR}`))
+  await ui.unmount()
+})
+
+test('C7: a sixth row with a note does not fit: 4 rows and ↓ 2 more', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: rowsOf(Array(6).fill(`Task :: ${COORDINATOR}`)) })
+  await started($)
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([...Array(4).fill(`│ □ Task  ${COORDINATOR}`), '│ ↓ 2 more'])
+  await ui.unmount()
+})
+
+test('C7: the text is cut to nothing first; a note too long for the row alone is cut to 79 cells with …', async ($, on) => {
+  const { seen, clock } = engine(on, {
+    [`${LEDGER}/tasks.md`]: rowsOf([
+      // A note of 72 cells: 1 cell is left for the text, which is cut to "…".
+      `Task :: ${'n'.repeat(72)}`,
+      // A note of 73 cells: no cell is left for the text.
+      `Task :: ${'n'.repeat(73)}`,
+      // A note of 74 cells: the note is cut to 73 cells.
+      `Task :: ${'n'.repeat(74)}`,
+    ]) + `\n${'  '.repeat(8)}- [ ] Task :: ${'n'.repeat(57)}\n${'  '.repeat(8)}- [ ] Task :: ${'n'.repeat(58)}`,
+  })
+  await started($)
+  let ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([
+    `│ □ …  ${'n'.repeat(72)}`,
+    `│ □   ${'n'.repeat(73)}`,
+    `│ □   ${'n'.repeat(72)}…`,
+    // At level 8 a note of 57 cells fits with no text; a note of 58 cells is cut.
+    `│ ${'  '.repeat(8)}□   ${'n'.repeat(57)}`,
+    `│ ${'  '.repeat(8)}□   ${'n'.repeat(56)}…`,
+  ])
+  await ui.unmount()
+  // A note of 205 characters, as in the band test C37.
+  seen.files[`${LEDGER}/tasks.md`] = rowsOf([`Task :: ${'n'.repeat(205)}`])
+  await clock.advance(1000)
+  ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([`│ □   ${'n'.repeat(72)}…`])
+  await ui.unmount()
+})
+
+test('C8: a row at level 30 has the indent of 8 levels; its text is cut to the 19 cells left', async ($, on) => {
+  const deep = `${'  '.repeat(30)}- [ ] ${'x'.repeat(20)}`
+  const fits = `${'  '.repeat(30)}- [ ] ${'x'.repeat(19)}`
+  engine(on, { [`${LEDGER}/tasks.md`]: ['# Tasks', ...Array(5).fill(deep), ...Array(5).fill(fits)].join('\n') })
+  await started($)
+  // "│ " (2), 16 spaces, "□ " (2), text (19): 39 cells.
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui)).slice(1, -1)).toEqual([
+    ...Array(5).fill(`│ ${' '.repeat(16)}□ ${'x'.repeat(18)}…`),
+    ...Array(5).fill(`│ ${' '.repeat(16)}□ ${'x'.repeat(19)}`),
+  ])
+  await ui.unmount()
+})
+
+test('C9: a list file changes while the question dialog is open: the frame changes after the next read', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(QUESTION)
+  expect(await linesOf(ui)).toEqual(['╭─ Review notes 0/2', '│ □ Check the names', '│ □ Check the colors', '╰─'])
+  seen.files[`${LEDGER}/tasks.md`] = REVIEW.replace('- [ ] Check the names', '- [x] Check the names')
+  await clock.advance(999)
+  expect(await linesOf(ui)).toEqual(['╭─ Review notes 0/2', '│ □ Check the names', '│ □ Check the colors', '╰─'])
+  await clock.advance(1)
+  expect(await linesOf(ui)).toEqual(['╭─ Review notes 1/2', '│ ✔ Check the names', '│ □ Check the colors', '╰─'])
+  await ui.unmount()
+})
+
+test('C10: while the band is collapsed, no frame shows above a dialog; after the band opens, the frame shows', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: REVIEW })
+  await started($)
+  const frame = ['╭─ Review notes 0/2', '│ □ Check the names', '│ □ Check the colors', '╰─']
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual(frame)
+  const collapsed = band(15, 86)
+  let ui = await $.ui.mount({ ...collapsed, props: { ...collapsed.props, isCollapsed: true } })
+  await ui.unmount()
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+  ui = await $.ui.mount(band(15, 86))
+  await ui.unmount()
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual(frame)
+})
+
+test('R8: a list that the user selects in the band is the list in view above each dialog', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS, [`${LEDGER}/x-review.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  await ui.press({ key: `${LEDGER}/x-review.md` })
+  await ui.unmount()
+  for (const dialog of DIALOGS) {
+    const frame = await $.ui.mount(dialog)
+    expect(await linesOf(frame)).toEqual(['╭─ Tasks 1/3 ── Review notes 0/2', '│ □ Check the names', '│ □ Check the colors', '╰─'])
+    const texts = await frame.findAll({ type: 'Text' })
+    expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: true, dimColor: false })
+    expect(texts.find(one => one.text === 'Tasks 1/3')?.props).toMatchObject({ bold: false, dimColor: true })
+    await frame.unmount()
+  }
+})
