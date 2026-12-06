@@ -8,8 +8,8 @@ Windows (Git Bash). One clone per machine is the source of truth. Machine-local
 skills can live alongside its links.
 
 The folder `plugins/hb` is a plugin named `hb`, in a catalog named
-`harrison-blair`. Claude Code gets the skills, the mods `mermaid-render` and
-`sidecar`, and the Urple color theme from it, and a machine with no clone can install it on
+`harrison-blair`. Claude Code gets the skills, the mods `mermaid-render`,
+`sidecar`, and `ledger`, and the Urple color theme from it, and a machine with no clone can install it on
 its own; see [The hb plugin](#the-hb-plugin).
 
 ## Layout
@@ -28,7 +28,7 @@ hooks/claude.json        SessionStart entry merged into ~/.claude/settings.json
 hooks/codex.json         SessionStart entry merged into ~/.codex/hooks.json
 hooks/cursor.json        sessionStart entry merged into ~/.cursor/hooks.json
 pi/<name>/               Pi extensions (agents-autopull, ask-user-question, mermaid, statusline), linked into ~/.pi/agent/extensions
-mods/<name>/             Claude Code mods (mermaid-render, sidecar), each one a plugin in the Claude Code catalog
+mods/<name>/             Claude Code mods (mermaid-render, sidecar, ledger), each one a plugin in the Claude Code catalog
 statusline/              statusline renderer and its shared config.json
 scripts/setup.sh         one-time setup, and the --sync command the hooks run
 ```
@@ -40,7 +40,7 @@ it for Claude Code and for Codex.
 
 | Harness | What the plugin gives |
 | --- | --- |
-| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar). |
+| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), `sidecar`, the mod that shows documents in a [display area](#sidecar), and `ledger`, the mod that shows [task lists](#ledger) above the prompt. |
 | Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
@@ -75,7 +75,7 @@ Or in a session:
 ```
 
 The one command adds the catalog and installs `hb` and its dependencies
-`mermaid-render` and `sidecar`.
+`mermaid-render`, `sidecar`, and `ledger`.
 
 Codex:
 
@@ -378,6 +378,78 @@ Limits:
   changes when a different session shows a document, and the desktop app, VS
   Code, and mobile.
 
+### Ledger
+
+The `ledger` plugin shows task lists in a frame above the prompt of Claude
+Code. An agent writes each list as a small Markdown file. The ledger reads the
+files each second and draws the list in view: which task is done, which task is
+in progress, and which agent and model does it.
+
+```text
+╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮
+│ ✔ Read the band API                                         explorer-1 (haiku-5-5) │
+│   ✔ Find the row limits                                     explorer-1 (haiku-5-5) │
+│ ● Draw the task list                                        builder-1 (sonnet-5-5) │
+│   ✔ Frame with names                                        builder-1 (sonnet-5-5) │
+│   ● Indented rows                                           builder-1 (sonnet-5-5) │
+│ □ Review the mod                                                                   │
+╰────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+- The folder of the lists is `ledger` in the scratchpad directory of the
+  session. Each session has its own folder, so a session shows only its own
+  lists. After `/clear` or `/resume` of a different session, the ledger shows
+  the lists of that session.
+- A list file is a file `<name>.md` directly in that folder. The first line of
+  the form `# <name>` in the file gives the name of the list. With no such line,
+  the name is the file name without `.md`. Put that line first in the file. Each
+  row is one line `- [ ] text`: `[~]` is in progress and `[x]` is done. Two
+  spaces before a row put it one level lower. ` :: name (model)` at the end of a
+  line gives the note at the right edge. The ledger ignores each other line. A
+  file with no row is no list, so an agent removes a list when it writes the
+  file with no content. The mod only reads: it writes and deletes no file.
+- The mod adds the section "Ledger" to the instructions of each interactive
+  session. The section gives the path of the folder and the form of a file, and
+  tells the agent when to make a list: when you or a skill tells it to, and for
+  work of 3 or more steps, but not in plan mode. An agent that gets the path of
+  a list file from another agent changes its rows in that file. The skill
+  `orchestrate` keeps the tasks of each plan in its own list, for example
+  `Tasks: ledger`.
+- The top line has the name of each list and its count: the done rows and all
+  rows of the first level. The list in view has a bold name. A click on a name,
+  or `Ctrl+X Tab`, an arrow key, and Enter, puts that list in view. Escape gives
+  the keys back to the prompt. A name that is longer than 24 characters shows
+  its first 24 characters and `…`. With two or more lists, the top line can have
+  no room for each name. Then it shows the first names that fit and `+n`. When
+  the name in view is a hidden name, it takes the place of the last name that
+  shows. `n` is the number of hidden lists. A press on `+n` puts the next hidden
+  list in view. In a narrow frame, the name in view is cut more, so that the top
+  line fits.
+- A list that is longer than the frame shows a part of its rows. The row in
+  focus is the first row in progress. With no row in progress, it is the first
+  row that is not done. When each row is done, it is the last row. When the
+  frame has room, the part starts at most two rows above the row in focus. A
+  part that shows the last row and has lines left starts at an earlier row. The
+  line `↑ n more` shows when rows above are hidden. The line `↓ n more` shows
+  when rows below are hidden. It ends with `, m in progress` when `m` of those
+  rows are in progress. A small frame shows fewer of these lines, but it shows
+  the row in focus.
+- With Sidecar, the frame is in the chat column beside the pane, or below the
+  box of Sidecar above the prompt. The two mods do not depend on each other.
+
+Limits:
+
+- A session with no scratchpad directory has no ledger and no section
+  "Ledger", with no message. Claude Code gives a scratchpad directory only to
+  some accounts, for example not to a session with an API key.
+- A run with `-p` gets no section and no frame.
+- The ledger is tested on Linux with Claude Code 2.1.334 and 2.1.337. The
+  tests of the mod also run on macOS and Windows in CI.
+- An emptied file stays in the scratchpad directory. The operating system can
+  clear that directory after a restart.
+- Not handled: the desktop app, VS Code, and mobile; a symbolic link as a list
+  file; a list file larger than 4 MiB.
+
 ### Theme
 
 The plugin ships one Claude Code color theme, Urple, in
@@ -484,8 +556,8 @@ absent:
 - Installs the plugin `hb` for Claude Code when the `claude` command is on the
   `PATH`: `claude plugin install hb --marketplace <clone>`, which needs Claude
   Code 2.1.275 or later. The one command adds the catalog `harrison-blair` from
-  the clone and installs `hb` and its dependencies `mermaid-render` and
-  `sidecar`. Claude Code loads them in place from the clone, so a pull is enough
+  the clone and installs `hb` and its dependencies `mermaid-render`,
+  `sidecar`, and `ledger`. Claude Code loads them in place from the clone, so a pull is enough
   to update them.
   - Setup runs the command at each run. Sync runs it in two cases only. In all
     other cases, sync does not start `claude`.
@@ -712,8 +784,8 @@ different clone -- including a dead one, which belongs to whoever owns it. The
 clone itself stays; delete it afterwards if you want it gone.
 
 For the plugin, uninstall runs `claude plugin uninstall hb@harrison-blair
---prune -y`, which also removes the dependencies `mermaid-render` and
-`sidecar`, and then
+--prune -y`, which also removes the dependencies `mermaid-render`,
+`sidecar`, and `ledger`, and then
 `claude plugin marketplace remove harrison-blair`. A catalog `harrison-blair`
 from a different source is not from that clone: it stays with its plugins and
 is reported as `kept`. Without `claude` on the `PATH`, uninstall prints one

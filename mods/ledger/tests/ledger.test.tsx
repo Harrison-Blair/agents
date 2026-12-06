@@ -1,0 +1,1259 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine, Mounted } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+// The scratchpad directory of the session, and its ledger folder.
+const DIR = '/tmp/claude-1000/s/111111111111/scratchpad'
+const LEDGER = `${DIR}/ledger`
+const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
+const COMPOSE = { model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] } as const
+
+// The sketches of "Result" in the plan, as the plan gives them.
+const RESULT_TWO_LISTS = [
+  "╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮",
+  "│ ✔ Read the band API                                         explorer-1 (haiku-5-5) │",
+  "│   ✔ Find the row limits                                     explorer-1 (haiku-5-5) │",
+  "│ ● Draw the task list                                        builder-1 (sonnet-5-5) │",
+  "│   ✔ Frame with names                                        builder-1 (sonnet-5-5) │",
+  "│   ● Indented rows                                           builder-1 (sonnet-5-5) │",
+  "│ □ Review the mod                                                                   │",
+  "╰────────────────────────────────────────────────────────────────────────────────────╯",
+]
+const RESULT_30_ROWS = [
+  "╭─ Tasks 9/30 ─────────────────────────────────────────╮",
+  "│ ↑ 7 more                                             │",
+  "│ ✔ Task 8                                             │",
+  "│ ✔ Task 9                                             │",
+  "│ ● Task 10                     builder-1 (sonnet-5-5) │",
+  "│ ↓ 20 more                                            │",
+  "╰──────────────────────────────────────────────────────╯",
+]
+const RESULT_SIX_TASKS = [
+  "╭─ Tasks 1/6 ──────────────────────────────────────────╮",
+  "│ ↑ 2 more                                             │",
+  "│ ● T3 Build the reader           builder-1 (opus-5-5) │",
+  "│ ● T4 Build the frame            builder-2 (opus-5-5) │",
+  "│ ↓ 2 more, 2 in progress                              │",
+  "╰──────────────────────────────────────────────────────╯",
+]
+const RESULT_THREE_LISTS = [
+  "╭─ Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1 ────────────╮",
+  "│ □ Check the names                                      review-1 (gpt-6.2-astra) │",
+  "╰─────────────────────────────────────────────────────────────────────────────────╯",
+]
+
+// The rule text of "Result" in the plan, as the plan gives it.
+const RULE_TEXT = [
+  "# Ledger",
+  "",
+  "The ledger shows task lists above the prompt of the user. Each list is a Markdown file in this folder: `<ledger folder of this session>`",
+  "",
+  "- Make a list when the user or a skill tells you to. Also make a list for work of 3 or more steps.",
+  "- In plan mode, make no list.",
+  "- When an agent gave you the path of a list file, change your rows in that file. Make no other list.",
+  "- One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.",
+  "- One line is one row: `- [ ] text`. Use `[~]` for a row in progress and `[x]` for a done row.",
+  "- Put 2 spaces before a row for each level below the first level.",
+  "- To show who does a row, add ` :: name (model)` at the end of its line.",
+  "- Change a row with an edit of that one line. Do not write the full file again.",
+  "- Give the path of the list file to each agent that changes rows in it.",
+  "- When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.",
+].join('\n')
+
+// The list file "Tasks" of "Result".
+const TASKS = [
+  '# Tasks',
+  '',
+  '- [x] Read the band API :: explorer-1 (haiku-5-5)',
+  '  - [x] Find the row limits :: explorer-1 (haiku-5-5)',
+  '- [~] Draw the task list :: builder-1 (sonnet-5-5)',
+  '  - [x] Frame with names :: builder-1 (sonnet-5-5)',
+  '  - [~] Indented rows :: builder-1 (sonnet-5-5)',
+  '- [ ] Review the mod',
+  '',
+].join('\n')
+const REVIEW = '# Review notes\n\n- [ ] Check the names\n- [ ] Check the colors\n'
+
+// 30 rows "Task 1" to "Task 30". `marks` gives the box of each row by its number; the others are open.
+function thirty(marks: Record<number, string>, notes: Record<number, string> = {}) {
+  const lines = ['# Tasks']
+  for (let n = 1; n <= 30; n++) lines.push(`- [${marks[n] ?? ' '}] Task ${n}${notes[n] ? ` :: ${notes[n]}` : ''}`)
+  return lines.join('\n')
+}
+
+// The files of the ledger folder: a text is a file, a kind is an entry of that kind.
+type Entry = string | { kind: 'dir' | 'other'; text?: string }
+
+// Stands for Claude Code: the session, the file system, and the clock. Records each write and remove of a file.
+function engine(on: On, files: Record<string, Entry>) {
+  const seen = {
+    scratchpad: DIR as string | undefined,
+    files,
+    folders: new Set([LEDGER]),
+    lists: 0,
+    // Files whose read fails.
+    failing: new Set<string>(),
+    changes: [] as string[],
+    // A list of the first ledger folder waits for this promise.
+    hold: undefined as Promise<void> | undefined,
+    reached: () => {},
+  }
+  on('session.info', () => ({
+    value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl', ...(seen.scratchpad ? { scratchpadDir: seen.scratchpad } : {}) },
+  }))
+  on('fs.list', async (_, e) => {
+    seen.lists += 1
+    if (seen.hold && e.path === LEDGER) {
+      seen.reached()
+      await seen.hold
+    }
+    if (!seen.folders.has(e.path)) return { deny: `ENOENT: no such file or directory, scandir '${e.path}'` }
+    const prefix = `${e.path}/`
+    const value = Object.entries(seen.files)
+      .filter(([path]) => path.startsWith(prefix) && !path.slice(prefix.length).includes('/'))
+      .map(([path, entry]) => {
+        const name = path.slice(prefix.length)
+        if (typeof entry === 'string') return { name, kind: 'file' as const, size: entry.length, mtimeMs: 1, isLink: false }
+        return { name, kind: entry.kind, size: 0, mtimeMs: 0, isLink: entry.kind === 'other' }
+      })
+    return { value }
+  })
+  on('fs.read', (_, e) => {
+    const entry = seen.files[e.path]
+    // A read follows a symbolic link to its text.
+    const text = typeof entry === 'string' ? entry : entry?.text
+    if (text === undefined || seen.failing.has(e.path)) return { deny: `ENOENT: no such file or directory, open '${e.path}'` }
+    return { value: text }
+  })
+  on('fs.write', (_, e) => {
+    seen.changes.push(`write ${e.path}`)
+    return { value: undefined }
+  })
+  on('fs.remove', (_, e) => {
+    seen.changes.push(`remove ${e.path}`)
+    return { value: undefined }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  // The kit cannot answer { id }: the stand-in answers each load as a load that Claude Code refused.
+  // The mod does not use that result. It follows the ledger folder of the session, which each test changes.
+  on('session.load', () => ({ skip: 'the test binds no conversation' }))
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' as const }] }))
+  const clock = mock.clock(on)
+  return { seen, clock }
+}
+
+function band(maxRows: number, bodyColumns: number, hasSurvey = false) {
+  return {
+    plugin: 'ledger', surface: 'terminal', component: 'AbovePrompt',
+    props: {
+      hasSurvey, isCollapsed: false, isWorking: false, maxRows, bodyColumns,
+      scroll: { offset: 0, bodyRows: Math.max(0, maxRows - 1) }, view: {},
+    },
+  } as const
+}
+
+// A small layout of the drawn tree, as the terminal lays out a row: each line is one row Box.
+// A Box with flexGrow takes the columns that the other children leave. A Text with wrap="truncate" that is too wide
+// ends with "…". A Box with overflow="hidden" cuts its text with no "…". Each other text that is too wide throws,
+// because the frame then breaks. A CJK character and an emoji take 2 columns.
+type Node = { type: string; props?: Record<string, unknown>; children?: unknown[] }
+const WIDE = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u
+function cells(text: string) {
+  let count = 0
+  for (const one of text) count += WIDE.test(one) ? 2 : 1
+  return count
+}
+function textOf(node: unknown): string {
+  if (typeof node === 'string') return node
+  if (!node || typeof node !== 'object') return ''
+  const { type, props = {}, children = [] } = node as Node
+  // A Button with no children draws its label.
+  if (type === 'Button' && children.length === 0) return String(props.label ?? '')
+  return children.map(textOf).join('')
+}
+function naturalOf(node: unknown): number {
+  if (typeof node === 'string') return cells(node)
+  const { type, props = {}, children = [] } = node as Node
+  if (type === 'Box' && typeof props.width === 'number') return props.width
+  if (type === 'Box') return Number(props.paddingLeft ?? 0) + children.reduce((sum: number, child) => sum + naturalOf(child), 0)
+  return cells(textOf(node))
+}
+function fit(text: string, width: number, ending: string) {
+  if (cells(text) <= width) return text + ' '.repeat(width - cells(text))
+  let out = ''
+  for (const one of text) {
+    if (cells(out + one) > width - cells(ending)) break
+    out += one
+  }
+  return out + ending + ' '.repeat(width - cells(out + ending))
+}
+// The props of a Box that this layout reads. A Box with another prop throws, because the layout cannot draw it as the terminal does.
+// flexShrink is read only as a check: the layout throws when a row is too wide, thus no Box shrinks. A key has no effect on the layout.
+const BOX_PROPS = new Set(['key', 'flexDirection', 'width', 'height', 'flexGrow', 'flexShrink', 'overflow', 'paddingLeft'])
+// The values that the layout models. Another value throws. flexGrow 1: each growing Box gets an equal part.
+// flexShrink 0: no Box shrinks. overflow "hidden": the text is cut. A width, a height, and a paddingLeft are whole columns or lines.
+const BOX_VALUES: Record<string, (value: unknown) => boolean> = {
+  key: () => true,
+  flexDirection: value => value === 'row' || value === 'column',
+  flexGrow: value => value === 1,
+  flexShrink: value => value === 0,
+  overflow: value => value === 'hidden',
+  width: value => Number.isInteger(value) && (value as number) >= 0,
+  height: value => Number.isInteger(value) && (value as number) >= 0,
+  paddingLeft: value => Number.isInteger(value) && (value as number) >= 0,
+}
+function checkProps(props: Record<string, unknown>) {
+  for (const [name, value] of Object.entries(props)) {
+    if (!BOX_PROPS.has(name)) throw new Error(`the layout does not read the Box prop "${name}"`)
+    if (value !== undefined && !(BOX_VALUES[name] as (one: unknown) => boolean)(value)) throw new Error(`the layout does not model ${name}=${JSON.stringify(value)}`)
+  }
+}
+function lay(node: unknown, width: number, isCut = false): string {
+  if (typeof node === 'string' || (node as Node).type !== 'Box') {
+    const text = textOf(node)
+    if (cells(text) <= width || isCut) return fit(text, width, '')
+    if (typeof node !== 'string' && (node as Node).props?.wrap === 'truncate') return fit(text, width, '…')
+    throw new Error(`the text "${text}" is wider than its ${width} columns`)
+  }
+  const { props = {}, children = [] } = node as Node
+  checkProps(props)
+  // A line is one row of the terminal: each Box in it lays its children in a row and has a height of 1.
+  if ((props.flexDirection ?? 'row') !== 'row') throw new Error(`a Box in a line has the direction "${String(props.flexDirection)}"`)
+  if ((props.height ?? 1) !== 1) throw new Error(`a Box in a line has a height of ${String(props.height)}`)
+  // A Box with a width takes that width, unless it grows. It is wider than its place only when the frame breaks.
+  const own = typeof props.width === 'number' && !(Number(props.flexGrow ?? 0) > 0) ? props.width : width
+  if (own > width && !isCut) throw new Error(`a Box of ${own} columns is wider than its ${width} columns`)
+  const padding = Number(props.paddingLeft ?? 0)
+  const inner = own - padding
+  const kids = children.filter(child => child !== null && child !== undefined && child !== false)
+  const grows = kids.filter(child => typeof child === 'object' && Number((child as Node).props?.flexGrow ?? 0) > 0)
+  // A Text with wrap="truncate" gets at most the columns that the other children leave.
+  const isShort = (child: unknown) => typeof child === 'object' && (child as Node).type === 'Text' && (child as Node).props?.wrap === 'truncate'
+  const hard = kids.filter(child => !grows.includes(child) && !isShort(child)).reduce((sum: number, child) => sum + naturalOf(child), 0)
+  const widthOf = (child: unknown) => (isShort(child) ? Math.min(naturalOf(child), Math.max(0, inner - hard)) : naturalOf(child))
+  const fixed = kids.filter(child => !grows.includes(child)).reduce((sum: number, child) => sum + widthOf(child), 0)
+  const cut = isCut || props.overflow === 'hidden'
+  if (fixed > inner && !cut) throw new Error(`a row of ${fixed} columns is wider than its ${inner} columns`)
+  // A Box that grows starts at its width, or at the width of its text when it has no width. That start can push the row.
+  const basis = grows.reduce((sum: number, child) => sum + naturalOf(child), 0)
+  if (fixed + basis > inner && !cut) throw new Error(`a Box that grows starts at ${basis} columns and pushes its row of ${inner} columns`)
+  let out = ' '.repeat(padding)
+  for (const child of kids) out += lay(child, grows.includes(child) ? Math.floor((inner - fixed) / grows.length) : widthOf(child), cut)
+  return fit(out, width, '')
+}
+
+type Band = Mounted<'terminal', 'AbovePrompt'>
+// The lines of the frame as the terminal draws them, or none when the ledger draws nothing.
+async function frameOf(ui: Band, columns: number) {
+  if (await ui.keepsBeneath()) return []
+  const root = (await ui.drawn()) as Node
+  // The root lays its lines in a column. A root in a row puts all its lines in one line.
+  if (root.props?.flexDirection !== 'column') return [lay(root, columns)]
+  // The root has the rules of each other Box: the lines get its width minus its paddingLeft. It has no height.
+  const props = root.props ?? {}
+  checkProps(props)
+  if (props.height !== undefined) throw new Error(`the frame has a height of ${String(props.height)}`)
+  const own = typeof props.width === 'number' ? props.width : columns
+  if (own > columns) throw new Error(`a frame of ${own} columns is wider than its ${columns} columns`)
+  const padding = Number(props.paddingLeft ?? 0)
+  return (root.children ?? []).map(line => ' '.repeat(padding) + lay(line, own - padding) + ' '.repeat(columns - own))
+}
+
+// The names of the top line, and the name in view (bold).
+async function namesOf(ui: Band) {
+  return (await ui.findAll({ type: 'Button' })).map(one => one.text)
+}
+async function inViewOf(ui: Band) {
+  return (await ui.findAll({ type: 'Text' })).filter(one => one.props.bold === true && /\d+\/\d+$/.test(one.text)).map(one => one.text)
+}
+
+async function started($: Engine) {
+  await $.session.start(START)
+}
+
+test('C1: one list with the 6 rows of "Result" draws the frame of "Result" with one name', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  const lines = await frameOf(ui, 86)
+  expect(lines[0]).toBe('╭─ Tasks 1/3 ' + '─'.repeat(72) + '╮')
+  expect(lines.slice(1)).toEqual(RESULT_TWO_LISTS.slice(1))
+  // The marks have the colors of the theme. A done row is dim, a row in progress is bold.
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success', 'success'])
+  expect(texts.filter(one => one.text === '●').map(one => one.props.color)).toEqual(['warning', 'warning'])
+  expect(texts.find(one => one.text === '□')?.props.color).toBe(undefined)
+  expect(texts.find(one => one.text === 'Read the band API')?.props).toMatchObject({ dimColor: true, bold: false })
+  expect(texts.find(one => one.text === 'Draw the task list')?.props).toMatchObject({ dimColor: false, bold: true })
+  expect(texts.find(one => one.text === 'Review the mod')?.props).toMatchObject({ dimColor: false, bold: false })
+  await ui.unmount()
+})
+
+test('C1: two lists draw the first sketch of "Result": the name in view is bold, the other name is dim', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS, [`${LEDGER}/x-review.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  expect(await frameOf(ui, 86)).toEqual(RESULT_TWO_LISTS)
+  expect(await inViewOf(ui)).toEqual(['Tasks 1/3'])
+  expect((await ui.findAll({ type: 'Button' })).map(one => one.props.dimColor)).toEqual([false, true])
+  await ui.unmount()
+})
+
+test('C10: no ledger folder, or a folder with no list, draws no frame, also after more reads', async ($, on) => {
+  const { seen, clock } = engine(on, {})
+  seen.folders.clear()
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  await clock.advance(3000)
+  expect(seen.lists).toBe(4)
+  expect(await frameOf(ui, 86)).toEqual([])
+  seen.folders.add(LEDGER)
+  seen.files[`${LEDGER}/notes.md`] = '# Notes\n\nNo task line.\n'
+  await clock.advance(1000)
+  expect(seen.lists).toBe(5)
+  expect(await frameOf(ui, 86)).toEqual([])
+  await ui.unmount()
+})
+
+test('C11: a second list comes: its name comes in the top line, and the view stays', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/b.md`]: '# Second\n- [ ] b\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await inViewOf(ui)).toEqual(['Second 0/1'])
+  seen.files[`${LEDGER}/a.md`] = '# First\n- [ ] a\n'
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['First 0/1', 'Second 0/1'])
+  expect(await inViewOf(ui)).toEqual(['Second 0/1'])
+  await ui.press({ key: `${LEDGER}/a.md` })
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['First 0/1'])
+  await ui.unmount()
+})
+
+test('C12: the first list that comes is in view', async ($, on) => {
+  const { seen, clock } = engine(on, {})
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await frameOf(ui, 60)).toEqual([])
+  seen.files[`${LEDGER}/b.md`] = '# Second\n- [ ] b\n'
+  seen.files[`${LEDGER}/a.md`] = '# First\n- [ ] a\n'
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['First 0/1'])
+  expect((await frameOf(ui, 60))[1]).toBe('│ □ a' + ' '.repeat(54) + '│')
+  await ui.unmount()
+})
+
+test('C13: the list in view goes away: the next list comes in view, else the list before it; with no list, the frame goes', async ($, on) => {
+  const { seen, clock } = engine(on, {
+    [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n', [`${LEDGER}/c.md`]: '# C\n- [ ] c\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  expect(await inViewOf(ui)).toEqual(['B 0/1'])
+  // The agent writes the file with no content.
+  seen.files[`${LEDGER}/b.md`] = ''
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['C 0/1'])
+  delete seen.files[`${LEDGER}/c.md`]
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['A 0/1'])
+  seen.files[`${LEDGER}/a.md`] = ''
+  await clock.advance(1000)
+  expect(await frameOf(ui, 60)).toEqual([])
+  await ui.unmount()
+})
+
+test('R22: all files change in one read: while the view names a list that is not drawn yet, the frame stays', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n' })
+  // The write of the view waits until the test lets it go. Then the view names b.md and the lists that show have only a.md.
+  let release = () => {}
+  let reached = () => {}
+  let holding = false
+  on('state.set', async ($, e, next) => {
+    const done = await next(e)
+    if (holding) {
+      reached()
+      await new Promise<void>(resolve => (release = resolve))
+    }
+    return done
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  delete seen.files[`${LEDGER}/a.md`]
+  seen.files[`${LEDGER}/b.md`] = '# B\n- [ ] b\n'
+  holding = true
+  const there = new Promise<void>(resolve => (reached = resolve))
+  const tick = clock.advance(1000)
+  await there
+  holding = false
+  expect(await frameOf(ui, 40)).toEqual([`╭─ A 0/1 ${'─'.repeat(30)}╮`, `│ □ a${' '.repeat(33)} │`, `╰${'─'.repeat(38)}╯`])
+  release()
+  await tick
+  expect(await frameOf(ui, 40)).toEqual([`╭─ B 0/1 ${'─'.repeat(30)}╮`, `│ □ b${' '.repeat(33)} │`, `╰${'─'.repeat(38)}╯`])
+  await ui.unmount()
+})
+
+test('C13: the last list in view goes away: the list before it comes in view', async ($, on) => {
+  const { seen, clock } = engine(on, {
+    [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n', [`${LEDGER}/c.md`]: '# C\n- [ ] c\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: `${LEDGER}/c.md` })
+  seen.files[`${LEDGER}/c.md`] = ''
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['B 0/1'])
+  await ui.unmount()
+})
+
+test('C14: a write through a temporary file and a rename keeps the view; the ledger ignores a.md~', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  // The tool writes b.md~, then renames it over b.md.
+  seen.files[`${LEDGER}/b.md~`] = '# B\n- [x] b\n'
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['A 0/1', 'B 0/1'])
+  seen.files[`${LEDGER}/b.md`] = '# B\n- [x] b\n'
+  delete seen.files[`${LEDGER}/b.md~`]
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['B 1/1'])
+  await ui.unmount()
+})
+
+test('C15: an empty or half written file draws the task lines that its text has; the next read corrects it; no file changes', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await frameOf(ui, 40)).toEqual([])
+  seen.files[`${LEDGER}/a.md`] = '# Tasks\n- [ ] one\n- [ ] tw'
+  await clock.advance(1000)
+  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual(['│ □ one' + ' '.repeat(32) + '│', '│ □ tw' + ' '.repeat(33) + '│'])
+  seen.files[`${LEDGER}/a.md`] = '# Tasks\n- [ ] one\n- [ ] two\n'
+  await clock.advance(1000)
+  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual(['│ □ one' + ' '.repeat(32) + '│', '│ □ two' + ' '.repeat(32) + '│'])
+  expect(seen.changes).toEqual([])
+  await ui.unmount()
+})
+
+test('C16: a file that goes away between the list and the read, or whose read fails, is skipped; the other lists draw', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
+  seen.failing.add(`${LEDGER}/a.md`)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['B 0/1'])
+  seen.failing.clear()
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['A 0/1', 'B 0/1'])
+  await ui.unmount()
+})
+
+test('C18: after /clear or /resume, the ledger shows the lists of that session, first list in view, and the rule text names its folder', async ($, on) => {
+  // The new folder sorts before the old folder.
+  const second = '/tmp/claude-1000/s/000000000000/scratchpad'
+  const { seen } = engine(on, {
+    [`${LEDGER}/a.md`]: '# Old A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# Old B\n- [ ] b\n',
+    [`${second}/ledger/x.md`]: '# New X\n- [ ] x\n', [`${second}/ledger/y.md`]: '# New Y\n- [ ] y\n',
+  })
+  seen.folders.add(`${second}/ledger`)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  expect(await inViewOf(ui)).toEqual(['Old B 0/1'])
+  seen.scratchpad = second
+  await $.session.load({ id: 'second-session' })
+  expect(await namesOf(ui)).toEqual(['New X 0/1', 'New Y 0/1'])
+  expect(await inViewOf(ui)).toEqual(['New X 0/1'])
+  const composed = await $.prompt.compose(COMPOSE)
+  expect(composed.sections.at(-1)?.text).toContain(`this folder: \`${second}/ledger\``)
+  // After /clear the new folder has no list: no frame.
+  seen.scratchpad = '/tmp/claude-1000/s/333333333333/scratchpad'
+  await $.session.load({ messages: [] })
+  expect(await frameOf(ui, 60)).toEqual([])
+  expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.text).toContain('this folder: `/tmp/claude-1000/s/333333333333/scratchpad/ledger`')
+  await ui.unmount()
+})
+
+test('R24: a read that started before /clear is dropped: the lists of the new session show', async ($, on) => {
+  const second = '/tmp/claude-1000/s/222222222222/scratchpad'
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# Old\n- [ ] a\n', [`${second}/ledger/x.md`]: '# New\n- [ ] x\n' })
+  seen.folders.add(`${second}/ledger`)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  // The next read of the old folder waits in fs.list until the test lets it go.
+  let release = () => {}
+  seen.hold = new Promise<void>(resolve => (release = resolve))
+  const reached = new Promise<void>(resolve => (seen.reached = resolve))
+  const tick = clock.advance(1000)
+  await reached
+  seen.scratchpad = second
+  await $.session.load({ messages: [] })
+  release()
+  await tick
+  await clock.settle()
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  await ui.unmount()
+})
+
+test('R24: during the first read after /clear, the frame shows no list of the session before', async ($, on) => {
+  const old = '/tmp/claude-1000/s/999999999999/scratchpad'
+  const { seen } = engine(on, { [`${old}/ledger/a.md`]: '# Old\n- [ ] a\n', [`${LEDGER}/x.md`]: '# New\n- [ ] x\n' })
+  seen.folders.add(`${old}/ledger`)
+  seen.scratchpad = old
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await namesOf(ui)).toEqual(['Old 0/1'])
+  // The list of the new folder waits in fs.list until the test lets it go.
+  let release = () => {}
+  seen.hold = new Promise<void>(resolve => (release = resolve))
+  const reached = new Promise<void>(resolve => (seen.reached = resolve))
+  seen.scratchpad = DIR
+  const loading = $.session.load({ messages: [] })
+  await reached
+  expect(await frameOf(ui, 40)).toEqual([])
+  release()
+  await loading
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  await ui.unmount()
+})
+
+test('C62: a switch that Claude Code refuses changes nothing: the second list stays in view with its rows', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  // The stand-in refuses the load, and the ledger folder of the session stays.
+  expect(await $.session.load({ messages: [] })).toEqual({ skip: 'the test binds no conversation' })
+  expect(await inViewOf(ui)).toEqual(['B 0/1'])
+  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([`│ □ b${' '.repeat(33)} │`])
+  await ui.unmount()
+})
+
+test('C10: a list shows, then the ledger folder goes away: the frame goes', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await namesOf(ui)).toEqual(['A 0/1'])
+  seen.folders.delete(LEDGER)
+  await clock.advance(1000)
+  expect(await frameOf(ui, 40)).toEqual([])
+  await ui.unmount()
+})
+
+test('R3: a change of a file shows at the read 1000 ms after the last read, not before', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  seen.files[`${LEDGER}/a.md`] = '# A\n- [x] a\n'
+  await clock.advance(999)
+  expect(await inViewOf(ui)).toEqual(['A 0/1'])
+  await clock.advance(1)
+  expect(await inViewOf(ui)).toEqual(['A 1/1'])
+  await ui.unmount()
+})
+
+test('R3: a read that finds no change asks for no new draw and writes no view; a read that finds a change asks for one draw', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n' })
+  let draws = 0
+  let writes = 0
+  on('ui.invalidate', ($, e, next) => {
+    draws += 1
+    return next(e)
+  })
+  on('state.set', ($, e, next) => {
+    writes += 1
+    return next(e)
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  draws = 0
+  writes = 0
+  await clock.advance(1000)
+  expect({ draws, writes }).toEqual({ draws: 0, writes: 0 })
+  seen.files[`${LEDGER}/a.md`] = '# A\n- [x] a\n'
+  await clock.advance(1000)
+  expect({ draws, writes }).toEqual({ draws: 1, writes: 0 })
+  await ui.press({ key: `${LEDGER}/a.md` })
+  expect(writes).toBe(1)
+  await ui.unmount()
+})
+
+test('C65: a read of the old folder that waits for the read of the view during /clear draws no list of the old session', async ($, on) => {
+  const second = '/tmp/claude-1000/s/444444444444/scratchpad'
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# Old\n- [ ] a\n', [`${second}/ledger/x.md`]: '# New\n- [ ] x\n' })
+  seen.folders.add(`${second}/ledger`)
+  // The next read of the view waits until the test lets it go.
+  let release = () => {}
+  let reached = () => {}
+  let holding = false
+  on('state.get', async ($, e, next) => {
+    if (holding) {
+      holding = false
+      reached()
+      await new Promise<void>(resolve => (release = resolve))
+    }
+    return next(e)
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  // The old file changes, so the old read has new lists to write.
+  seen.files[`${LEDGER}/a.md`] = '# Old\n- [x] a\n'
+  holding = true
+  const there = new Promise<void>(resolve => (reached = resolve))
+  const tick = clock.advance(1000)
+  await there
+  seen.scratchpad = second
+  await $.session.load({ messages: [] })
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  release()
+  await tick
+  await clock.settle()
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  await ui.unmount()
+})
+
+test('C65: a read of the old folder that waits in the write of the view during /clear draws no list of the old session', async ($, on) => {
+  const second = '/tmp/claude-1000/s/555555555555/scratchpad'
+  const { seen, clock } = engine(on, {
+    [`${LEDGER}/a.md`]: '# Old A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# Old B\n- [ ] b\n', [`${second}/ledger/x.md`]: '# New\n- [ ] x\n',
+  })
+  seen.folders.add(`${second}/ledger`)
+  // The next write of the view waits until the test lets it go.
+  let release = () => {}
+  let reached = () => {}
+  let holding = false
+  on('state.set', async ($, e, next) => {
+    if (holding) {
+      holding = false
+      reached()
+      await new Promise<void>(resolve => (release = resolve))
+    }
+    return next(e)
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  // The list in view goes away: the old read writes a new view.
+  seen.files[`${LEDGER}/b.md`] = ''
+  holding = true
+  const there = new Promise<void>(resolve => (reached = resolve))
+  const tick = clock.advance(1000)
+  await there
+  seen.scratchpad = second
+  await $.session.load({ messages: [] })
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  release()
+  await tick
+  await clock.settle()
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  await ui.unmount()
+})
+
+test('C66: a late write of the view from a read of the old session keeps the list that the user selected after /resume', async ($, on) => {
+  const second = '/tmp/claude-1000/s/666666666666/scratchpad'
+  const { seen, clock } = engine(on, {
+    [`${LEDGER}/a.md`]: '# Old A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# Old B\n- [ ] b\n',
+    [`${second}/ledger/x.md`]: '# New\n- [ ] x\n', [`${second}/ledger/y.md`]: '# Selected\n- [ ] y\n',
+  })
+  seen.folders.add(`${second}/ledger`)
+  // The next read of the view gets its value at once, and its reply waits until the test lets it go.
+  let release = () => {}
+  let reached = () => {}
+  let holding = false
+  on('state.get', async ($, e, next) => {
+    const value = await next(e)
+    if (holding) {
+      holding = false
+      reached()
+      await new Promise<void>(resolve => (release = resolve))
+    }
+    return value
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  // The list in view goes away: the old read has a new view to write.
+  seen.files[`${LEDGER}/b.md`] = ''
+  holding = true
+  const there = new Promise<void>(resolve => (reached = resolve))
+  const tick = clock.advance(1000)
+  await there
+  seen.scratchpad = second
+  await $.session.load({ messages: [] })
+  await ui.press({ key: `${second}/ledger/y.md` })
+  expect(await inViewOf(ui)).toEqual(['Selected 0/1'])
+  release()
+  await tick
+  await clock.settle()
+  expect(await inViewOf(ui)).toEqual(['Selected 0/1'])
+  await ui.unmount()
+})
+
+test('C20: after a reload of the mod (session.start again) the timer reads, and the view and the rule text stay', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: `${LEDGER}/b.md` })
+  await started($)
+  expect(await inViewOf(ui)).toEqual(['B 0/1'])
+  seen.files[`${LEDGER}/b.md`] = '# B\n- [x] b\n'
+  await clock.advance(1000)
+  expect(await inViewOf(ui)).toEqual(['B 1/1'])
+  expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.id).toBe('ledger:rules')
+  await ui.unmount()
+})
+
+test('C24: while a survey is in the band, the ledger draws nothing', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  await started($)
+  const ui = await $.ui.mount(band(15, 86, true))
+  expect(await frameOf(ui, 86)).toEqual([])
+  await ui.unmount()
+})
+
+test('C27: with Sidecar, the frame fits the band: 83 columns, 12 lines, and 4 lines (a body of 2 lines)', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS, [`${LEDGER}/x-review.md`]: REVIEW })
+  await started($)
+  for (const [rows, columns, count] of [[17, 83, 8], [12, 95, 8], [4, 95, 4]] as const) {
+    const ui = await $.ui.mount(band(rows, columns))
+    const lines = await frameOf(ui, columns)
+    expect(lines.length).toBe(count)
+    expect(lines.every(line => cells(line) === columns)).toBe(true)
+    expect(lines.at(-1)).toBe(`╰${'─'.repeat(columns - 2)}╯`)
+    await ui.unmount()
+  }
+})
+
+test('C28: 30 rows, row 10 in progress, 5 body lines, draws the second sketch of "Result"', async ($, on) => {
+  const marks: Record<number, string> = { 10: '~' }
+  for (let n = 1; n <= 9; n++) marks[n] = 'x'
+  engine(on, { [`${LEDGER}/tasks.md`]: thirty(marks, { 10: 'builder-1 (sonnet-5-5)' }) })
+  await started($)
+  const ui = await $.ui.mount(band(7, 56))
+  expect(await frameOf(ui, 56)).toEqual(RESULT_30_ROWS)
+  await ui.unmount()
+})
+
+// A body line of 56 columns.
+const line56 = (text: string) => `│ ${text}${' '.repeat(52 - cells(text))} │`
+
+test('C29: 30 rows, each row done, 5 body lines: ↑ 26 more and the rows 27 to 30', async ($, on) => {
+  const marks: Record<number, string> = {}
+  for (let n = 1; n <= 30; n++) marks[n] = 'x'
+  engine(on, { [`${LEDGER}/tasks.md`]: thirty(marks) })
+  await started($)
+  const ui = await $.ui.mount(band(7, 56))
+  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(
+    [line56('↑ 26 more'), line56('✔ Task 27'), line56('✔ Task 28'), line56('✔ Task 29'), line56('✔ Task 30')],
+  )
+  await ui.unmount()
+})
+
+test('C30: 30 rows, row 10 in focus, 3, 2, and 1 body lines', async ($, on) => {
+  const marks: Record<number, string> = { 10: '~' }
+  for (let n = 1; n <= 9; n++) marks[n] = 'x'
+  engine(on, { [`${LEDGER}/tasks.md`]: thirty(marks) })
+  await started($)
+  for (const [rows, body] of [
+    [5, [line56('↑ 9 more'), line56('● Task 10'), line56('↓ 20 more')]],
+    [4, [line56('● Task 10'), line56('↓ 20 more')]],
+    [3, [line56('● Task 10')]],
+  ] as const) {
+    const ui = await $.ui.mount(band(rows, 56))
+    expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(body)
+    await ui.unmount()
+  }
+})
+
+// The lines of the frame of one list file.
+async function frameFor($: Engine, on: On, text: string, columns = 30, rows = 15) {
+  engine(on, { [`${LEDGER}/list.md`]: text })
+  await started($)
+  const ui = await $.ui.mount(band(rows, columns))
+  const lines = await frameOf(ui, columns)
+  await ui.unmount()
+  return lines
+}
+const line30 = (text: string) => `│ ${text}${' '.repeat(26 - cells(text))} │`
+
+test('C30: the marks done and open in a body of 1 line show the open row', async ($, on) => {
+  expect((await frameFor($, on, '- [x] a\n- [ ] b\n', 30, 3)).slice(1, -1)).toEqual([line30('□ b')])
+})
+
+test('C30: in a band of 24 columns the line ↓ n more ends with …; the two borders stay', async ($, on) => {
+  expect(await frameFor($, on, thirty({ 1: '~', 30: '~' }), 24, 5)).toEqual([
+    `╭─ Tasks 0/30 ${'─'.repeat(9)}╮`,
+    `│ ● Task 1${' '.repeat(12)} │`,
+    `│ □ Task 2${' '.repeat(12)} │`,
+    '│ ↓ 28 more, 1 in pro… │',
+    `╰${'─'.repeat(22)}╯`,
+  ])
+})
+
+test('C46: a file name with a carriage return before .md is a list', async ($, on) => {
+  engine(on, { [`${LEDGER}/a\rb.md`]: '- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await namesOf(ui)).toEqual(['a b 0/1'])
+  await ui.unmount()
+})
+
+test('C30: 7 rows, rows 4 and 5 in progress, 5 body lines: the body starts 1 row above row 4, because that start shows both', async ($, on) => {
+  const text = ['- [ ] T1', '- [ ] T2', '- [ ] T3', '- [~] T4', '- [~] T5', '- [ ] T6', '- [ ] T7'].join('\n')
+  expect((await frameFor($, on, text, 30, 7)).slice(1, -1)).toEqual([line30('↑ 2 more'), line30('□ T3'), line30('● T4'), line30('● T5'), line30('↓ 2 more')])
+})
+
+test('C30: in a band of 12 columns the line ↑ n more ends with …', async ($, on) => {
+  expect(await frameFor($, on, thirty({ 30: '~' }), 12, 5)).toEqual([
+    '╭─ T… 0/30 ╮',
+    '│ ↑ 28 mo… │',
+    '│ □ Task … │',
+    '│ ● Task … │',
+    `╰${'─'.repeat(10)}╯`,
+  ])
+})
+
+test('C37: a long text with no note ends with … at the right border', async ($, on) => {
+  expect((await frameFor($, on, `- [ ] ${'a'.repeat(40)}\n`)).slice(1, -1)).toEqual([`│ □ ${'a'.repeat(23)}… │`])
+})
+
+test('C38: a row with no text and a note draws the note', async ($, on) => {
+  expect((await frameFor($, on, '- [ ]  :: builder-1\n')).slice(1, -1)).toEqual([`│ □ ${' '.repeat(14)} builder-1 │`])
+})
+
+test('C31: "- [ ] a" is a row at level 1, "    - [~] a" with 4 spaces is a row at level 3', async ($, on) => {
+  expect((await frameFor($, on, '- [ ] a\n    - [~] a\n')).slice(1, -1)).toEqual([line30('□ a'), line30('    ● a')])
+})
+
+test('C32: a line with 1 or 3 spaces of indent, or a tab indent, is ignored', async ($, on) => {
+  expect((await frameFor($, on, '- [ ] a\n - [ ] one\n   - [ ] three\n\t- [ ] tab\n')).slice(1, -1)).toEqual([line30('□ a')])
+})
+
+test('C33: a row at level 3 directly below a row at level 1 draws at its indent; the count has only level 1', async ($, on) => {
+  const lines = await frameFor($, on, '# L\n- [x] a\n    - [ ] deep\n')
+  expect(lines[0]).toBe(`╭─ L 1/1 ${'─'.repeat(20)}╮`)
+  expect(lines.slice(1, -1)).toEqual([line30('✔ a'), line30('    □ deep')])
+})
+
+test('C34: [ ], [x], [X], [~] draw their marks; [-], "* [ ] a", "-  [ ] a", "- [ ]a", "see - [ ] mid", "-  ] a", and "- [x a" are ignored', async ($, on) => {
+  const text = '- [ ] open\n- [x] done\n- [X] big\n- [~] doing\n- [-] dash\n* [ ] star\n-  [ ] two\n- [ ]tight\nsee - [ ] mid\n-  ] nob\n- [x nob\n'
+  expect((await frameFor($, on, text)).slice(1, -1)).toEqual([line30('□ open'), line30('✔ done'), line30('✔ big'), line30('● doing')])
+})
+
+test('C35: prose, an empty line, and a second heading are ignored', async ($, on) => {
+  const lines = await frameFor($, on, '# First\nSome prose.\n\n# Second\n- [ ] a\n')
+  expect(lines[0]).toBe(`╭─ First 0/1 ${'─'.repeat(16)}╮`)
+  expect(lines.slice(1, -1)).toEqual([line30('□ a')])
+})
+
+test('C36: "- [ ] " with no text is ignored', async ($, on) => {
+  expect((await frameFor($, on, '- [ ] \n- [ ] a\n')).slice(1, -1)).toEqual([line30('□ a')])
+})
+
+test('C37: a text of 300 characters and a note of 205 characters each end with …; the two borders stay', async ($, on) => {
+  const lines = await frameFor($, on, `- [ ] ${'t'.repeat(300)} :: ${'n'.repeat(205)}\n`, 86)
+  // 82 columns between the borders: the mark and a space (2), the text (38), a space and the note (1 + 41).
+  expect(lines[1]).toBe(`│ □ ${'t'.repeat(37)}… ${'n'.repeat(40)}… │`)
+})
+
+test('C37: at 30 columns a note has at most 13 characters: a note of 13 shows whole, a note of 14 ends with …', async ($, on) => {
+  // 26 columns between the borders, half of them is 13. Each line: the mark (2), the text (10), a space, the note (13).
+  const lines = await frameFor($, on, `- [ ] a :: ${'n'.repeat(13)}\n- [ ] a :: ${'m'.repeat(14)}\n`)
+  expect(lines.slice(1, -1)).toEqual([`│ □ a${' '.repeat(9)} ${'n'.repeat(13)} │`, `│ □ a${' '.repeat(9)} ${'m'.repeat(12)}… │`])
+})
+
+test('C63: a carriage return in a heading, a text, or a note draws as one space; CRLF stays a line end', async ($, on) => {
+  const lines = await frameFor($, on, '# Delivery\rstatus\r\n- [~] Before\rAfter :: worker\r\n- [ ] a :: x\ry\r\n', 40)
+  expect(lines).toEqual([
+    `╭─ Delivery status 0/2 ${'─'.repeat(16)}╮`,
+    `│ ● Before After${' '.repeat(15)} worker │`,
+    `│ □ a${' '.repeat(29)} x y │`,
+    `╰${'─'.repeat(38)}╯`,
+  ])
+})
+
+test('C38: the last " :: " divides the text and the note; "a::b" is text with no note', async ($, on) => {
+  expect((await frameFor($, on, '- [ ] a :: b :: c\n- [ ] a::b\n')).slice(1, -1)).toEqual([`│ □ a :: b${' '.repeat(17)}c │`, line30('□ a::b')])
+})
+
+test('C39: a text with CJK characters and emoji keeps the right border in line with the other rows', async ($, on) => {
+  const lines = await frameFor($, on, '- [ ] 漢字 🚀 ok\n- [ ] plain\n', 20)
+  // "漢字 🚀 ok" takes 2 + 2 + 1 + 2 + 1 + 2 = 10 columns: 20 - 4 - 10 - 2 = 4 free columns before " │".
+  expect(lines.slice(1, -1)).toEqual(['│ □ 漢字 🚀 ok     │', '│ □ plain          │'])
+})
+
+test('C40: a tab and an escape character in a text each draw as one space', async ($, on) => {
+  expect((await frameFor($, on, '- [ ] a\tb\u001b[31mc :: x\u001by\n')).slice(1, -1)).toEqual([`│ □ a b [31mc${' '.repeat(12)}x y │`])
+})
+
+test('C41: a file with CRLF line ends and a byte order mark gives the same list as with LF', async ($, on) => {
+  const lines = await frameFor($, on, '\uFEFF# Tasks\r\n- [x] a :: n\r\n- [ ] b\r\n')
+  expect(lines[0]).toBe(`╭─ Tasks 1/2 ${'─'.repeat(16)}╮`)
+  expect(lines.slice(1, -1)).toEqual([`│ ✔ a${' '.repeat(22)}n │`, line30('□ b')])
+})
+
+test('C42: a file with task lines and no heading gets the file name with no .md as its name', async ($, on) => {
+  expect((await frameFor($, on, '- [ ] a\n'))[0]).toBe(`╭─ list 0/1 ${'─'.repeat(17)}╮`)
+})
+
+test('C42: a file name with a dot keeps the part before .md: v1.2.md gives "v1.2"', async ($, on) => {
+  engine(on, { [`${LEDGER}/v1.2.md`]: '- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['v1.2 0/1'])
+  await ui.unmount()
+})
+
+test('C42: a file name with .md in its middle keeps it: release.md.review.md gives "release.md.review"', async ($, on) => {
+  engine(on, { [`${LEDGER}/release.md.review.md`]: '- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['release.md.review 0/1'])
+  await ui.unmount()
+})
+
+test('C41: a byte order mark that is not the first character stays: it counts in the 24 characters of a name', async ($, on) => {
+  // Two files joined into one: the second byte order mark is in the heading. With it, the name has 25 characters.
+  engine(on, { [`${LEDGER}/a.md`]: `# ${'a'.repeat(12)}\uFEFF${'b'.repeat(12)}\n- [ ] a\n` })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual([`${'a'.repeat(12)}\uFEFF${'b'.repeat(11)}… 0/1`])
+  await ui.unmount()
+})
+
+test('C43: a file with a heading and no task line, or an empty file, is no list', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# Heading only\n', [`${LEDGER}/b.md`]: '', [`${LEDGER}/c.md`]: '- [ ] c\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['c 0/1'])
+  await ui.unmount()
+})
+
+test('C44: two lists with the same name both show, and a press reaches the list that was pressed', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# Same\n- [ ] first\n', [`${LEDGER}/b.md`]: '# Same\n- [ ] second\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['Same 0/1', 'Same 0/1'])
+  await ui.press({ key: `${LEDGER}/b.md` })
+  expect((await frameOf(ui, 60))[1]).toBe(`│ □ second${' '.repeat(49)}│`)
+  await ui.press({ key: `${LEDGER}/a.md` })
+  expect((await frameOf(ui, 60))[1]).toBe(`│ □ first${' '.repeat(50)}│`)
+  await ui.unmount()
+})
+
+test('C61: at 32 columns the name in view is cut more; the top line keeps its two corners', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# Acceptance criteria review\n- [ ] a\n', [`${LEDGER}/b.md`]: '# Contract compatibility\n- [ ] b\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 32))
+  expect((await frameOf(ui, 32))[0]).toBe('╭─ Acceptance crite… 0/1 ── +1 ╮')
+  await ui.press({ key: '+more' })
+  expect((await frameOf(ui, 32))[0]).toBe('╭─ Contract compati… 0/1 ── +1 ╮')
+  await ui.unmount()
+})
+
+test('C61: one list at 32 columns: the name is cut more and the top line keeps its two corners', async ($, on) => {
+  expect((await frameFor($, on, '# Acceptance criteria review\n- [ ] a\n', 32))[0]).toBe('╭─ Acceptance criteria re… 0/1 ╮')
+})
+
+test('C45: a name of 25 characters ends with … after 24 characters', async ($, on) => {
+  expect((await frameFor($, on, '# Acceptance criteria revie\n- [ ] a\n', 86))[0]).toBe(`╭─ Acceptance criteria revi… 0/1 ${'─'.repeat(52)}╮`)
+})
+
+test('C61: a name in view that fits exactly with +n is not cut; one column less cuts one character', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# Contract compatibility\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
+  await started($)
+  const wide = await $.ui.mount(band(15, 37))
+  expect((await frameOf(wide, 37))[0]).toBe('╭─ Contract compatibility 0/1 ── +1 ╮')
+  await wide.unmount()
+  const narrow = await $.ui.mount(band(15, 36))
+  expect((await frameOf(narrow, 36))[0]).toBe('╭─ Contract compatibili… 0/1 ── +1 ╮')
+  await narrow.unmount()
+})
+
+test('C45: 4 lists, 2 names fit: +n puts the next hidden list in view; after the last list, the first hidden list', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/a.md`]: '# Aaaaaaaaaa\n- [ ] a\n', [`${LEDGER}/b.md`]: '# Bbbbbbbbbb\n- [ ] b\n',
+    [`${LEDGER}/c.md`]: '# Cccccccccc\n- [ ] c\n', [`${LEDGER}/d.md`]: '# Dddddddddd\n- [ ] d\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 50))
+  const seen: string[] = []
+  for (let press = 0; press < 3; press++) {
+    await ui.press({ key: '+more' })
+    seen.push(...(await inViewOf(ui)))
+  }
+  expect(seen).toEqual(['Cccccccccc 0/1', 'Dddddddddd 0/1', 'Bbbbbbbbbb 0/1'])
+  await ui.unmount()
+})
+
+test('C45: a name of 60 characters ends with … after 24 characters', async ($, on) => {
+  const lines = await frameFor($, on, `# ${'abcdefghij'.repeat(6)}\n- [ ] a\n`, 40)
+  expect(lines[0]).toBe(`╭─ abcdefghijabcdefghijabcd… 0/1 ${'─'.repeat(6)}╮`)
+})
+
+test('C45: 12 lists at 86 columns: the first names that fit, then +n; the 12th list in view is the last name before +n', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (let n = 1; n <= 12; n++) files[`${LEDGER}/${String(n).padStart(2, '0')}.md`] = `# List ${String(n).padStart(2, '0')}\n- [ ] a\n`
+  engine(on, files)
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  const top = async () => (await frameOf(ui, 86))[0]
+  expect(await top()).toBe('╭─ List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── List 05 0/1 ── +7 ────╮')
+  // Each press on +n puts the next hidden list in view: 06, 07, ..., 12. It takes the place of List 05.
+  for (let n = 6; n <= 12; n++) {
+    await ui.press({ key: '+more' })
+    const name = `List ${String(n).padStart(2, '0')}`
+    expect(await top()).toBe(`╭─ List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── ${name} 0/1 ── +7 ────╮`)
+  }
+  expect(await inViewOf(ui)).toEqual(['List 12 0/1'])
+  expect(await top()).toBe('╭─ List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── List 12 0/1 ── +7 ────╮')
+  await ui.unmount()
+})
+
+test('C45: names that fill the top line exactly all show; one column less gives +n', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
+  await started($)
+  // "╭─ " (3), "A 0/1" (5), " ── " (4), "B 0/1" (5), " ╮" (2): 19 columns.
+  let ui = await $.ui.mount(band(15, 19))
+  expect((await frameOf(ui, 19))[0]).toBe('╭─ A 0/1 ── B 0/1 ╮')
+  await ui.unmount()
+  ui = await $.ui.mount(band(15, 18))
+  expect((await frameOf(ui, 18))[0]).toBe('╭─ A 0/1 ── +1 ──╮')
+  await ui.unmount()
+})
+
+test('C45: a part of the names with +n that fills the top line exactly shows; one column less shows fewer names', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n', [`${LEDGER}/c.md`]: '# C\n- [ ] c\n' })
+  await started($)
+  // "╭─ " (3), "A 0/1" (5), " ── " (4), "B 0/1" (5), " ── " (4), "+1" (2), " ╮" (2): 25 columns.
+  let ui = await $.ui.mount(band(15, 25))
+  expect((await frameOf(ui, 25))[0]).toBe('╭─ A 0/1 ── B 0/1 ── +1 ╮')
+  await ui.unmount()
+  ui = await $.ui.mount(band(15, 24))
+  expect((await frameOf(ui, 24))[0]).toBe('╭─ A 0/1 ── +2 ────────╮')
+  await ui.unmount()
+})
+
+test('C46: a.md and x.MD are lists; a.md~, a.txt, .x.md, a folder sub.md, and a symbolic link link.md are ignored', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/a.md`]: '- [ ] a\n', [`${LEDGER}/x.MD`]: '- [ ] x\n', [`${LEDGER}/a.md~`]: '- [ ] tilde\n',
+    [`${LEDGER}/a.txt`]: '- [ ] txt\n', [`${LEDGER}/.x.md`]: '- [ ] hidden\n', [`${LEDGER}/sub.md`]: { kind: 'dir' },
+    [`${LEDGER}/link.md`]: { kind: 'other', text: '- [ ] link\n' },
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  expect(await namesOf(ui)).toEqual(['a 0/1', 'x 0/1'])
+  await ui.unmount()
+})
+
+test('C46: a file deploy.cmd or build.mk with a task line is no list', async ($, on) => {
+  engine(on, { [`${LEDGER}/deploy.cmd`]: '- [ ] a\n', [`${LEDGER}/build.mk`]: '- [ ] a\n', [`${LEDGER}/a.md`]: '- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await namesOf(ui)).toEqual(['a 0/1'])
+  await ui.unmount()
+})
+
+test('C47: the lists are in the sequence of their file names by character code: 10, 2, B, a, é', async ($, on) => {
+  const files: Record<string, string> = {}
+  for (const name of ['é', 'a', 'B', '2', '10']) files[`${LEDGER}/${name}.md`] = '- [ ] row\n'
+  engine(on, files)
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  expect(await namesOf(ui)).toEqual(['10 0/1', '2 0/1', 'B 0/1', 'a 0/1', 'é 0/1'])
+  await ui.unmount()
+})
+
+test('C48: a press on a name puts its list in view', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS, [`${LEDGER}/x-review.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  await ui.press({ key: `${LEDGER}/x-review.md` })
+  expect(await inViewOf(ui)).toEqual(['Review notes 0/2'])
+  expect((await frameOf(ui, 86))[1]).toBe(`│ □ Check the names${' '.repeat(66)}│`)
+  await ui.press({ key: `${LEDGER}/tasks.md` })
+  expect(await inViewOf(ui)).toEqual(['Tasks 1/3'])
+  await ui.unmount()
+})
+
+test('C49: a session with no scratchpad directory has no frame and no rule text', async ($, on) => {
+  const { seen } = engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  seen.scratchpad = undefined
+  await started($)
+  const ui = await $.ui.mount(band(15, 86))
+  expect(await frameOf(ui, 86)).toEqual([])
+  expect((await $.prompt.compose(COMPOSE)).sections).toEqual([{ id: 'intro', text: 'Intro.', scope: 'shared' }])
+  await ui.unmount()
+})
+
+test('C50: a run with -p has no rule text and no timer', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  await $.session.start({ cwd: '/home/u/app', surface: null, isInteractive: false })
+  await clock.advance(3000)
+  await $.session.load({ messages: [] })
+  expect(seen.lists).toBe(0)
+  expect((await $.prompt.compose({ ...COMPOSE, surfaces: [], traits: ['lean', 'print'] })).sections).toEqual([
+    { id: 'intro', text: 'Intro.', scope: 'shared' },
+  ])
+})
+
+test('R25: an interactive session gets the section "Ledger" with the path of the ledger folder', async ($, on) => {
+  engine(on, {})
+  await started($)
+  const { sections } = await $.prompt.compose(COMPOSE)
+  expect(sections.map(one => one.id)).toEqual(['intro', 'ledger:rules'])
+  expect(sections[1]).toMatchObject({ scope: 'session' })
+  expect(sections[1]?.text).toBe(RULE_TEXT.replace('<ledger folder of this session>', LEDGER))
+})
+
+test('R1: on Windows the ledger folder has the separator of the scratchpad directory', async ($, on) => {
+  const { seen } = engine(on, {})
+  seen.scratchpad = 'C:\\Users\\u\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad'
+  await started($)
+  expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.text).toContain('this folder: `C:\\Users\\u\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad\\ledger`')
+})
+
+test('C51: 30 rows, row 1 in focus, 3 and 4 body lines', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: thirty({}) })
+  await started($)
+  for (const [rows, body] of [
+    [5, [line56('□ Task 1'), line56('□ Task 2'), line56('↓ 28 more')]],
+    [6, [line56('□ Task 1'), line56('□ Task 2'), line56('□ Task 3'), line56('↓ 27 more')]],
+  ] as const) {
+    const ui = await $.ui.mount(band(rows, 56))
+    expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(body)
+    await ui.unmount()
+  }
+})
+
+test('C52: 6 rows, 5 body lines, no row in progress; row 1, 2, 4, or 6 is the first row that is not done', async ($, on) => {
+  const { seen, clock } = engine(on, {})
+  await started($)
+  const six = (open: number) => [1, 2, 3, 4, 5, 6].map(n => `- [${n < open ? 'x' : ' '}] R${n}`).join('\n')
+  const row = (n: number, open: number) => line56(`${n < open ? '✔' : '□'} R${n}`)
+  for (const [open, body] of [
+    [1, [row(1, 1), row(2, 1), row(3, 1), row(4, 1), line56('↓ 2 more')]],
+    [2, [row(1, 2), row(2, 2), row(3, 2), row(4, 2), line56('↓ 2 more')]],
+    [4, [line56('↑ 1 more'), row(2, 4), row(3, 4), row(4, 4), line56('↓ 2 more')]],
+    [6, [line56('↑ 2 more'), row(3, 6), row(4, 6), row(5, 6), row(6, 6)]],
+  ] as const) {
+    seen.files[`${LEDGER}/six.md`] = six(open)
+    await clock.advance(1000)
+    const ui = await $.ui.mount(band(7, 56))
+    expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(body)
+    await ui.unmount()
+  }
+})
+
+test('C52: 6 rows in a body of 6 lines show with no line ↑ or ↓', async ($, on) => {
+  engine(on, { [`${LEDGER}/six.md`]: [1, 2, 3, 4, 5, 6].map(n => `- [${n < 5 ? 'x' : ' '}] R${n}`).join('\n') })
+  await started($)
+  const ui = await $.ui.mount(band(8, 56))
+  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([1, 2, 3, 4, 5, 6].map(n => line56(`${n < 5 ? '✔' : '□'} R${n}`)))
+  await ui.unmount()
+})
+
+test('C53: a list with more rows than the band permits keeps its bottom border within maxRows', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: thirty({}) })
+  await started($)
+  const ui = await $.ui.mount(band(7, 56))
+  const lines = await frameOf(ui, 56)
+  expect(lines.length).toBe(7)
+  expect(lines.at(-1)).toBe(`╰${'─'.repeat(54)}╯`)
+  await ui.unmount()
+})
+
+test('C54: a band that permits no line for the body shows no frame', async ($, on) => {
+  engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  await started($)
+  for (const rows of [0, 2]) {
+    const ui = await $.ui.mount(band(rows, 95))
+    expect(await frameOf(ui, 95)).toEqual([])
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount(band(3, 95))
+  expect((await frameOf(ui, 95)).length).toBe(3)
+  await ui.unmount()
+})
+
+test('C55: rows in progress come in view before an open row above them', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
+  await started($)
+  // A: the list of "Result" in 5 body lines.
+  let ui = await $.ui.mount(band(7, 56))
+  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([
+    line56('↑ 2 more'),
+    '│ ● Draw the task list          builder-1 (sonnet-5-5) │',
+    '│   ✔ Frame with names          builder-1 (sonnet-5-5) │',
+    '│   ● Indented rows             builder-1 (sonnet-5-5) │',
+    line56('□ Review the mod'),
+  ])
+  await ui.unmount()
+  // D: the list of "Result" in 2 body lines.
+  ui = await $.ui.mount(band(4, 56))
+  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(['│ ● Draw the task list          builder-1 (sonnet-5-5) │', line56('↓ 3 more, 1 in progress')])
+  await ui.unmount()
+  // B and C: T1 done, T2 open, T3 to T6 in progress.
+  seen.files[`${LEDGER}/tasks.md`] = [
+    '# Tasks',
+    '- [x] T1 Plan the mod :: explorer-1 (haiku-5-5)',
+    '- [ ] T2 Write the tests',
+    '- [~] T3 Build the reader :: builder-1 (opus-5-5)',
+    '- [~] T4 Build the frame :: builder-2 (opus-5-5)',
+    '- [~] T5 Build the names :: builder-3 (opus-5-5)',
+    '- [~] T6 Write the rules :: builder-4 (opus-5-5)',
+  ].join('\n')
+  await clock.advance(1000)
+  ui = await $.ui.mount(band(7, 56))
+  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([
+    line56('↑ 2 more'),
+    '│ ● T3 Build the reader           builder-1 (opus-5-5) │',
+    '│ ● T4 Build the frame            builder-2 (opus-5-5) │',
+    '│ ● T5 Build the names            builder-3 (opus-5-5) │',
+    '│ ● T6 Write the rules            builder-4 (opus-5-5) │',
+  ])
+  await ui.unmount()
+  ui = await $.ui.mount(band(6, 56))
+  expect(await frameOf(ui, 56)).toEqual(RESULT_SIX_TASKS)
+  await ui.unmount()
+})
+
+test('C56: three names of 24 characters at 83 columns: the fourth sketch; +1 puts list 3 in view, a second press list 2', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/a.md`]: '# Review notes for PR 1234\n- [ ] Check the names :: review-1 (gpt-6.2-astra)\n',
+    [`${LEDGER}/b.md`]: '# Questions to the builder\n- [x] One\n- [ ] Two\n- [ ] Three\n',
+    [`${LEDGER}/c.md`]: '# Answers from the builder\n- [ ] Wait\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 83))
+  expect(await frameOf(ui, 83)).toEqual(RESULT_THREE_LISTS)
+  await ui.press({ key: '+more' })
+  expect(await inViewOf(ui)).toEqual(['Answers from the builder 0/1'])
+  expect((await frameOf(ui, 83))[0]).toBe(`╭─ Review notes for PR 1234 0/1 ── Answers from the builder 0/1 ── +1 ${'─'.repeat(12)}╮`)
+  await ui.press({ key: '+more' })
+  expect(await inViewOf(ui)).toEqual(['Questions to the builder 1/3'])
+  expect((await frameOf(ui, 83))[0]).toBe(RESULT_THREE_LISTS[0])
+  await ui.unmount()
+})
+
+test('C57: "## Tasks", "#Tasks", and "# " give the file name; prose before "# Tasks" gives "Tasks"', async ($, on) => {
+  const files: Record<string, string> = {}
+  ;['## Tasks', '#Tasks', '# '].forEach((heading, at) => (files[`${LEDGER}/f${at}.md`] = `${heading}\n- [ ] a\n`))
+  files[`${LEDGER}/f3.md`] = 'Some prose.\n# Tasks\n- [ ] a\n'
+  files[`${LEDGER}/f4.md`] = '#  Two spaces\n- [ ] a\n'
+  // A # inside a line of prose is no heading.
+  files[`${LEDGER}/f5.md`] = 'Intro # Inline\n- [ ] a\n'
+  // A heading of spaces only is no heading. A heading can start with a digit.
+  files[`${LEDGER}/f6.md`] = '#  \n- [ ] a\n'
+  files[`${LEDGER}/f7.md`] = '# 2. Plan\n- [ ] a\n'
+  // A line with no # and a line with a tab after the # are no heading.
+  files[`${LEDGER}/f8.md`] = ' Indented\n- [ ] a\n'
+  files[`${LEDGER}/f9.md`] = '#\tTab\n- [ ] a\n'
+  engine(on, files)
+  await started($)
+  const ui = await $.ui.mount(band(15, 120))
+  expect(await namesOf(ui)).toEqual(['f0 0/1', 'f1 0/1', 'f2 0/1', 'Tasks 0/1', 'Two spaces 0/1', 'f5 0/1', 'f6 0/1', '2. Plan 0/1', 'f8 0/1', 'f9 0/1'])
+  await ui.unmount()
+})

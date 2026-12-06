@@ -52,6 +52,8 @@ claude plugin validate mods/mermaid-render
 claude plugin test mods/mermaid-render
 claude plugin validate mods/sidecar
 claude plugin test mods/sidecar
+claude plugin validate mods/ledger
+claude plugin test mods/ledger
 git diff --check
 ```
 
@@ -106,6 +108,8 @@ The CI job `mods` runs `scripts/setup.sh` with the real `claude` command in a te
 The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of setup.
 The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.
 Do not add a Mermaid renderer to `sidecar`.
+The `ledger` plugin and the `sidecar` plugin do not depend on each other.
+The `ledger` plugin only reads files. It does not write or delete a file.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
 Preserve local skills, unrelated configuration, and other live clones' installations.
