@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderChildren } from 'claude-code'
-import { byFile, isListFile, labelOf, namesOf, nextHidden, parse, partOf } from './list'
+import type { EngineInterface, Register, RenderChildren, RenderInput } from 'claude-code'
+import { byFile, dialogOf, isListFile, labelOf, namesOf, nextHidden, parse, partOf } from './list'
 import type { List, Mark, Row } from './list'
 
 // The section "Ledger" that the mod adds to the instructions of an interactive session.
@@ -37,6 +37,8 @@ function folderOf(scratchpadDir: string) {
 let lists: List[] = []
 let listsFolder = ''
 let isInteractive = false
+// Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
+let isCollapsed = false
 
 // Read each list file of the ledger folder. A file that cannot be read is skipped.
 async function readLists($: EngineInterface, folder: string, separator: string) {
@@ -85,6 +87,33 @@ const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning' }> = {
   open: { glyph: '□' },
 }
 
+// The Texts of the frame above a dialog, or undefined with no list or a collapsed band.
+// A Text is one line: Claude Code counts each Text as 1 row and 1 more row for each 40 cells.
+async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
+  const path = await read($, view)
+  if (isCollapsed || lists.length === 0) return undefined
+  const { Text } = $.ui.resolve(e)
+  const index = Math.max(0, lists.findIndex(one => one.path === path))
+  const { names, more, body } = dialogOf(lists, index)
+  const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
+  names.forEach(({ label, isView }, place) => {
+    if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
+    top.push(<Text key={`name ${place}`} bold={isView} dimColor={!isView}>{label}</Text>)
+  })
+  if (more !== '') top.push(<Text key="gap more" color="subtle"> ── </Text>, <Text key="more" dimColor>{more}</Text>)
+  const lines = body.map((line, at) => {
+    if (line.kind === 'more') return <Text key={`line ${at}`}><Text color="subtle">│ </Text>{line.text}</Text>
+    const { glyph, color } = MARKS[line.mark]
+    return (
+      <Text key={`line ${at}`}>
+        <Text color="subtle">│ </Text>{line.indent}<Text color={color}>{glyph}</Text>{' '}
+        <Text dimColor={line.mark === 'done'} bold={line.mark === 'doing'}>{line.note === '' ? line.text : `${line.text}  ${line.note}`}</Text>
+      </Text>
+    )
+  })
+  return [<Text key="top">{top}</Text>, ...lines, <Text key="bottom" color="subtle">╰─</Text>]
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -113,6 +142,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    isCollapsed = e.props.isCollapsed
     // The frame and its bottom border take 2 lines. The rest is the body.
     const lines = e.props.maxRows - 2
     // The draw reads the view first. After that wait, it looks at the lists: a read can change them during the wait.
@@ -191,5 +221,20 @@ export const register: Register = on => {
         <Text color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
       </Box>
     )
+  })
+
+  // The frame above the question dialog and above a permission prompt: the Texts of the frame, then the dialog.
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const frame = await dialogFrame($, e)
+    if (!frame) return next(e)
+    const { Box } = $.ui.resolve(e)
+    return <Box flexDirection="column">{frame}{await next(e)}</Box>
+  })
+
+  on('ui.render', { component: 'Ask' }, async ($, e, next) => {
+    const frame = await dialogFrame($, e)
+    if (!frame) return next(e)
+    const { Box } = $.ui.resolve(e)
+    return <Box flexDirection="column">{frame}{await next(e)}</Box>
   })
 }
