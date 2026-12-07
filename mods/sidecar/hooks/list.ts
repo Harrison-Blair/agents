@@ -198,6 +198,14 @@ export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part
   return best
 }
 
+// The texts of the lines `↑ n more` and `↓ n more, m in progress` of a part: '' for a line that the part does not have.
+export function moreTexts(part: Part) {
+  return {
+    up: part.up > 0 ? `↑ ${part.up} more` : '',
+    down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}` : '',
+  }
+}
+
 // The frame above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells.
 // It refuses a tree of more than 12 rows: the top line, the bottom line, and a body of 10 rows.
 // A line is at most 39 cells (1 row). A row with a note is at most 79 cells (2 rows).
@@ -225,9 +233,10 @@ export function dialogOf(lists: List[], view: number): Dialog {
     return { kind: 'row' as const, indent, mark: row.mark, text: cutTo(row.text, room), note }
   })
   const part = partOf(list.rows.map(row => row.mark), DIALOG_LINES, rows.map(row => (row.note === '' ? 1 : 2)))
+  const more = moreTexts(part)
   const body: DialogLine[] = []
-  if (part.up > 0) body.push({ kind: 'more', text: `↑ ${part.up} more` })
+  if (more.up !== '') body.push({ kind: 'more', text: more.up })
   body.push(...rows.slice(part.start, part.end))
-  if (part.down > 0) body.push({ kind: 'more', text: `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}` })
+  if (more.down !== '') body.push({ kind: 'more', text: more.down })
   return { names: shown.map(at => ({ label: labels[at] as string, isView: at === view })), more: hidden > 0 ? `+${hidden}` : '', body }
 }
