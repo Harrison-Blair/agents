@@ -469,7 +469,7 @@ Limits:
   some accounts, for example not to a session with an API key.
 - A run with `-p` gets no section and no frame.
 - The ledger is tested on Linux with Claude Code 2.1.334 and 2.1.337. The
-  tests of the mod also run on macOS and Windows in CI.
+  tests of the mod also run on Windows in CI.
 - An emptied file stays in the scratchpad directory. The operating system can
   clear that directory after a restart.
 - Above a permission prompt on the normal screen, Claude Code keeps the first
@@ -939,8 +939,8 @@ the Claude Code plugin step with a stub `claude` command, the plugin manifests
 and catalogs, the reserved names at the top level of the plugin folder, and the
 theme colors. In CI, the job
 `mods` runs the real `setup.sh` and `setup.sh --uninstall` with the real
-`claude` command (Claude Code 2.1.334) in a temporary home directory on Linux,
-macOS, and Windows. The Windows job
+`claude` command (Claude Code 2.1.334) in a temporary home directory on Linux
+and Windows. The Windows job
 runs the junction, `AGENTS.md` symlink and copy, and PowerShell merge tests
 with Git for Windows Bash. It also tests the interactive start, each start from
 PowerShell, the hook command, the Pi links, the lock, the hand-over after a
