@@ -1,6 +1,6 @@
 {
   "name": "sidecar",
-  "description": "Show plans and long documents in a pane beside the chat",
+  "description": "Show plans and long documents in a pane beside the chat, and the task lists of agents in a frame above the prompt",
   "author": {
     "name": "Harrison Blair"
   },

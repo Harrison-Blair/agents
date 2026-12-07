@@ -104,6 +104,8 @@ function engine(on: On, files: Record<string, Entry>) {
     // A list of the first ledger folder waits for this promise.
     hold: undefined as Promise<void> | undefined,
     reached: () => {},
+    // The reason of a refusal of the store of the sidecar part, or none.
+    storeDeny: undefined as string | undefined,
   }
   on('session.info', () => ({
     value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl', ...(seen.scratchpad ? { scratchpadDir: seen.scratchpad } : {}) },
@@ -147,13 +149,17 @@ function engine(on: On, files: Record<string, Entry>) {
   // The mod does not use that result. It follows the ledger folder of the session, which each test changes.
   on('session.load', () => ({ skip: 'the test binds no conversation' }))
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' as const }] }))
+  // The sidecar part of the mod registers its command and its tools at the start. At a load, it reads its store of documents: the store is empty.
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('tool.register', (_, e) => ({ value: { tool: e.name } }))
+  on('store.get', () => (seen.storeDeny === undefined ? { value: undefined } : { deny: seen.storeDeny }))
   const clock = mock.clock(on)
   return { seen, clock }
 }
 
 function band(maxRows: number, bodyColumns: number, hasSurvey = false) {
   return {
-    plugin: 'ledger', surface: 'terminal', component: 'AbovePrompt',
+    plugin: 'sidecar', surface: 'terminal', component: 'AbovePrompt',
     props: {
       hasSurvey, isCollapsed: false, isWorking: false, maxRows, bodyColumns,
       scroll: { offset: 0, bodyRows: Math.max(0, maxRows - 1) }, view: {},
@@ -1270,8 +1276,8 @@ test('C57: "## Tasks", "#Tasks", and "# " give the file name; prose before "# Ta
 // The frame above a dialog: the question dialog (AskUserQuestion) and the permission prompt (Ask).
 // The kit refuses a tree of more than 12 rows above the question dialog, as Claude Code counts them:
 // 1 row for each Text and 1 more for each 40 cells. So each mount of the question dialog also checks the widths.
-const QUESTION = { plugin: 'ledger', surface: 'terminal', component: 'AskUserQuestion', props: { tool: 'AskUserQuestion', questions: [] } } as const
-const PERMISSION = { plugin: 'ledger', surface: 'terminal', component: 'Ask', props: { tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' } } as const
+const QUESTION = { plugin: 'sidecar', surface: 'terminal', component: 'AskUserQuestion', props: { tool: 'AskUserQuestion', questions: [] } } as const
+const PERMISSION = { plugin: 'sidecar', surface: 'terminal', component: 'Ask', props: { tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' } } as const
 const DIALOGS = [QUESTION, PERMISSION] as const
 type Dialog = Mounted<'terminal', 'AskUserQuestion'> | Mounted<'terminal', 'Ask'>
 
@@ -1644,4 +1650,25 @@ test('R8: a list that the user selects in the band is the list in view above eac
     expect(texts.find(one => one.text === 'Tasks 1/3')?.props).toMatchObject({ bold: false, dimColor: true })
     await frame.unmount()
   }
+})
+
+// C6 of the merge: the ledger step runs first after `next`, so a refusal of the sidecar step after it keeps the ledger.
+test('C6: restore of the sidecar part refuses at the start: the ledger step ran before it, and the list is in view', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: '# Tasks\n- [ ] a\n' })
+  on('state.get', (_, e, next) => (e.key === 'docs' ? { deny: 'C6: the kept tabs cannot be read' } : next(e)))
+  await $.session.start(START)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await inViewOf(ui)).toEqual(['Tasks 0/1'])
+  await ui.unmount()
+})
+
+test('C6: the selector of the sidecar part refuses at a load: the ledger step ran before it, and the new list is in view', async ($, on) => {
+  const { seen } = engine(on, {})
+  seen.storeDeny = 'C6: the store cannot be read'
+  await started($)
+  seen.files[`${LEDGER}/a.md`] = '# Tasks\n- [ ] a\n'
+  await $.session.load({ messages: [] })
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await inViewOf(ui)).toEqual(['Tasks 0/1'])
+  await ui.unmount()
 })

@@ -1,6 +1,6 @@
 # Claude Code ledger
 
-In Claude Code, the mod `ledger` shows task lists above the prompt. Use this file when the instructions of the session have the section "Ledger". That section gives the ledger folder of the session and the form of a list file.
+In Claude Code, the mod `sidecar` shows task lists above the prompt. Use this file when the instructions of the session have the section "Ledger". That section gives the ledger folder of the session and the form of a list file.
 
 ## The list of a plan
 

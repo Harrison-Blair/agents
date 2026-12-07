@@ -37,6 +37,13 @@ function nameOf(path: string) {
   return path.replace(/^.*[\\/]/, '')
 }
 
+// The ledger part of the mod at the start of an interactive session. The session has no scratchpad, so no list file:
+// the folder is empty. A test moves no time, so the timer of the ledger never comes due.
+function ledgerAtRest(on: On) {
+  on('clock.every', () => ({ deny: 'the test moves no time' }))
+  on('fs.list', () => ({ value: [] }))
+}
+
 // Stands for the engine and for the mod mermaid-render. Records what the mod asked of each.
 function engine(on: On, files: Record<string, string>, isPlaced = true) {
   const seen = {
@@ -93,6 +100,7 @@ function engine(on: On, files: Record<string, string>, isPlaced = true) {
   })
   on('tool.call', () => ({ result: {} }))
   on('clock.now', () => ({ value: seen.now }))
+  ledgerAtRest(on)
   on('session.info', () => ({ value: { transcriptPath: seen.transcript } }))
   on('env.get', (_, e) => ({ value: seen.env[e.name] }))
   // The store on disk that the sessions of the person share.
@@ -703,6 +711,7 @@ test('the engine runs the command at once during a turn', async ($, on) => {
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
   on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  ledgerAtRest(on)
   await $.session.start(START)
   expect(commands).toEqual([{ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true }])
 })
@@ -714,15 +723,20 @@ test('the tool description gives the procedure and the document folder of the pr
     // A subagent has its transcript below the session folder.
     '/home/u/projects/.claude/projects/-home-u-app/s1/subagents/a1.jsonl',
   ]
-  let asked = 0
+  // Each start is a session of the next path. The sidecar part asks for the path before the start, the ledger part after it.
+  let started = 0
   const descriptions: string[] = []
-  on('session.info', () => ({ value: { transcriptPath: paths[asked++] } }))
+  on('session.info', () => ({ value: { transcriptPath: paths[started] } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => {
     if (e.name === 'show') descriptions.push(e.description)
     return { value: { tool: e.name } }
   })
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.start', (_, e) => {
+    started += 1
+    return { cwd: e.cwd }
+  })
+  ledgerAtRest(on)
   for (const _ of paths) await $.session.start(START)
 
   expect(descriptions[0]).toContain('Procedure:')

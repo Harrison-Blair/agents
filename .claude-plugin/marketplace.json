@@ -18,12 +18,7 @@
     {
       "name": "sidecar",
       "source": "./mods/sidecar",
-      "description": "Show plans and long documents in a pane beside the chat."
-    },
-    {
-      "name": "ledger",
-      "source": "./mods/ledger",
-      "description": "Show the task lists of agents in a frame above the prompt."
+      "description": "Show plans and long documents in a pane beside the chat, and the task lists of agents in a frame above the prompt."
     }
   ]
 }

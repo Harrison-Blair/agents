@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Args, Elements, EngineInterface, Register } from 'claude-code'
 import type { Entry, Tab } from '../types/index.d.ts'
+import { loadLedger, registerLedger, startLedger } from './ledger'
 
 const PANE = 'sidecar'
 const TITLE = 'Sidecar'
@@ -40,7 +41,7 @@ function folderOf(transcriptPath: string) {
 
 // The description of the tool gives the procedure and the document folder of the project.
 // The rule for when to use the tool is in the instruction file of the person.
-// The mod adds no text to the system prompt.
+// The document pane adds no text to the system prompt. The ledger part adds the section "Ledger" (ledger.tsx).
 function procedure(folder: string) {
   return [
     'Show a Markdown file in the display area beside the chat. Procedure:',
@@ -637,6 +638,8 @@ async function listOf($: EngineInterface) {
 }
 
 export const register: Register = on => {
+  registerLedger(on)
+
   on('session.start', async ($, e, next) => {
     // The command runs at once, also during a turn. It adds no text to the conversation.
     await $.command.register({ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true })
@@ -674,6 +677,7 @@ export const register: Register = on => {
       isDeferred: true,
     })
     const started = await next(e)
+    await startLedger($, e)
     await restore($)
     return started
   })
@@ -682,6 +686,7 @@ export const register: Register = on => {
   // The tabs of a resumed conversation come back with no text: the mod reads them as at the start of a process.
   on('session.load', async ($, e, next) => {
     const loaded = await next(e)
+    await loadLedger($)
     if ((await readTabs($)).length === 0) await pick($)
     else putInView($, await read($, shown))
     return loaded
