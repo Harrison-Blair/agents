@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, dialogOf, isListFile, labelOf, namesOf, nextHidden, parse, partOf } from './list'
+import type { EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
+import { byFile, dialogOf, isListFile, labelOf, moreTexts, namesOf, nextHidden, parse, partOf } from './list'
 import type { List, Mark, Row } from './list'
 
 // The section "Ledger" that the mod adds to the instructions of an interactive session.
@@ -21,16 +21,13 @@ The ledger shows task lists above the prompt of the user. Each list is a Markdow
 - When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.`
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
-const view = atom({ plugin: 'sidecar', key: 'view' } as const, '')
+const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 
-// The separator of the paths of the session: a backslash on Windows.
-function separatorOf(scratchpadDir: string) {
-  return scratchpadDir.includes('\\') ? '\\' : '/'
-}
-
-// The ledger folder: the folder `ledger` in the scratchpad directory of the session.
-function folderOf(scratchpadDir: string) {
-  return `${scratchpadDir}${separatorOf(scratchpadDir)}ledger`
+// The ledger folder, the folder `ledger` in the scratchpad directory of the session, and the separator of the paths
+// of the session: a backslash on Windows.
+function ledgerOf(scratchpadDir: string) {
+  const separator = scratchpadDir.includes('\\') ? '\\' : '/'
+  return { folder: `${scratchpadDir}${separator}ledger`, separator }
 }
 
 // The lists of the last read, the ledger folder of these lists ('' with no scratchpad), and whether a person is at the prompt (`session.start`).
@@ -41,7 +38,7 @@ let isInteractive = false
 let isCollapsed = false
 
 // Read each list file of the ledger folder. A file that cannot be read is skipped.
-async function readLists($: EngineInterface, folder: string, separator: string) {
+async function readLists($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
   const entries = await $.fs.list(folder).catch(() => [])
   const found = await Promise.all(
     entries
@@ -58,22 +55,21 @@ async function readLists($: EngineInterface, folder: string, separator: string) 
 // Read the lists and keep the view. The first list comes in view. When the list in view goes away,
 // the next list in the sequence comes in view, else the list before it.
 // The ledger folder of the session changes at /clear and /resume: then the old lists go away before the read.
-async function refresh($: EngineInterface) {
+async function readLedger($: EngineInterface) {
   const { scratchpadDir } = await $.session.info()
-  const separator = scratchpadDir ? separatorOf(scratchpadDir) : ''
-  const folder = scratchpadDir ? folderOf(scratchpadDir) : ''
+  const { folder, separator } = scratchpadDir ? ledgerOf(scratchpadDir) : { folder: '', separator: '' }
   if (folder !== listsFolder) {
     listsFolder = folder
     lists = []
     $.ui.invalidate('ui.render')
   }
-  const found = await readLists($, folder, separator)
+  const found = await readLists($, { folder, separator })
   // A path in view that is not in this folder counts as no list in view.
-  const stored = await read($, view)
+  const stored = await read($, listInView)
   const path = stored.startsWith(`${folder}${separator}`) ? stored : ''
   const next = found.some(one => one.path === path) ? path : (found.find(one => one.path > path) ?? found.at(-1))?.path ?? ''
   // The view changes only when it still has the value that this read saw: the user can select a list during a wait.
-  if (next !== stored) await update($, view, now => (now === stored ? next : now))
+  if (next !== stored) await update($, listInView, now => (now === stored ? next : now))
   // A read of a folder that is no longer the folder of the session is dropped. This check is after the last wait.
   if (folder !== listsFolder) return
   if (JSON.stringify(found) === JSON.stringify(lists)) return
@@ -90,7 +86,7 @@ const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning' }> = {
 // The Texts of the frame above a dialog, or undefined with no list or a collapsed band.
 // A Text is one line: Claude Code counts each Text as 1 row and 1 more row for each 40 cells.
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
-  const path = await read($, view)
+  const path = await read($, listInView)
   if (isCollapsed || lists.length === 0) return undefined
   const { Text } = $.ui.resolve(e)
   const index = Math.max(0, lists.findIndex(one => one.path === path))
@@ -114,19 +110,27 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' 
   return [<Text key="top">{top}</Text>, ...lines, <Text key="bottom" color="subtle">╰─</Text>]
 }
 
+// The frame above the question dialog and above a permission prompt: the Texts of the frame, then the dialog.
+async function withFrame<C extends 'AskUserQuestion' | 'Ask'>($: EngineInterface, e: RenderInput<C>, next: Next<'ui.render', RenderInput<C>>) {
+  const frame = await dialogFrame($, e)
+  if (!frame) return next(e)
+  const { Box } = $.ui.resolve(e)
+  return <Box flexDirection="column">{frame}{await next(e)}</Box>
+}
+
 // The ledger step of `session.start`. The entry module calls it after `next`.
 export async function startLedger($: EngineInterface, e: SessionStartInput) {
   isInteractive = e.isInteractive
   if (isInteractive) {
-    $.clock.every(1000, () => refresh($))
-    await refresh($)
+    $.clock.every(1000, () => readLedger($))
+    await readLedger($)
   }
 }
 
 // The ledger step of `session.load`. The entry module calls it after `next`.
 // /clear and /resume can bind a conversation with a different ledger folder. The read after the load finds it.
 export async function loadLedger($: EngineInterface) {
-  if (isInteractive) await refresh($)
+  if (isInteractive) await readLedger($)
 }
 
 // The handlers of the ledger for the events that only the ledger uses.
@@ -136,7 +140,7 @@ export function registerLedger(on: On) {
     if (!isInteractive) return composed
     const { scratchpadDir } = await $.session.info()
     if (!scratchpadDir) return composed
-    const text = RULES.replace(PLACE, () => folderOf(scratchpadDir))
+    const text = RULES.replace(PLACE, () => ledgerOf(scratchpadDir).folder)
     return { sections: [...composed.sections, { id: 'ledger:rules', text, scope: 'session' as const }] }
   })
 
@@ -145,14 +149,14 @@ export function registerLedger(on: On) {
     // The frame and its bottom border take 2 lines. The rest is the body.
     const lines = e.props.maxRows - 2
     // The draw reads the view first. After that wait, it looks at the lists: a read can change them during the wait.
-    const path = await read($, view)
+    const path = await read($, listInView)
     if (e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const columns = e.props.bodyColumns
     const index = Math.max(0, lists.findIndex(one => one.path === path))
     const list = lists[index] as List
     const { shown, hidden, labels } = namesOf(lists.map(labelOf), index, columns)
-    const show = (to: string) => update($, view, () => to)
+    const show = (to: string) => update($, listInView, () => to)
 
     const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
     shown.forEach((at, place) => {
@@ -199,12 +203,11 @@ export function registerLedger(on: On) {
       ])
     }
     const part = partOf(list.rows.map(row => row.mark), lines)
+    const more = moreTexts(part)
     const body: RenderChildren[] = []
-    if (part.up > 0) body.push(side('up', <Text wrap="truncate">{`↑ ${part.up} more`}</Text>))
+    if (more.up !== '') body.push(side('up', <Text wrap="truncate">{more.up}</Text>))
     list.rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(row, part.start + at)))
-    if (part.down > 0) {
-      body.push(side('down', <Text wrap="truncate">{`↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}`}</Text>))
-    }
+    if (more.down !== '') body.push(side('down', <Text wrap="truncate">{more.down}</Text>))
 
     return (
       <Box flexDirection="column" width={columns}>
@@ -222,18 +225,7 @@ export function registerLedger(on: On) {
     )
   })
 
-  // The frame above the question dialog and above a permission prompt: the Texts of the frame, then the dialog.
-  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
-    const frame = await dialogFrame($, e)
-    if (!frame) return next(e)
-    const { Box } = $.ui.resolve(e)
-    return <Box flexDirection="column">{frame}{await next(e)}</Box>
-  })
-
-  on('ui.render', { component: 'Ask' }, async ($, e, next) => {
-    const frame = await dialogFrame($, e)
-    if (!frame) return next(e)
-    const { Box } = $.ui.resolve(e)
-    return <Box flexDirection="column">{frame}{await next(e)}</Box>
-  })
+  // The frame above the question dialog and above a permission prompt.
+  on('ui.render', { component: 'AskUserQuestion' }, withFrame)
+  on('ui.render', { component: 'Ask' }, withFrame)
 }

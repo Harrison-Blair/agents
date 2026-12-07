@@ -33,7 +33,7 @@ const HIGHLIGHT = '#3d3558'
 
 // Claude Code keeps one transcript folder for each project path. The
 // documents of a project go in the folder of that name below `sidecar`.
-function folderOf(transcriptPath: string) {
+function documentFolderOf(transcriptPath: string) {
   const folder = transcriptPath.replace(/^(.*[\\/])projects([\\/][^\\/]+)[\\/].*$/, '$1sidecar$2')
   if (folder === transcriptPath) throw new Error(`sidecar: no project folder in ${transcriptPath}`)
   return folder
@@ -89,16 +89,21 @@ const tops = new Map<string, number>()
 const SELECTOR = '+'
 // The view that the pane drew last: a path, or SELECTOR. Whether the pane was docked at that draw,
 // its rows below the tab area, and how many tabs fit in its row.
-let view = ''
+let drawnView = ''
 let isDocked = false
 let drawnRows = 0
 let drawnFit = 0
 
+// One page keeps two rows of the page before it.
+function pageOf(viewRows: number) {
+  return Math.max(1, viewRows - 2)
+}
+
 // Move the view by `by` rows, within the rows of the document.
 function moveView(viewRows: number, by: number) {
   const last = contentRows - viewRows
-  const top = Math.min(tops.get(view) ?? 0, last)
-  tops.set(view, Math.max(0, Math.min(last, top + by)))
+  const top = Math.min(tops.get(drawnView) ?? 0, last)
+  tops.set(drawnView, Math.max(0, Math.min(last, top + by)))
 }
 
 // The tab area: the row of the horizontal bar, the three lines of the tabs, and an empty row.
@@ -126,6 +131,11 @@ let first = 0
 let wanted = ''
 // Whether the last draw of the pane was the one line above the prompt of a narrow terminal.
 let isLine = false
+
+// Open the pane in the dock with the background of the chat. With `focus`, the open asks for the keyboard.
+function openDocked($: EngineInterface, focus?: true) {
+  return $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', ...(focus ? { focus } : {}) })
+}
 
 // Put a tab in the row at the next draw.
 function putInView($: EngineInterface, path: string) {
@@ -159,7 +169,7 @@ let isClickTaking = false
 const ROW_LINES = 3
 
 // Read the file of a shown document again. A file that is gone keeps the text on the screen.
-async function refresh($: EngineInterface, path: string) {
+async function rereadDocument($: EngineInterface, path: string) {
   if (!(await read($, docs)).some(doc => doc.path === path)) return
   const text = await $.fs.read(path).catch(() => undefined)
   if (text === undefined) return
@@ -177,20 +187,23 @@ function isDocument(path: string) {
   return /^(?:\/|[A-Za-z]:[\\/])/.test(path) && /\.md$/i.test(path)
 }
 
+// A value from a file that a person can edit (the store, the transcript) has the form of a tab: the path of a document and a title.
+function isTabShape(one: { path?: unknown; title?: unknown } | null | undefined) {
+  return typeof one?.path === 'string' && typeof one.title === 'string' && isDocument(one.path)
+}
+
 // The store of the mod keeps one list for each project: each document shown there, newest first.
 // The sessions of a project share the list. A write that a different session beat reads the list again.
 async function storeKey($: EngineInterface) {
   const { transcriptPath } = await $.session.info()
-  return `documents ${folderOf(transcriptPath).replace(/^.*[\\/]/, '')}`
+  return `documents ${documentFolderOf(transcriptPath).replace(/^.*[\\/]/, '')}`
 }
 
 // The store is a file on disk: keep only the entries that have the form of an entry.
 function entriesOf(value: unknown): Entry[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new Error('sidecar: the store has no list of documents')
-  return value.filter(
-    one => typeof one?.path === 'string' && typeof one.title === 'string' && typeof one.shown === 'number' && isDocument(one.path),
-  )
+  return value.filter(one => isTabShape(one) && typeof one.shown === 'number')
 }
 
 async function changeList($: EngineInterface, change: (list: Entry[]) => Entry[]) {
@@ -225,6 +238,18 @@ async function pick($: EngineInterface) {
   await update($, picking, () => true)
 }
 
+// The end of each open of a tab: the text, the list of tabs (`change` puts the tab in it), the tab in view, the
+// selector out of view, the list of the project, and the tab in the row. The list has the tab before the tab is
+// in view: a draw between the two writes then finds the document of the tab in view, and keeps the tab row and its stops.
+async function openTab($: EngineInterface, path: string, title: string, text: string, change: (list: Tab[]) => Tab[]) {
+  await update($, texts, all => ({ ...all, [path]: text }))
+  await update($, docs, change, { lasts: 'transcript' })
+  await update($, shown, () => path, { lasts: 'transcript' })
+  await update($, picking, () => false)
+  await remember($, path, title)
+  putInView($, path)
+}
+
 // A press on a row of the selector opens its document as a tab at the right end, in view.
 async function choose($: EngineInterface, path: string) {
   const one = (await read($, choices)).find(each => each.path === path)
@@ -237,13 +262,8 @@ async function choose($: EngineInterface, path: string) {
     $.ui.toast(`Sidecar: the file of "${one.title}" is gone.`, { place: 'bar', key: 'gone', timeoutMs: 10000 })
     return
   }
-  await update($, texts, all => ({ ...all, [path]: text }))
   tops.delete(path)
-  await update($, docs, list => [...list.filter(each => each.path !== path), { path, title: one.title }], { lasts: 'transcript' })
-  await update($, shown, () => path, { lasts: 'transcript' })
-  await update($, picking, () => false)
-  await remember($, path, one.title)
-  putInView($, path)
+  await openTab($, path, one.title, text, list => [...list.filter(each => each.path !== path), { path, title: one.title }])
 }
 
 // The Path column: `~` for the home folder, else the complete path. The path keeps its separators.
@@ -259,6 +279,11 @@ function dateOf(time: number) {
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
+// Whether the selector is in view: the person picks a document, or no tab is open. A caller that read the list gives it.
+async function isSelectorInView($: EngineInterface, list?: Tab[]) {
+  return (await read($, picking)) || (list ?? (await read($, docs))).length === 0
+}
+
 // The tab that comes into view when the tab `path` goes: the next tab on its right that stays, else on its left.
 function neighborOf(before: Tab[], after: Tab[], path: string) {
   const index = before.findIndex(one => one.path === path)
@@ -268,7 +293,7 @@ function neighborOf(before: Tab[], after: Tab[], path: string) {
 
 // Show the tab `path`, with the text of its file as it is now.
 async function select($: EngineInterface, path: string) {
-  await refresh($, path)
+  await rereadDocument($, path)
   await update($, shown, () => path, { lasts: 'transcript' })
   await update($, picking, () => false)
 }
@@ -350,12 +375,12 @@ async function message($: EngineInterface, e: Args<'ui.message'>) {
       if (typeof one.n !== 'number' || typeof one.key !== 'string' || one.n <= (handledKeys.get(e.element) ?? 0)) continue
       handledKeys.set(e.element, one.n)
       if (await key($, one.key)) continue
-      const page = Math.max(1, drawnRows - 2)
+      const page = pageOf(drawnRows)
       const by = { up: -1, down: 1, pageup: -page, pagedown: page, home: -contentRows, end: contentRows }[one.key]
       if (by !== undefined && contentRows > drawnRows) moveView(drawnRows, by)
     }
   } else if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
-  else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(view, data.top)
+  else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(drawnView, data.top)
   else return {}
   $.ui.invalidate('ui.render')
   return {}
@@ -370,7 +395,7 @@ let posts: Promise<unknown> = Promise.resolve()
 async function close($: EngineInterface, gone: string) {
   const list = await read($, docs)
   const path = await read($, shown)
-  const isPicking = (await read($, picking)) || list.length === 0
+  const isPicking = await isSelectorInView($, list)
   const after = list.filter(one => one.path !== gone)
   // The tab in view goes: its neighbor, whose text is in `texts`, comes into view before the list loses the tab. A draw
   // between the two writes then has the tab row and its stops, so the ring of Claude Code stays on its stop.
@@ -391,7 +416,7 @@ async function close($: EngineInterface, gone: string) {
 async function takeKeys($: EngineInterface) {
   if (!isDocked) return
   isClickTaking = ring === ''
-  await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', focus: true })
+  await openDocked($, true)
 }
 
 // One key while the ring is on a stop of the mod. It answers false for a key that the mod does not use.
@@ -442,12 +467,12 @@ async function useKey($: EngineInterface, name: string) {
 // and the rows choose their first row and bring it into view.
 // The mark goes to the thing in view: the tab in view, or "+" while the selector is in view or no tab is open.
 async function markInView($: EngineInterface) {
-  mark = (await read($, picking)) || (await read($, docs)).length === 0 ? SELECTOR : await read($, shown)
+  mark = (await isSelectorInView($)) ? SELECTOR : await read($, shown)
   if (mark !== SELECTOR) putInView($, mark)
 }
 
 async function placeNow($: EngineInterface) {
-  const isPicking = (await read($, picking)) || (await read($, docs)).length === 0
+  const isPicking = await isSelectorInView($)
   const hasRows = isPicking && (await read($, choices)).length > 0
   const now = ring === 'keys-tabs' || (ring === 'keys-rows' && !hasRows) ? 'tabs' : ring === 'keys-rows' ? 'rows' : ''
   if (now !== place && now === 'tabs') await markInView($)
@@ -467,7 +492,7 @@ async function placeNow($: EngineInterface) {
 // with no text for the tab in view drops no ring. It gives the tabs.
 async function readTabs($: EngineInterface) {
   // The kept values are in the transcript file, and a person can edit that file.
-  const kept = (await read($, docs)).filter(one => typeof one?.path === 'string' && typeof one.title === 'string' && isDocument(one.path))
+  const kept = (await read($, docs)).filter(isTabShape)
   if (kept.length === 0) return []
   const files = await Promise.all(kept.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
   const found = files.filter(each => each.text !== undefined)
@@ -486,7 +511,7 @@ async function restore($: EngineInterface) {
   const count = list.length === 1 ? 'one document' : `${list.length} documents`
   const notice = (text: string) => $.ui.toast(text, { place: 'bar', key: 'restore', timeoutMs: 10000 })
   if (!(await read($, isOpen))) return notice(`Sidecar has ${count}. The pane is closed: /sidecar opens it.`)
-  const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
+  const opened = await openDocked($)
   if (!opened.isPlaced) notice(`Sidecar has ${count}. The terminal has no room for the pane: /sidecar shows ${list.length === 1 ? 'it' : 'them'}.`)
 }
 
@@ -496,12 +521,12 @@ async function openPane($: EngineInterface, isFull: boolean) {
   if ((await read($, docs)).length === 0) await pick($)
   else {
     await update($, picking, () => false)
-    await refresh($, await read($, shown))
+    await rereadDocument($, await read($, shown))
     putInView($, await read($, shown))
   }
   const opened = isFull
     ? await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
-    : await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' })
+    : await openDocked($)
   await update($, isOpen, () => true, { lasts: 'transcript' })
   return opened
 }
@@ -637,6 +662,12 @@ async function listOf($: EngineInterface) {
   ].join('\n')
 }
 
+// The end of the hook of a Write or an Edit: when the tool ran with no error, a shown file is read again.
+async function rereadAfter<R extends { deny?: unknown; isError?: unknown }>($: EngineInterface, ran: R, path: string) {
+  if (ran.deny === undefined && ran.isError !== true) await rereadDocument($, path)
+  return ran
+}
+
 export const register: Register = on => {
   registerLedger(on)
 
@@ -646,7 +677,7 @@ export const register: Register = on => {
     const { transcriptPath } = await $.session.info()
     await $.tool.register({
       name: 'show',
-      description: procedure(folderOf(transcriptPath)),
+      description: procedure(documentFolderOf(transcriptPath)),
       inputSchema: {
         type: 'object',
         properties: {
@@ -709,20 +740,15 @@ export const register: Register = on => {
     const doc = { path, title }
     // A new tab starts at its top.
     if (!(await read($, docs)).some(one => one.path === path)) tops.delete(path)
-    await update($, texts, all => ({ ...all, [path]: text }))
-    await update($, docs, list =>
+    await openTab($, path, title, text, list =>
       list.some(one => one.path === path) ? list.map(one => (one.path === path ? doc : one)) : [...list, doc],
-    { lasts: 'transcript' })
-    await update($, shown, () => path, { lasts: 'transcript' })
-    await update($, picking, () => false)
-    await remember($, path, title)
-    putInView($, path)
+    )
     // With the keys in the tab row, the mark goes to the shown tab.
     if ((await placeNow($)) === 'tabs') mark = path
     // An open by Claude would take the full window away: the pane that is on the screen in its full window stays there.
     // A new pane is not drawn yet: `isLine` of the last draw, before the close, is not true of it.
     if (!(await $.ui.panes()).some(one => one.id === PANE)) isLine = false
-    const opened = isDocked || !(await isOnScreen($)) ? await $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent' }) : undefined
+    const opened = isDocked || !(await isOnScreen($)) ? await openDocked($) : undefined
     await update($, isOpen, () => true, { lasts: 'transcript' })
     const plan = title.startsWith(PLAN) ? ` ${tasksNote(text)}` : ''
     if (opened?.isPlaced === false) {
@@ -740,16 +766,8 @@ export const register: Register = on => {
   })
 
   // A write or an edit of a shown file changes the document on the screen.
-  on('tool.call', { tool: 'Write' }, async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.deny === undefined && ran.isError !== true) await refresh($, e.file_path)
-    return ran
-  }).catch((_, e, next) => next(e))
-  on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.deny === undefined && ran.isError !== true) await refresh($, e.file_path)
-    return ran
-  }).catch((_, e, next) => next(e))
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => rereadAfter($, await next(e), e.file_path)).catch((_, e, next) => next(e))
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => rereadAfter($, await next(e), e.file_path)).catch((_, e, next) => next(e))
 
   // Below the dock width, the person reads the document in the full window. Escape goes back to the chat.
   // With no tab, the pane shows the selector.
@@ -811,9 +829,9 @@ export const register: Register = on => {
     const last = contentRows - viewRows
     if (last <= 0) return next(e)
     // Only the wheel gives a pointer. A page key asks for the rows of the window, and the mod moves one page.
-    // One page keeps two rows of the page before it. Home and End ask for all rows of the pane.
+    // Home and End ask for all rows of the pane.
     const rows = Math.abs(e.by)
-    const step = e.pointer ? rows : rows >= e.contentRows ? last : rows >= e.bodyRows ? Math.max(1, viewRows - 2) : rows
+    const step = e.pointer ? rows : rows >= e.contentRows ? last : rows >= e.bodyRows ? pageOf(viewRows) : rows
     moveView(viewRows, Math.sign(e.by) * step)
     $.ui.invalidate('ui.render')
     return {}
@@ -829,7 +847,7 @@ export const register: Register = on => {
     const path = await read($, shown)
     const doc = list.find(one => one.path === path)
     const text = (await read($, texts))[path]
-    const isPicking = (await read($, picking)) || list.length === 0
+    const isPicking = await isSelectorInView($, list)
     if (!isPicking && (!doc || text === undefined)) return <Text dimColor>No document.</Text>
     // A terminal that became too narrow for the dock moves the pane above the prompt.
     // One line there keeps the room for the chat.
@@ -912,12 +930,12 @@ export const register: Register = on => {
     }
     // The last row that can be the first row in view. The document fits when this is 0.
     const last = Math.max(0, contentRows - viewRows)
-    view = isPicking ? SELECTOR : path
+    drawnView = isPicking ? SELECTOR : path
     isDocked = e.props.placement === 'dock'
     drawnRows = viewRows
     const rowCount = isPicking ? (await read($, choices)).length : 0
     // A document that became shorter shows its last rows.
-    const top = Math.min(tops.get(view) ?? 0, last)
+    const top = Math.min(tops.get(drawnView) ?? 0, last)
     // The surfaces with no `Client` (the mobile app, VS Code) draw each tab as two buttons: its title and its close mark.
     if (e.surface !== 'terminal' && e.surface !== 'desktop') {
       return (
@@ -981,7 +999,7 @@ export const register: Register = on => {
               count: list.length,
               room,
               columns: width,
-              view,
+              view: drawnView,
               mark: place === 'tabs' && isMarkShown ? mark : '',
               drags,
             }}
