@@ -605,6 +605,36 @@ test('C65: a read of the old folder that waits in the write of the view during /
   await ui.unmount()
 })
 
+// G1: the draw of the band reads the list in view first, then looks at the lists. A read of the ledger folder can
+// change the lists during that wait: the list file is written with no content at the end of the work.
+test('G1: lists that go empty while the band reads the list in view end the draw with no frame and no error', async ($, on) => {
+  const { seen } = engine(on, { [`${LEDGER}/a.md`]: '# Tasks\n- [ ] a\n' })
+  // The next read of the view waits until the test lets it go.
+  let release = () => {}
+  let reached = () => {}
+  let holding = false
+  on('state.get', async ($, e, next) => {
+    if (holding && e.key === 'view') {
+      holding = false
+      reached()
+      await new Promise<void>(resolve => (release = resolve))
+    }
+    return next(e)
+  })
+  await started($)
+  holding = true
+  const there = new Promise<void>(resolve => (reached = resolve))
+  const mounting = $.ui.mount(band(15, 40))
+  await there
+  // The list file has no content now. The read after a load finds no list.
+  seen.files[`${LEDGER}/a.md`] = ''
+  await $.session.load({ messages: [] })
+  release()
+  const ui = await mounting
+  expect(await frameOf(ui, 40)).toEqual([])
+  await ui.unmount()
+})
+
 test('C66: a late write of the view from a read of the old session keeps the list that the user selected after /resume', async ($, on) => {
   const second = '/tmp/claude-1000/s/666666666666/scratchpad'
   const { seen, clock } = engine(on, {
@@ -1040,6 +1070,31 @@ test('C49: a session with no scratchpad directory has no frame and no rule text'
   expect(await frameOf(ui, 86)).toEqual([])
   expect((await $.prompt.compose(COMPOSE)).sections).toEqual([{ id: 'intro', text: 'Intro.', scope: 'shared' }])
   await ui.unmount()
+})
+
+// D2: the hook of the ledger part checks the scratchpad directory before it builds the section. A probe at the tier
+// prepend reads the outcome of the hook of the mod in `next.trace`: `returned` when the hook gives back the sections that
+// it got, `kept` when the hook fails after `next`. The probe loads apart from this file, so it adds the outcome as a section.
+const PROBE = {
+  name: 'probe',
+  tier: 'prepend',
+  register: (on: On) => {
+    on('prompt.compose', async ($, e, next) => {
+      const composed = await next(e)
+      const text = next.trace.filter(one => one.plugin === 'sidecar').map(one => `${one.plugin}:${one.outcome}`).join(' ')
+      return { sections: [...composed.sections, { id: 'probe:trace', text, scope: 'session' as const }] }
+    })
+  },
+} as const
+
+test('D2: an interactive session with no scratchpad directory adds no section, and the hook returns the sections that it got', { plugins: [PROBE] }, async ($, on) => {
+  const { seen } = engine(on, {})
+  seen.scratchpad = undefined
+  await started($)
+  expect((await $.prompt.compose(COMPOSE)).sections).toEqual([
+    { id: 'intro', text: 'Intro.', scope: 'shared' },
+    { id: 'probe:trace', text: 'sidecar:returned', scope: 'session' },
+  ])
 })
 
 test('C50: a run with -p has no rule text and no timer', async ($, on) => {

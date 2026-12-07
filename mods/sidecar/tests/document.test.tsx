@@ -374,7 +374,7 @@ test('the tool description gives the procedure and the document folder of the pr
   expect(descriptions[0]).toContain('A plan gets the title `Plan: <plan name>`. A plan has a section `Tasks` with one line `- [ ] <step>` for each step of the work. When a step is done, change its line to `- [x] <step>`.')
 })
 
-test('the mod adds no section to the system prompt', async ($, on) => {
+test('with no session started, the mod adds no section to the system prompt', async ($, on) => {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' }] }))
   const composed = await $.prompt.compose({
     model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [],
