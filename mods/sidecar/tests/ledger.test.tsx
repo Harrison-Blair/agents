@@ -41,24 +41,6 @@ const RESULT_THREE_LISTS = [
   "╰─────────────────────────────────────────────────────────────────────────────────╯",
 ]
 
-// The rule text of "Result" in the plan, as the plan gives it.
-const RULE_TEXT = [
-  "# Ledger",
-  "",
-  "The ledger shows task lists above the prompt of the user. Each list is a Markdown file in this folder: `<ledger folder of this session>`",
-  "",
-  "- Make a list when the user or a skill tells you to. Also make a list for work of 3 or more steps.",
-  "- In plan mode, make no list.",
-  "- When an agent gave you the path of a list file, change your rows in that file. Make no other list.",
-  "- One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.",
-  "- One line is one row: `- [ ] text`. Use `[~]` for a row in progress and `[x]` for a done row.",
-  "- Put 2 spaces before a row for each level below the first level.",
-  "- To show who does a row, add ` :: name (model)` at the end of its line.",
-  "- Change a row with an edit of that one line. Do not write the full file again.",
-  "- Give the path of the list file to each agent that changes rows in it.",
-  "- When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.",
-].join('\n')
-
 // The list file "Tasks" of "Result".
 const TASKS = [
   '# Tasks',
@@ -404,7 +386,7 @@ test('C16: a file that goes away between the list and the read, or whose read fa
   await ui.unmount()
 })
 
-test('C18: after /clear or /resume, the ledger shows the lists of that session, first list in view, and the rule text names its folder', async ($, on) => {
+test('C18: after /clear or /resume, the ledger shows the lists of that session, first list in view', async ($, on) => {
   // The new folder sorts before the old folder.
   const second = '/tmp/claude-1000/s/000000000000/scratchpad'
   const { seen } = engine(on, {
@@ -420,13 +402,10 @@ test('C18: after /clear or /resume, the ledger shows the lists of that session, 
   await $.session.load({ id: 'second-session' })
   expect(await namesOf(ui)).toEqual(['New X 0/1', 'New Y 0/1'])
   expect(await inViewOf(ui)).toEqual(['New X 0/1'])
-  const composed = await $.prompt.compose(COMPOSE)
-  expect(composed.sections.at(-1)?.text).toContain(`this folder: \`${second}/ledger\``)
   // After /clear the new folder has no list: no frame.
   seen.scratchpad = '/tmp/claude-1000/s/333333333333/scratchpad'
   await $.session.load({ messages: [] })
   expect(await frameOf(ui, 60)).toEqual([])
-  expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.text).toContain('this folder: `/tmp/claude-1000/s/333333333333/scratchpad/ledger`')
   await ui.unmount()
 })
 
@@ -675,7 +654,7 @@ test('C66: a late write of the view from a read of the old session keeps the lis
   await ui.unmount()
 })
 
-test('C20: after a reload of the mod (session.start again) the timer reads, and the view and the rule text stay', async ($, on) => {
+test('C20: after a reload of the mod (session.start again) the timer reads, and the view stays', async ($, on) => {
   const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: '# A\n- [ ] a\n', [`${LEDGER}/b.md`]: '# B\n- [ ] b\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
@@ -685,7 +664,6 @@ test('C20: after a reload of the mod (session.start again) the timer reads, and 
   seen.files[`${LEDGER}/b.md`] = '# B\n- [x] b\n'
   await clock.advance(1000)
   expect(await inViewOf(ui)).toEqual(['B 1/1'])
-  expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.id).toBe('ledger:rules')
   await ui.unmount()
 })
 
@@ -1062,66 +1040,54 @@ test('C48: a press on a name puts its list in view', async ($, on) => {
   await ui.unmount()
 })
 
-test('C49: a session with no scratchpad directory has no frame and no rule text', async ($, on) => {
+test('C49: a session with no scratchpad directory has no frame', async ($, on) => {
   const { seen } = engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
   seen.scratchpad = undefined
   await started($)
   const ui = await $.ui.mount(band(15, 86))
   expect(await frameOf(ui, 86)).toEqual([])
-  expect((await $.prompt.compose(COMPOSE)).sections).toEqual([{ id: 'intro', text: 'Intro.', scope: 'shared' }])
   await ui.unmount()
 })
 
-// D2: the hook of the ledger part checks the scratchpad directory before it builds the section. A probe at the tier
-// prepend reads the outcome of the hook of the mod in `next.trace`: `returned` when the hook gives back the sections that
-// it got, `kept` when the hook fails after `next`. The probe loads apart from this file, so it adds the outcome as a section.
-const PROBE = {
-  name: 'probe',
-  tier: 'prepend',
-  register: (on: On) => {
-    on('prompt.compose', async ($, e, next) => {
-      const composed = await next(e)
-      const text = next.trace.filter(one => one.plugin === 'sidecar').map(one => `${one.plugin}:${one.outcome}`).join(' ')
-      return { sections: [...composed.sections, { id: 'probe:trace', text, scope: 'session' as const }] }
-    })
-  },
-} as const
-
-test('D2: an interactive session with no scratchpad directory adds no section, and the hook returns the sections that it got', { plugins: [PROBE] }, async ($, on) => {
-  const { seen } = engine(on, {})
-  seen.scratchpad = undefined
-  await started($)
-  expect((await $.prompt.compose(COMPOSE)).sections).toEqual([
-    { id: 'intro', text: 'Intro.', scope: 'shared' },
-    { id: 'probe:trace', text: 'sidecar:returned', scope: 'session' },
-  ])
-})
-
-test('C50: a run with -p has no rule text and no timer', async ($, on) => {
+test('C50: a run with -p has no timer', async ($, on) => {
   const { seen, clock } = engine(on, { [`${LEDGER}/tasks.md`]: TASKS })
   await $.session.start({ cwd: '/home/u/app', surface: null, isInteractive: false })
   await clock.advance(3000)
   await $.session.load({ messages: [] })
   expect(seen.lists).toBe(0)
-  expect((await $.prompt.compose({ ...COMPOSE, surfaces: [], traits: ['lean', 'print'] })).sections).toEqual([
-    { id: 'intro', text: 'Intro.', scope: 'shared' },
-  ])
 })
 
-test('R25: an interactive session gets the section "Ledger" with the path of the ledger folder', async ($, on) => {
+test('skill R3: an interactive session with a scratchpad directory: the mod adds no section to the system prompt', async ($, on) => {
   engine(on, {})
   await started($)
-  const { sections } = await $.prompt.compose(COMPOSE)
-  expect(sections.map(one => one.id)).toEqual(['intro', 'ledger:rules'])
-  expect(sections[1]).toMatchObject({ scope: 'session' })
-  expect(sections[1]?.text).toBe(RULE_TEXT.replace('<ledger folder of this session>', LEDGER))
+  expect((await $.prompt.compose(COMPOSE)).sections).toEqual([{ id: 'intro', text: 'Intro.', scope: 'shared' }])
 })
 
-test('R1: on Windows the ledger folder has the separator of the scratchpad directory', async ($, on) => {
+// skill C5: the probe stands for the file system of Windows. It answers a list and a read only for a path with backslashes,
+// so the frame shows only when the band builds the path of the folder ledger with the separator of the scratchpad
+// directory. The probe loads apart from this file, so it has its own text of the list.
+const WINDOWS = {
+  name: 'probe',
+  tier: 'prepend',
+  register: (on: On) => {
+    on('fs.list', async ($, e, next) => {
+      if (!e.path.endsWith('\\scratchpad\\ledger')) return next(e)
+      return { value: [{ name: 'tasks.md', kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false }] }
+    })
+    on('fs.read', async ($, e, next) => {
+      if (!e.path.endsWith('\\scratchpad\\ledger\\tasks.md')) return next(e)
+      return { value: '# Tasks\n- [x] a\n- [ ] b\n' }
+    })
+  },
+} as const
+
+test('skill C5: on Windows the band reads the folder ledger with the separator of the scratchpad directory', { plugins: [WINDOWS] }, async ($, on) => {
   const { seen } = engine(on, {})
   seen.scratchpad = 'C:\\Users\\u\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad'
   await started($)
-  expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.text).toContain('this folder: `C:\\Users\\u\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad\\ledger`')
+  const ui = await $.ui.mount(band(15, 86))
+  expect(await inViewOf(ui)).toEqual(['Tasks 1/2'])
+  await ui.unmount()
 })
 
 test('C51: 30 rows, row 1 in focus, 3 and 4 body lines', async ($, on) => {

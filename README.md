@@ -170,9 +170,9 @@ The rule for when Claude uses the pane is the section "Display area" of
 `global/AGENTS.md`. Claude puts there each answer that is a document, such as
 a plan, a review, or a comparison, and other text that is longer than about 15
 lines. The description of the tool gives Claude the procedure and the document
-folder of the project. The document pane adds no text to the system prompt.
-The [ledger](#ledger) part of the mod adds the section "Ledger". Without the
-global instructions, Claude uses the pane when you ask for it. The skills
+folder of the project. The mod adds no text to the system prompt. The skill
+`sidecar:ledger` gives the rules of the [ledger](#ledger). Without the global
+instructions, Claude uses the pane when you ask for it. The skills
 `interrogate` and `orchestrate` also show their plans and background
 documents there.
 
@@ -410,13 +410,14 @@ task is done, which task is in progress, and which agent and model does it.
   line gives the note at the right edge. The ledger ignores each other line. A
   file with no row is no list, so an agent removes a list when it writes the
   file with no content. The ledger part only reads: it writes and deletes no file.
-- The mod adds the section "Ledger" to the instructions of each interactive
-  session. The section gives the path of the folder and the form of a file, and
-  tells the agent when to make a list: when you or a skill tells it to, and for
-  work of 3 or more steps, but not in plan mode. An agent that gets the path of
-  a list file from another agent changes its rows in that file. The skill
-  `orchestrate` keeps the tasks of each plan in its own list, for example
-  `Tasks: ledger`.
+- The mod has the skill `ledger`. Claude Code lists it as `sidecar:ledger`.
+  The description of the skill tells the agent to load it before work of 3 or
+  more steps, or when you or a skill asks for a task list. The skill gives the
+  folder and the form of a file, and tells the agent when to make a list: when
+  you or a skill tells it to, and for work of 3 or more steps, but not in plan
+  mode. An agent that gets the path of a list file from another agent changes
+  its rows in that file. The skill `orchestrate` loads the skill and keeps the
+  tasks of each plan in its own list, for example `Tasks: ledger`.
 - The top line has the name of each list and its count: the done rows and all
   rows of the first level. The list in view has a bold name. A click on a name,
   or `Ctrl+X Tab`, an arrow key, and Enter, puts that list in view. Escape gives
@@ -464,10 +465,15 @@ task is done, which task is in progress, and which agent and model does it.
 
 Limits:
 
-- A session with no scratchpad directory has no ledger and no section
-  "Ledger", with no message. Claude Code gives a scratchpad directory only to
-  some accounts, for example not to a session with an API key.
-- A run with `-p` gets no section and no frame.
+- A session with no scratchpad directory has no ledger, with no message. The
+  skill tells the agent to make no list in that session. Claude Code gives a
+  scratchpad directory only to some accounts, for example not to a session with
+  an API key.
+- An agent makes a list only after it loads the skill. The agent decides when
+  to load it from the description of the skill.
+- A run with `-p` shows no frame. The skill is also available in that run, so
+  an agent can write a list that no frame shows. The file stays in the
+  scratchpad directory.
 - The ledger is tested on Linux with Claude Code 2.1.334 and 2.1.337. The
   tests of the mod also run on Windows in CI.
 - An emptied file stays in the scratchpad directory. The operating system can

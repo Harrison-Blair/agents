@@ -13,7 +13,7 @@ const MAX_CHARACTERS = 100_000
 
 // The description of the tool gives the procedure and the document folder of the project.
 // The rule for when to use the tool is in the instruction file of the person.
-// The document pane adds no text to the system prompt. The ledger part adds the section "Ledger" (ledger.tsx).
+// The mod adds no text to the system prompt. The skill `ledger` gives the rules of the ledger (skills/ledger/SKILL.md).
 function procedure(folder: string) {
   return [
     'Show a Markdown file in the display area beside the chat. Procedure:',
