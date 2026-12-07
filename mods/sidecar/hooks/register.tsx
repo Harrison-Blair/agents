@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Args, Elements, EngineInterface, Register } from 'claude-code'
 import type { Entry, Tab } from '../types/index.d.ts'
 import { loadLedger, registerLedger, startLedger } from './ledger'
+import { planTasks } from './list'
 
 const PANE = 'sidecar'
 const TITLE = 'Sidecar'
@@ -57,23 +58,10 @@ function procedure(folder: string) {
 
 // A document is a plan when its title starts with this text.
 const PLAN = 'Plan: '
-// A task line: optional spaces, a list mark, one space, a box, and a space or the end of the line.
-// A line that starts a fence of three backticks or tildes opens or closes a code block. A task line in a code block does not count.
-const TASK = /^ *[-*+] \[([ xX])\]( |$)/
-const FENCE = /^ *(```|~~~)/
 
 // The sentence that tells the agent the state of the task list of a plan.
 function tasksNote(text: string) {
-  let isCode = false
-  let tasks = 0
-  let open = 0
-  for (const line of text.split(/\r?\n/)) {
-    if (FENCE.test(line)) isCode = !isCode
-    const box = isCode ? undefined : TASK.exec(line)?.[1]
-    if (box === undefined) continue
-    tasks += 1
-    if (box === ' ') open += 1
-  }
+  const { tasks, open } = planTasks(text)
   if (tasks === 0) return 'The plan has no task list. Add a section `Tasks` with one line `- [ ] <step>` for each step of the work.'
   if (open === 0) return 'Each task of the plan is done.'
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`

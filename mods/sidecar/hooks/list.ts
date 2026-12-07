@@ -1,4 +1,5 @@
-// The rules of a list of the ledger. This module has no Claude Code part.
+// The task-line rules of the ledger, and the count of the tasks of a plan. This module has no Claude Code part.
+// The module of the show handler of the sidecar part imports the count.
 
 export type Mark = 'open' | 'doing' | 'done'
 export type Row = { level: number; mark: Mark; text: string; note: string }
@@ -46,6 +47,26 @@ export function parse(path: string, file: string, text: string): List | undefine
   }
   if (rows.length === 0) return undefined
   return { path, file, name: clean(name ?? file.replace(/\.md$/i, '')), rows }
+}
+
+// A task line of a plan: optional spaces, a list mark, one space, a box, and a space or the end of the line.
+// A line that starts a fence of three backticks or tildes opens or closes a code block. A task line in a code block does not count.
+const PLAN_TASK = /^ *[-*+] \[([ xX])\]( |$)/
+const FENCE = /^ *(```|~~~)/
+
+// The count of the task lines of a plan, and of its open task lines.
+export function planTasks(text: string) {
+  let isCode = false
+  let tasks = 0
+  let open = 0
+  for (const line of text.split(/\r?\n/)) {
+    if (FENCE.test(line)) isCode = !isCode
+    const box = isCode ? undefined : PLAN_TASK.exec(line)?.[1]
+    if (box === undefined) continue
+    tasks += 1
+    if (box === ' ') open += 1
+  }
+  return { tasks, open }
 }
 
 // The lists in the sequence of their file names, by character code.
