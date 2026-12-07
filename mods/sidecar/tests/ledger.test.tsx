@@ -1,10 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { DIR, LEDGER, normal, standIn } from './helpers'
+import type { Entry } from './helpers'
 
-// The scratchpad directory of the session, and its ledger folder.
-const DIR = '/tmp/claude-1000/s/111111111111/scratchpad'
-const LEDGER = `${DIR}/ledger`
 const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
 const COMPOSE = { model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] } as const
 
@@ -81,53 +80,10 @@ function thirty(marks: Record<number, string>, notes: Record<number, string> = {
   return lines.join('\n')
 }
 
-// The files of the ledger folder: a text is a file, a kind is an entry of that kind.
-type Entry = string | { kind: 'dir' | 'other'; text?: string }
-
-// Stands for Claude Code: the session, the file system, and the clock. Records each write and remove of a file.
-// On Windows the engine gives a hook the path in the form of the system: a drive and backslashes, as C:\\tmp\\a.
-// The stand-in compares that path in the form of the test paths. A path with no drive stays as it is,
-// so a wrong separator from the mod still fails on Linux and macOS.
-function normal(path: string) {
-  return /^[A-Za-z]:\\/.test(path) ? path.slice(2).replaceAll('\\', '/') : path
-}
-
+// Stands for Claude Code: the shared stand-in with the scratchpad of the session, the read of a file, and the clock.
+// A read compares the path in the form of the test paths (normal).
 function engine(on: On, files: Record<string, Entry>) {
-  const seen = {
-    scratchpad: DIR as string | undefined,
-    files,
-    folders: new Set([LEDGER]),
-    lists: 0,
-    // Files whose read fails.
-    failing: new Set<string>(),
-    changes: [] as string[],
-    // A list of the first ledger folder waits for this promise.
-    hold: undefined as Promise<void> | undefined,
-    reached: () => {},
-    // The reason of a refusal of the store of the sidecar part, or none.
-    storeDeny: undefined as string | undefined,
-  }
-  on('session.info', () => ({
-    value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl', ...(seen.scratchpad ? { scratchpadDir: seen.scratchpad } : {}) },
-  }))
-  on('fs.list', async (_, e) => {
-    const path = normal(e.path)
-    seen.lists += 1
-    if (seen.hold && path === LEDGER) {
-      seen.reached()
-      await seen.hold
-    }
-    if (!seen.folders.has(path)) return { deny: `ENOENT: no such file or directory, scandir '${e.path}'` }
-    const prefix = `${path}/`
-    const value = Object.entries(seen.files)
-      .filter(([path]) => path.startsWith(prefix) && !path.slice(prefix.length).includes('/'))
-      .map(([path, entry]) => {
-        const name = path.slice(prefix.length)
-        if (typeof entry === 'string') return { name, kind: 'file' as const, size: entry.length, mtimeMs: 1, isLink: false }
-        return { name, kind: entry.kind, size: 0, mtimeMs: 0, isLink: entry.kind === 'other' }
-      })
-    return { value }
-  })
+  const seen = standIn(on, files, { scratchpad: DIR })
   on('fs.read', (_, e) => {
     const path = normal(e.path)
     const entry = seen.files[path]
@@ -136,23 +92,6 @@ function engine(on: On, files: Record<string, Entry>) {
     if (text === undefined || seen.failing.has(path)) return { deny: `ENOENT: no such file or directory, open '${e.path}'` }
     return { value: text }
   })
-  on('fs.write', (_, e) => {
-    seen.changes.push(`write ${normal(e.path)}`)
-    return { value: undefined }
-  })
-  on('fs.remove', (_, e) => {
-    seen.changes.push(`remove ${normal(e.path)}`)
-    return { value: undefined }
-  })
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  // The kit cannot answer { id }: the stand-in answers each load as a load that Claude Code refused.
-  // The mod does not use that result. It follows the ledger folder of the session, which each test changes.
-  on('session.load', () => ({ skip: 'the test binds no conversation' }))
-  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' as const }] }))
-  // The sidecar part of the mod registers its command and its tools at the start. At a load, it reads its store of documents: the store is empty.
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('tool.register', (_, e) => ({ value: { tool: e.name } }))
-  on('store.get', () => (seen.storeDeny === undefined ? { value: undefined } : { deny: seen.storeDeny }))
   const clock = mock.clock(on)
   return { seen, clock }
 }
