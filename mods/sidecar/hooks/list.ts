@@ -15,7 +15,7 @@ const LIST_FILE = /^[^.].*\.md$/is
 // The last " :: " divides the text and the note.
 const NOTE = ' :: '
 // The longest name in the top line, in characters.
-export const NAME_CHARACTERS = 24
+const NAME_CHARACTERS = 24
 
 // Each control character draws as one space. A tab is a control character.
 function clean(text: string) {
@@ -104,7 +104,7 @@ const WIDE =
   /[\u1100-\u115F\u17A4\u17D8\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E3A\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{1B2FF}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{1F93B}\u{1F946}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\p{Emoji_Modifier_Base}\p{Regional_Indicator}]/u
 const INVISIBLE = /[[\p{Cc}\p{Default_Ignorable_Code_Point}]--[\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
 const JOINED = /[[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Mn}\p{Me}\u1160-\u11FF\uD7B0-\uD7FF]--[\u115F\u20E3\u3164\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
-export function cellsOf(text: string) {
+function cellsOf(text: string) {
   let count = 0
   for (const { segment } of CLUSTERS.segment(text)) {
     if (EMOJI.test(segment)) {
@@ -121,7 +121,7 @@ export function cellsOf(text: string) {
 }
 
 // The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits.
-export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
   if (widthOf(text) <= width) return text
   const chars = [...text]
   let count = 0
@@ -163,32 +163,46 @@ export function nextHidden(count: number, shown: number[], view: number) {
 
 // The part of a long list that the body shows: the first row, the row after the last row,
 // the line `↑ n more` (up > 0), and the line `↓ n more, m in progress` (down > 0).
-export type Part = { start: number; end: number; up: number; down: number; doing: number }
+type Part = { start: number; end: number; up: number; down: number; doing: number }
+
+// The count of the rows in progress from `from` to `to`.
+function doingIn(marks: Mark[], from: number, to: number) {
+  return marks.slice(from, to).filter(mark => mark === 'doing').length
+}
+
+// The lines of the rows from `from` to `to`. A row uses the lines that `costs` gives, else 1 line.
+function costIn(marks: Mark[], costs: number[], from: number, to: number) {
+  return marks.slice(from, to).reduce((sum, _, at) => sum + (costs[from + at] ?? 1), 0)
+}
+
+// The row in focus: the first row in progress, else the first row that is not done, else the last row.
+function focusOf(marks: Mark[]) {
+  let focus = marks.indexOf('doing')
+  if (focus < 0) focus = marks.findIndex(mark => mark !== 'done')
+  if (focus < 0) focus = marks.length - 1
+  return focus
+}
 
 // The part of the rows that a body of `lines` lines shows. A row uses the lines that `costs` gives, else 1 line.
 // The lines `↑ n more` and `↓ n more` use 1 line each.
 export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part {
   const count = marks.length
-  const doingIn = (from: number, to: number) => marks.slice(from, to).filter(mark => mark === 'doing').length
-  const costIn = (from: number, to: number) => marks.slice(from, to).reduce((sum, _, at) => sum + (costs[from + at] ?? 1), 0)
+  const cost = (from: number, to: number) => costIn(marks, costs, from, to)
   // The end of the rows from `start` that fit in `room` lines.
   const endOf = (start: number, room: number) => {
     let end = start
-    while (end < count && costIn(start, end + 1) <= room) end++
+    while (end < count && cost(start, end + 1) <= room) end++
     return end
   }
   const part = (start: number, end: number, hasUp: boolean): Part => ({
-    start, end, up: hasUp ? start : 0, down: count - end, doing: doingIn(end, count),
+    start, end, up: hasUp ? start : 0, down: count - end, doing: doingIn(marks, end, count),
   })
-  if (costIn(0, count) <= lines) return part(0, count, false)
-  // The row in focus: the first row in progress, else the first row that is not done, else the last row.
-  let focus = marks.indexOf('doing')
-  if (focus < 0) focus = marks.findIndex(mark => mark !== 'done')
-  if (focus < 0) focus = count - 1
+  if (cost(0, count) <= lines) return part(0, count, false)
+  const focus = focusOf(marks)
   // The part from `start`, with the line `↑ n more` when `hasUp` and rows are above.
   const from = (start: number, hasUp: boolean) => {
     const up = hasUp && start > 0 ? 1 : 0
-    if (costIn(start, count) <= lines - up) return part(start, count, up > 0)
+    if (cost(start, count) <= lines - up) return part(start, count, up > 0)
     return part(start, endOf(start, lines - up - 1), up > 0)
   }
   const shows = (one: Part) => one.start <= focus && focus < one.end
@@ -207,13 +221,13 @@ export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part
   for (const start of [focus - 1, focus]) {
     if (start < 0) continue
     const one = fit(start)
-    if (doingIn(one.start, one.end) > doingIn(best.start, best.end)) best = one
+    if (doingIn(marks, one.start, one.end) > doingIn(marks, best.start, best.end)) best = one
   }
   // A body that shows the last row and has lines left starts at an earlier row.
-  const used = costIn(best.start, best.end) + (best.up > 0 ? 1 : 0) + (best.down > 0 ? 1 : 0)
+  const used = cost(best.start, best.end) + (best.up > 0 ? 1 : 0) + (best.down > 0 ? 1 : 0)
   if (best.end === count && used < lines) {
     let start = count
-    while (start > 0 && costIn(start - 1, count) <= lines - 1) start--
+    while (start > 0 && cost(start - 1, count) <= lines - 1) start--
     return part(start, count, true)
   }
   return best
@@ -230,16 +244,16 @@ export function moreTexts(part: Part) {
 // The frame above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells.
 // It refuses a tree of more than 12 rows: the top line, the bottom line, and a body of 10 rows.
 // A line is at most 39 cells (1 row). A row with a note is at most 79 cells (2 rows).
-export const DIALOG_LINES = 10
-export const LINE_CELLS = 39
-export const NOTE_CELLS = 79
+const DIALOG_LINES = 10
+const LINE_CELLS = 39
+const NOTE_CELLS = 79
 // The indent stops at 8 levels.
-export const DIALOG_LEVELS = 8
+const DIALOG_LEVELS = 8
 
 // A line of the body above a dialog: a task row, or the line `↑ n more` or `↓ n more`.
-export type DialogLine = { kind: 'row'; indent: string; mark: Mark; text: string; note: string } | { kind: 'more'; text: string }
+type DialogLine = { kind: 'row'; indent: string; mark: Mark; text: string; note: string } | { kind: 'more'; text: string }
 // The frame above a dialog: the names of the top line with the name in view, `+n` or '', and the body.
-export type Dialog = { names: { label: string; isView: boolean }[]; more: string; body: DialogLine[] }
+type Dialog = { names: { label: string; isView: boolean }[]; more: string; body: DialogLine[] }
 
 // The frame above a dialog for the lists, with the list at index `view` in view.
 // A body line starts with "│ ". A task row has the indent, the mark (1 cell), and a space before the text, and "  " before the note.
