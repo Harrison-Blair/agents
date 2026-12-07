@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Args, Elements, EngineInterface, Register } from 'claude-code'
+import type { Args, Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 import type { Entry, Tab } from '../types/index.d.ts'
 import { loadLedger, registerLedger, startLedger } from './ledger'
 import { planTasks } from './list'
@@ -10,8 +10,6 @@ const TITLE = 'Sidecar'
 const DOCK_COLUMNS = 110
 // A drawing shows the first 100,000 characters of its text.
 const MAX_CHARACTERS = 100_000
-// The docked pane has the background of the chat. The line of the dock is the only separator.
-// One empty column keeps the document, and the border of a diagram, away from that line.
 
 // The documents that this conversation showed, one tab each, the path of the one in view,
 // and whether the pane is open. Claude Code keeps these three with the conversation,
@@ -120,7 +118,8 @@ let wanted = ''
 // Whether the last draw of the pane was the one line above the prompt of a narrow terminal.
 let isLine = false
 
-// Open the pane in the dock with the background of the chat. With `focus`, the open asks for the keyboard.
+// Open the pane in the dock. The docked pane has the background of the chat: the line of the dock is the only separator.
+// With `focus`, the open asks for the keyboard.
 function openDocked($: EngineInterface, focus?: true) {
   return $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', ...(focus ? { focus } : {}) })
 }
@@ -334,40 +333,53 @@ async function pressTab($: EngineInterface, press: string, path: string) {
   isClickTaking = false
 }
 
+// The data of a post of a module of the pane.
+type Post = { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown; move?: unknown; to?: unknown; drag?: unknown }
+
+// A press on a row of the selector opens its document. As after a press on the tab row: the keys are on what the work
+// put in view, with no mark.
+async function pickPost($: EngineInterface, path: string) {
+  await takeKeys($)
+  await choose($, path)
+  if ((await placeNow($)) === 'tabs') await markInView($)
+  isMarkShown = false
+  isClickTaking = false
+}
+
+// The tab row: the bar moved the row, a drag moved a tab, or a press on a part of a tab.
+async function tabRowPost($: EngineInterface, data: Post) {
+  if (typeof data.first === 'number') {
+    first = data.first
+    wanted = ''
+  }
+  else if (typeof data.move === 'string' && typeof data.to === 'number' && typeof data.drag === 'number') await drag($, data.move, data.to, data.drag)
+  else if (typeof data.path === 'string' && typeof data.press === 'string') {
+    if (typeof data.drag === 'number') drags = data.drag
+    await pressTab($, data.press, data.path)
+  }
+}
+
+// The full window: a stop of the mod heard keys. The scroll keys that the mod does not use move the view,
+// as they do in the docked pane.
+async function keysPost($: EngineInterface, element: string, keys: { n: unknown; key: unknown }[]) {
+  for (const one of keys) {
+    if (typeof one.n !== 'number' || typeof one.key !== 'string' || one.n <= (handledKeys.get(element) ?? 0)) continue
+    handledKeys.set(element, one.n)
+    if (await key($, one.key)) continue
+    const page = pageOf(drawnRows)
+    const by = { up: -1, down: 1, pageup: -page, pagedown: page, home: -contentRows, end: contentRows }[one.key]
+    if (by !== undefined && contentRows > drawnRows) moveView(drawnRows, by)
+  }
+}
+
 // The modules of the pane post here. Claude Code sends clicks and drags to them
 // also while a question dialog is open. It sends no wheel and no keys to the pane then.
 async function message($: EngineInterface, e: Args<'ui.message'>) {
-  const data = (e.data ?? {}) as { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown; move?: unknown; to?: unknown; drag?: unknown }
-  if (e.element.startsWith('pick ')) {
-    const path = e.element.slice('pick '.length)
-    await takeKeys($)
-    await choose($, path)
-    // As after a press on the tab row: the keys are on what the work put in view, with no mark.
-    if ((await placeNow($)) === 'tabs') await markInView($)
-    isMarkShown = false
-    isClickTaking = false
-  } else if (e.element === 'tab-row') {
-    if (typeof data.first === 'number') {
-      first = data.first
-      wanted = ''
-    }
-    else if (typeof data.move === 'string' && typeof data.to === 'number' && typeof data.drag === 'number') await drag($, data.move, data.to, data.drag)
-    else if (typeof data.path === 'string' && typeof data.press === 'string') {
-      if (typeof data.drag === 'number') drags = data.drag
-      await pressTab($, data.press, data.path)
-    }
-  } else if ((e.element === 'keys-tabs' || e.element === 'keys-rows') && Array.isArray(data.keys)) {
-    // The full window: a stop of the mod heard keys. The scroll keys that the mod does not use move the view,
-    // as they do in the docked pane.
-    for (const one of data.keys as { n: unknown; key: unknown }[]) {
-      if (typeof one.n !== 'number' || typeof one.key !== 'string' || one.n <= (handledKeys.get(e.element) ?? 0)) continue
-      handledKeys.set(e.element, one.n)
-      if (await key($, one.key)) continue
-      const page = pageOf(drawnRows)
-      const by = { up: -1, down: 1, pageup: -page, pagedown: page, home: -contentRows, end: contentRows }[one.key]
-      if (by !== undefined && contentRows > drawnRows) moveView(drawnRows, by)
-    }
-  } else if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
+  const data = (e.data ?? {}) as Post
+  if (e.element.startsWith('pick ')) await pickPost($, e.element.slice('pick '.length))
+  else if (e.element === 'tab-row') await tabRowPost($, data)
+  else if ((e.element === 'keys-tabs' || e.element === 'keys-rows') && Array.isArray(data.keys)) await keysPost($, e.element, data.keys)
+  else if (e.element === 'pane-ruler' && typeof data.rows === 'number') contentRows = data.rows
   else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(drawnView, data.top)
   else return {}
   $.ui.invalidate('ui.render')
@@ -554,25 +566,89 @@ const TABS_DESCRIPTION = [
   '- `close_pane`: close the pane. The tabs stay.',
   'To open a document as a new tab, use the tool `show`.',
 ].join('\n')
-// The fields of each action. Each field that is not in the list of the action is an error.
-const FIELDS: Record<string, string[]> = {
-  list: [],
-  close: ['path'],
-  rename: ['path', 'title'],
-  move: ['path', 'position'],
-  view: ['path'],
-  open_pane: [],
-  close_pane: [],
-}
 // The keys of the call that Claude Code puts beside the input of the tool.
 const RESERVED = ['tool', 'tool_use_id', 'agentId', 'requestMeta']
 type Input = { action: string; path: string; title: string; position: number }
 
+// One action of the tool. Each action uses the code of the person's action, and takes no keyboard.
+
+// `close`: a press closes a tab of the row. The tool can close the tab in view also while the row shows other tabs.
+async function closeByTool($: EngineInterface, { path }: Input) {
+  const wasInView = !(await read($, picking)) && (await read($, shown)) === path
+  await close($, path)
+  if (wasInView) putInView($, await read($, shown))
+  return `The tab ${path} is closed. The file stays on disk.`
+}
+
+async function renameByTool($: EngineInterface, { path, title }: Input) {
+  const rename = (list: Tab[]) => list.map(one => (one.path === path ? { ...one, title } : one))
+  await update($, docs, rename, { lasts: 'transcript' })
+  await changeList($, all => all.map(one => (one.path === path ? { ...one, title } : one)))
+  return `The tab ${path} has the title "${title}".`
+}
+
+// `move`: a drag moves a tab of the row. The tool moves each open tab. A close by the person during the call removes the tab.
+async function moveByTool($: EngineInterface, { path, position }: Input) {
+  await moveTab($, path, position - 1, at => at >= 0)
+  if (!(await read($, picking))) putInView($, await read($, shown))
+  return [`The tab ${path} is at position ${position}.`, await paneNote($)].join(' ').trim()
+}
+
+async function viewByTool($: EngineInterface, { path }: Input) {
+  await select($, path)
+  putInView($, path)
+  // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
+  if ((await placeNow($)) === 'tabs') mark = path
+  const note = await paneNote($)
+  return note === '' ? `The tab ${path} is in view.` : `The tab ${path} is the tab that the pane shows. ${note}`
+}
+
+// `open_pane`: an open of a pane that Claude Code holds neither places it nor brings it to the front, nor gives the one
+// line more room: only the person does. So only a closed pane gets an open. A new pane is not drawn yet: `isLine` of
+// the last draw, before the close, is not true of it.
+async function openPaneByTool($: EngineInterface) {
+  if (!(await $.ui.panes()).some(one => one.id === PANE)) {
+    isLine = false
+    await openPane($, false)
+  }
+  return (await paneNote($)) || 'The pane is open.'
+}
+
+async function closePaneByTool($: EngineInterface) {
+  await $.ui.close({ id: PANE })
+  return 'The pane is closed. The tabs stay.'
+}
+
+// The actions of the tool and the fields of each action. Each field that is not in the list of the action is an error.
+const ACTIONS: Record<string, { fields: string[] }> = {
+  list: { fields: [] },
+  close: { fields: ['path'] },
+  rename: { fields: ['path', 'title'] },
+  move: { fields: ['path', 'position'] },
+  view: { fields: ['path'] },
+  open_pane: { fields: [] },
+  close_pane: { fields: [] },
+}
+
+// The work of each action. Claude Code loads a hooks module only when each call that passes `$` names its function,
+// so the table holds no function.
+function runAction($: EngineInterface, input: Input) {
+  switch (input.action) {
+    case 'list': return listOf($)
+    case 'close': return closeByTool($, input)
+    case 'rename': return renameByTool($, input)
+    case 'move': return moveByTool($, input)
+    case 'view': return viewByTool($, input)
+    case 'open_pane': return openPaneByTool($)
+    default: return closePaneByTool($)
+  }
+}
+
 // The input comes from a model: say what is wrong and what to send. An error changes nothing.
 async function wrongInput($: EngineInterface, input: Record<string, unknown>) {
-  const names = Object.keys(FIELDS).map(one => `\`${one}\``).join(', ')
-  if (typeof input.action !== 'string' || !(input.action in FIELDS)) return `give \`action\` as one of ${names}.`
-  const fields = FIELDS[input.action] as string[]
+  const names = Object.keys(ACTIONS).map(one => `\`${one}\``).join(', ')
+  if (typeof input.action !== 'string' || !(input.action in ACTIONS)) return `give \`action\` as one of ${names}.`
+  const fields = (ACTIONS[input.action] as { fields: string[] }).fields
   const send = fields.length === 0 ? 'no other field' : fields.map(one => `\`${one}\``).join(' and ')
   const extra = Object.keys(input).filter(one => one !== 'action' && !fields.includes(one))
   if (extra.length > 0) return `the action \`${input.action}\` takes ${send}, not ${extra.map(one => `\`${one}\``).join(', ')}.`
@@ -589,51 +665,6 @@ async function wrongInput($: EngineInterface, input: Record<string, unknown>) {
   if (fields.includes('title') && (typeof input.title !== 'string' || input.title.trim() === '')) return 'give `title` as text that is not empty.'
   if (fields.includes('title') && !isOneLine(input.title as string)) return ONE_LINE
   return ''
-}
-
-// One action of the tool. Each action uses the code of the person's action, and takes no keyboard.
-async function tabs($: EngineInterface, input: Input) {
-  const { action, path } = input
-  if (action === 'list') return listOf($)
-  if (action === 'close') {
-    // A press closes a tab of the row. The tool can close the tab in view also while the row shows other tabs.
-    const wasInView = !(await read($, picking)) && (await read($, shown)) === path
-    await close($, path)
-    if (wasInView) putInView($, await read($, shown))
-    return `The tab ${path} is closed. The file stays on disk.`
-  }
-  if (action === 'rename') {
-    const rename = (list: Tab[]) => list.map(one => (one.path === path ? { ...one, title: input.title } : one))
-    await update($, docs, rename, { lasts: 'transcript' })
-    await changeList($, all => all.map(one => (one.path === path ? { ...one, title: input.title } : one)))
-    return `The tab ${path} has the title "${input.title}".`
-  }
-  if (action === 'move') {
-    // A drag moves a tab of the row. The tool moves each open tab. A close by the person during the call removes the tab.
-    await moveTab($, path, input.position - 1, at => at >= 0)
-    if (!(await read($, picking))) putInView($, await read($, shown))
-    return [`The tab ${path} is at position ${input.position}.`, await paneNote($)].join(' ').trim()
-  }
-  if (action === 'view') {
-    await select($, path)
-    putInView($, path)
-    // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
-    if ((await placeNow($)) === 'tabs') mark = path
-    const note = await paneNote($)
-    return note === '' ? `The tab ${path} is in view.` : `The tab ${path} is the tab that the pane shows. ${note}`
-  }
-  if (action === 'open_pane') {
-    // An open of a pane that Claude Code holds neither places it nor brings it to the front, nor gives the one line
-    // more room: only the person does. So only a closed pane gets an open. A new pane is not drawn yet: `isLine` of
-    // the last draw, before the close, is not true of it.
-    if (!(await $.ui.panes()).some(one => one.id === PANE)) {
-      isLine = false
-      await openPane($, false)
-    }
-    return (await paneNote($)) || 'The pane is open.'
-  }
-  await $.ui.close({ id: PANE })
-  return 'The pane is closed. The tabs stay.'
 }
 
 // The reply of the action `list`: short text for a model.
@@ -656,6 +687,173 @@ async function rereadAfter<R extends { deny?: unknown; isError?: unknown }>($: E
   return ran
 }
 
+// The tools of the mod: `show`, whose description gives the document folder of the project, and `tabs`.
+async function registerTools($: EngineInterface, folder: string) {
+  await $.tool.register({
+    name: 'show',
+    description: procedure(folder),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The absolute path of a .md file.' },
+        title: { type: 'string', description: 'A short name for the tab of the document.' },
+      },
+      required: ['path', 'title'],
+    },
+    isDeferred: false,
+  })
+  // Claude finds the tool with the tool search, which reads the start of the description and the hint.
+  // The tool is not read-only and not destructive: no action deletes a file.
+  await $.tool.register({
+    name: 'tabs',
+    description: TABS_DESCRIPTION,
+    searchHint: 'tab close rename order move pane sidecar',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: Object.keys(ACTIONS) },
+        path: { type: 'string', description: 'The path of an open tab, as the action `list` gives it.' },
+        title: { type: 'string', description: 'The new title of the tab.' },
+        position: { type: 'integer', minimum: 1, description: 'The new place of the tab in the order that `list` gives. 1 is the first tab of `list`.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    isDeferred: true,
+  })
+}
+
+// The reason that `show` refuses a call with a path and a title, or '' when it shows the file.
+// `text` is the text of the file, or undefined when the mod did not read it or cannot read it.
+function showError(path: string, title: string, text: string | undefined) {
+  if (!isOneLine(title)) return `sidecar: ${ONE_LINE}`
+  if (!isDocument(path)) return `sidecar: ${path} is not the absolute path of a .md file.`
+  if (text === undefined) return `sidecar: cannot read ${path}.`
+  if (text.length > MAX_CHARACTERS) return `sidecar: ${path} has ${text.length} characters. The display area shows a maximum of ${MAX_CHARACTERS}.`
+  return ''
+}
+
+// The first row of the pane of each row of the selector. The header and the line are the first two rows.
+function startOf(index: number) {
+  return 2 + index * ROW_LINES
+}
+
+// With the keys in the rows of the selector: the row that the keys chose comes completely into view. After a scroll
+// (a page key, the wheel, the bar), the chosen row is a row that is completely in view: the first one when the chosen
+// row went out above, the last one when it went out below.
+async function followSelectorRow($: EngineInterface, viewRows: number) {
+  if (isRowWanted) {
+    const now = tops.get(SELECTOR) ?? 0
+    tops.set(SELECTOR, Math.max(Math.min(now, startOf(row)), startOf(row) + ROW_LINES - viewRows))
+  }
+  const top = tops.get(SELECTOR) ?? 0
+  const shown = (await read($, choices)).map((_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
+  if (shown.length > 0 && !shown.includes(row)) row = startOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
+}
+
+// The selector: a table of the documents of the project that are not open. A press on a row opens it.
+// Each document has 3 lines. A long text continues on the next line, and Claude Code cuts it with "…" after 3 lines.
+// The row that the keys chose has the highlight of the pointer.
+// With no document, "No documents" is in the center of the area below the tab area.
+async function selectorOf($: EngineInterface, { Box, Client, Text }: Elements['terminal'], place: string, width: number, viewRows: number) {
+  const rows = await read($, choices)
+  if (rows.length === 0) {
+    return (
+      <Box width={width} height={viewRows} justifyContent="center" alignItems="center">
+        <Text dimColor>No documents</Text>
+      </Box>
+    )
+  }
+  const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
+  return (
+    <Box flexDirection="column">
+      <Box columnGap={2}>
+        <Box width="30%" flexShrink={0}><Text dimColor>Document</Text></Box>
+        <Box flexGrow={1} flexShrink={1}><Text dimColor>Path</Text></Box>
+        <Box width={16} flexShrink={0}><Text dimColor>Last shown</Text></Box>
+      </Box>
+      <Text dimColor>{'─'.repeat(width - 1)}</Text>
+      {rows.map((one, index) => (
+        <Box
+          key={one.path}
+          height={ROW_LINES}
+          columnGap={2}
+          backgroundColor={place === 'rows' && index === row ? HIGHLIGHT : index % 2 === 1 ? TINT : undefined}
+          hover={{ backgroundColor: HIGHLIGHT }}
+        >
+          <Box width="30%" flexShrink={0}><Text maxLines={ROW_LINES}>{one.title}</Text></Box>
+          <Box flexGrow={1} flexShrink={1}>
+            <Text maxLines={ROW_LINES}>{placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix)}</Text>
+          </Box>
+          <Box width={16} flexShrink={0}><Text>{dateOf(one.shown)}</Text></Box>
+          <Box position="absolute" top={0} bottom={0} left={0} right={0}>
+            <Client key={`pick ${one.path}`} module="./pick.tsx" width="100%" height="100%" />
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+// The surfaces with no `Client` (the mobile app, VS Code) draw each tab as two buttons: its title and its close mark.
+function buttonRowOf($: EngineInterface, { Box, Button, Text }: Elements['terminal'], list: Tab[], isPicking: boolean, path: string, body: RenderElement) {
+  const isInView = (one: string) => !isPicking && one === path
+  return (
+    <Box flexDirection="column">
+      <Box>
+        <Button key="pick" plain dimColor={!isPicking} onPress={() => pick($)}>
+          <Text bold={isPicking}> + </Text>
+        </Button>
+        {list.map(tab => (
+          <Box key={tab.path}>
+            <Button key={tab.path} plain dimColor={!isInView(tab.path)} onPress={() => select($, tab.path)}>
+              <Text bold={isInView(tab.path)}>{` ${tab.title} `}</Text>
+            </Button>
+            <Button key={`close ${tab.path}`} plain dimColor={!isInView(tab.path)} onPress={() => close($, tab.path)}>
+              <Text>{CLOSE}</Text>
+            </Button>
+          </Box>
+        ))}
+      </Box>
+      {body}
+    </Box>
+  )
+}
+
+// The tab row slides by whole tabs. The tab in `wanted` is in the row.
+// When the number of tabs that fit changes (the pane gets narrower or wider), the tab in view comes into the row.
+function slideRow(list: Tab[], width: number, isPicking: boolean, path: string) {
+  const { fit, room } = rowOf(list.length, width)
+  if (fit !== drawnFit && !isPicking) wanted = path
+  drawnFit = fit
+  const index = list.findIndex(one => one.path === wanted)
+  if (index >= 0) first = Math.max(Math.min(first, index), index - fit + 1)
+  first = Math.max(0, Math.min(first, list.length - fit))
+  return { fit, room }
+}
+
+// The mark of the keys is on a tab of the list, in the row. A mark on a closed tab goes to the tab in view,
+// and a mark that the bar moved out of the row goes to the nearest tab in the row.
+function markInRow(list: Tab[], path: string, fit: number) {
+  const at = list.findIndex(one => one.path === mark)
+  const target = at >= 0 ? at : list.findIndex(one => one.path === path)
+  mark = target < 0 ? SELECTOR : (list[Math.max(first, Math.min(first + fit - 1, target))] as Tab).path
+}
+
+// A hidden stop of the ring: a Button in the docked pane, where the mod hears the keys of the pane,
+// and a Client that hears the keys in the full window, where Claude Code sends them to no hook.
+// The ring starts on the tab row when the pane takes the keyboard (a click, the focus chord, the full window).
+function stopOf({ Button, Client }: Elements['terminal'], isFull: boolean, name: string) {
+  const autoFocus = name === 'keys-tabs' ? true : undefined
+  return isFull ? (
+    <Client key={name} module="./keys.tsx" props={{ handled: handledKeys.get(name) ?? 0 }} width={1} height={1} autoFocus={autoFocus} />
+  ) : (
+    <Button key={name} plain autoFocus={autoFocus} onPress={() => undefined}>
+      {name}
+    </Button>
+  )
+}
+
 export const register: Register = on => {
   registerLedger(on)
 
@@ -663,38 +861,7 @@ export const register: Register = on => {
     // The command runs at once, also during a turn. It adds no text to the conversation.
     await $.command.register({ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true })
     const { transcriptPath } = await $.session.info()
-    await $.tool.register({
-      name: 'show',
-      description: procedure(documentFolderOf(transcriptPath)),
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: 'The absolute path of a .md file.' },
-          title: { type: 'string', description: 'A short name for the tab of the document.' },
-        },
-        required: ['path', 'title'],
-      },
-      isDeferred: false,
-    })
-    // Claude finds the tool with the tool search, which reads the start of the description and the hint.
-    // The tool is not read-only and not destructive: no action deletes a file.
-    await $.tool.register({
-      name: 'tabs',
-      description: TABS_DESCRIPTION,
-      searchHint: 'tab close rename order move pane sidecar',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          action: { type: 'string', enum: Object.keys(FIELDS) },
-          path: { type: 'string', description: 'The path of an open tab, as the action `list` gives it.' },
-          title: { type: 'string', description: 'The new title of the tab.' },
-          position: { type: 'integer', minimum: 1, description: 'The new place of the tab in the order that `list` gives. 1 is the first tab of `list`.' },
-        },
-        required: ['action'],
-        additionalProperties: false,
-      },
-      isDeferred: true,
-    })
+    await registerTools($, documentFolderOf(transcriptPath))
     const started = await next(e)
     await startLedger($, e)
     await restore($)
@@ -716,19 +883,16 @@ export const register: Register = on => {
     if (typeof path !== 'string' || typeof title !== 'string' || title === '') {
       return { deny: 'sidecar: give `path` and `title` as text.' }
     }
-    if (!isOneLine(title)) return { deny: `sidecar: ${ONE_LINE}` }
-    if (!isDocument(path)) {
-      return { deny: `sidecar: ${path} is not the absolute path of a .md file.` }
-    }
-    const text = await $.fs.read(path).catch(() => undefined)
-    if (text === undefined) return { deny: `sidecar: cannot read ${path}.` }
-    if (text.length > MAX_CHARACTERS) {
-      return { deny: `sidecar: ${path} has ${text.length} characters. The display area shows a maximum of ${MAX_CHARACTERS}.` }
-    }
+    // The file is read only for a title of one line and the path of a document.
+    const text = isOneLine(title) && isDocument(path) ? await $.fs.read(path).catch(() => undefined) : undefined
+    const wrong = showError(path, title, text)
+    if (wrong !== '') return { deny: wrong }
+    // The check gives '' only with the text of the file.
+    const shownText = text as string
     const doc = { path, title }
     // A new tab starts at its top.
     if (!(await read($, docs)).some(one => one.path === path)) tops.delete(path)
-    await openTab($, path, title, text, list =>
+    await openTab($, path, title, shownText, list =>
       list.some(one => one.path === path) ? list.map(one => (one.path === path ? doc : one)) : [...list, doc],
     )
     // With the keys in the tab row, the mark goes to the shown tab.
@@ -738,7 +902,7 @@ export const register: Register = on => {
     if (!(await $.ui.panes()).some(one => one.id === PANE)) isLine = false
     const opened = isDocked || !(await isOnScreen($)) ? await openDocked($) : undefined
     await update($, isOpen, () => true, { lasts: 'transcript' })
-    const plan = title.startsWith(PLAN) ? ` ${tasksNote(text)}` : ''
+    const plan = title.startsWith(PLAN) ? ` ${tasksNote(shownText)}` : ''
     if (opened?.isPlaced === false) {
       return { result: `"${title}" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.${plan}` }
     }
@@ -750,7 +914,7 @@ export const register: Register = on => {
     const input = Object.fromEntries(Object.entries(e).filter(([name]) => !RESERVED.includes(name)))
     const wrong = await wrongInput($, input)
     if (wrong) return { deny: `sidecar: ${wrong}` }
-    return { result: await tabs($, input as Input) }
+    return { result: await runAction($, input as Input) }
   })
 
   // A write or an edit of a shown file changes the document on the screen.
@@ -827,7 +991,8 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     // The types give `Client` to the terminal and the desktop app. Each other surface draws an empty Box for it.
-    const { Box, Button, Client, Text } = $.ui.resolve(e) as Elements['terminal']
+    const els = $.ui.resolve(e) as Elements['terminal']
+    const { Box, Client, Text } = els
     // The pane lost the keyboard (Escape, a click in the chat): the keys are out of the tab row and the selector.
     if (!e.props.isFocused) ring = ''
     const place = await placeNow($)
@@ -852,70 +1017,13 @@ export const register: Register = on => {
     const { bodyRows } = e.props.scroll
     // The rows of the pane below the tab area.
     const viewRows = bodyRows - TAB_ROWS
-    if (place === 'rows') {
-      // The first row of the pane of each row of the selector. The header and the line are the first two rows.
-      const startOf = (index: number) => 2 + index * ROW_LINES
-      // The row that the keys chose comes completely into view.
-      if (isRowWanted) {
-        const now = tops.get(SELECTOR) ?? 0
-        tops.set(SELECTOR, Math.max(Math.min(now, startOf(row)), startOf(row) + ROW_LINES - viewRows))
-      }
-      // After a scroll (a page key, the wheel, the bar), the chosen row is a row that is completely in view:
-      // the first one when the chosen row went out above, the last one when it went out below.
-      const top = tops.get(SELECTOR) ?? 0
-      const shown = (await read($, choices)).map((_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
-      if (shown.length > 0 && !shown.includes(row)) row = startOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
-    }
+    if (place === 'rows') await followSelectorRow($, viewRows)
     isRowWanted = false
     // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
     const body = isPicking
-      ? await selector()
+      ? await selectorOf($, els, place, width, viewRows)
       : // The check above returns when the document has no text.
         await $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: text as string, columns: width } })
-    const isInView = (one: string) => !isPicking && one === path
-    // The selector: a table of the documents of the project that are not open. A press on a row opens it.
-    // Each document has 3 lines. A long text continues on the next line, and Claude Code cuts it with "…" after 3 lines.
-    // The row that the keys chose has the highlight of the pointer.
-    // With no document, "No documents" is in the center of the area below the tab area.
-    async function selector() {
-      const rows = await read($, choices)
-      if (rows.length === 0) {
-        return (
-          <Box width={width} height={viewRows} justifyContent="center" alignItems="center">
-            <Text dimColor>No documents</Text>
-          </Box>
-        )
-      }
-      const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
-      return (
-        <Box flexDirection="column">
-          <Box columnGap={2}>
-            <Box width="30%" flexShrink={0}><Text dimColor>Document</Text></Box>
-            <Box flexGrow={1} flexShrink={1}><Text dimColor>Path</Text></Box>
-            <Box width={16} flexShrink={0}><Text dimColor>Last shown</Text></Box>
-          </Box>
-          <Text dimColor>{'─'.repeat(width - 1)}</Text>
-          {rows.map((one, index) => (
-            <Box
-              key={one.path}
-              height={ROW_LINES}
-              columnGap={2}
-              backgroundColor={place === 'rows' && index === row ? HIGHLIGHT : index % 2 === 1 ? TINT : undefined}
-              hover={{ backgroundColor: HIGHLIGHT }}
-            >
-              <Box width="30%" flexShrink={0}><Text maxLines={ROW_LINES}>{one.title}</Text></Box>
-              <Box flexGrow={1} flexShrink={1}>
-                <Text maxLines={ROW_LINES}>{placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix)}</Text>
-              </Box>
-              <Box width={16} flexShrink={0}><Text>{dateOf(one.shown)}</Text></Box>
-              <Box position="absolute" top={0} bottom={0} left={0} right={0}>
-                <Client key={`pick ${one.path}`} module="./pick.tsx" width="100%" height="100%" />
-              </Box>
-            </Box>
-          ))}
-        </Box>
-      )
-    }
     // The last row that can be the first row in view. The document fits when this is 0.
     const last = Math.max(0, contentRows - viewRows)
     drawnView = isPicking ? SELECTOR : path
@@ -924,57 +1032,10 @@ export const register: Register = on => {
     const rowCount = isPicking ? (await read($, choices)).length : 0
     // A document that became shorter shows its last rows.
     const top = Math.min(tops.get(drawnView) ?? 0, last)
-    // The surfaces with no `Client` (the mobile app, VS Code) draw each tab as two buttons: its title and its close mark.
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') {
-      return (
-        <Box flexDirection="column">
-          <Box>
-            <Button key="pick" plain dimColor={!isPicking} onPress={() => pick($)}>
-              <Text bold={isPicking}> + </Text>
-            </Button>
-            {list.map(tab => (
-              <Box key={tab.path}>
-                <Button key={tab.path} plain dimColor={!isInView(tab.path)} onPress={() => select($, tab.path)}>
-                  <Text bold={isInView(tab.path)}>{` ${tab.title} `}</Text>
-                </Button>
-                <Button key={`close ${tab.path}`} plain dimColor={!isInView(tab.path)} onPress={() => close($, tab.path)}>
-                  <Text>{CLOSE}</Text>
-                </Button>
-              </Box>
-            ))}
-          </Box>
-          {body}
-        </Box>
-      )
-    }
-    // The tab row slides by whole tabs. The tab in `wanted` is in the row.
-    // When the number of tabs that fit changes (the pane gets narrower or wider), the tab in view comes into the row.
-    const { fit, room } = rowOf(list.length, width)
-    if (fit !== drawnFit && !isPicking) wanted = path
-    drawnFit = fit
-    const index = list.findIndex(one => one.path === wanted)
-    if (index >= 0) first = Math.max(Math.min(first, index), index - fit + 1)
-    first = Math.max(0, Math.min(first, list.length - fit))
-    // The mark of the keys is on a tab of the list, in the row. A mark on a closed tab goes to the tab in view,
-    // and a mark that the bar moved out of the row goes to the nearest tab in the row.
-    if (place === 'tabs' && mark !== SELECTOR) {
-      const at = list.findIndex(one => one.path === mark)
-      const target = at >= 0 ? at : list.findIndex(one => one.path === path)
-      mark = target < 0 ? SELECTOR : (list[Math.max(first, Math.min(first + fit - 1, target))] as Tab).path
-    }
-    // The hidden stops of the ring: Buttons in the docked pane, where the mod hears the keys of the pane,
-    // and Clients that hear the keys in the full window, where Claude Code sends them to no hook.
+    if (e.surface !== 'terminal' && e.surface !== 'desktop') return buttonRowOf($, els, list, isPicking, path, body)
+    const { fit, room } = slideRow(list, width, isPicking, path)
+    if (place === 'tabs' && mark !== SELECTOR) markInRow(list, path, fit)
     const isFull = e.props.placement === 'full'
-    // The ring starts on the tab row when the pane takes the keyboard (a click, the focus chord, the full window).
-    const autoFocus = (name: string) => (name === 'keys-tabs' ? true : undefined)
-    const stop = (name: string) =>
-      isFull ? (
-        <Client key={name} module="./keys.tsx" props={{ handled: handledKeys.get(name) ?? 0 }} width={1} height={1} autoFocus={autoFocus(name)} />
-      ) : (
-        <Button key={name} plain autoFocus={autoFocus(name)} onPress={() => undefined}>
-          {name}
-        </Button>
-      )
     return (
       <Box flexDirection="column" paddingRight={2}>
         <Box height={TAB_ROWS} paddingLeft={1}>
@@ -996,13 +1057,14 @@ export const register: Register = on => {
           />
           {e.surface === 'terminal' && (
             <Box position="absolute" top={0} left={0} width={0} height={1} overflow="hidden">
-              {stop('keys-tabs')}
-              {(rowCount > 0 || ring === 'keys-rows') && stop('keys-rows')}
+              {stopOf(els, isFull, 'keys-tabs')}
+              {(rowCount > 0 || ring === 'keys-rows') && stopOf(els, isFull, 'keys-rows')}
             </Box>
           )}
         </Box>
         {/* This Box cuts the document at the rows of the pane. The document moves up in it. */}
         <Box flexDirection="column" overflow="hidden" height={last > 0 ? viewRows : undefined}>
+          {/* One empty column keeps the document, and the border of a diagram, away from the line of the dock. */}
           <Box flexDirection="column" flexShrink={0} marginTop={0 - top} paddingLeft={1}>
             {body}
             <Box position="absolute" top={0} bottom={0} left={0} width={1}>
