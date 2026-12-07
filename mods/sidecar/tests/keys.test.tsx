@@ -829,3 +829,31 @@ test('the close of the tab in view moves the tab in view before the row loses th
   expect([inViewThen, await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1'], []])
   await ui.unmount()
 })
+
+// G1: an open of a tab puts the tab in the list before it puts the tab in view, as a close moves the tab in view
+// before the list loses the tab. A draw between the two writes then finds the document of the tab in view.
+test('a show by Claude puts the tab in the row before the tab in view: a draw between the writes keeps the tab row', async ($, on) => {
+  const files = docsOf(3)
+  engine(on, files)
+  // Live, Claude Code can draw the pane between two writes of the mod. A hook beneath the writes gives the kit that draw,
+  // at the write that puts the new tab in view, and reads the tab in view there.
+  const drawn = { after: async (_: string) => {} }
+  on('state.set', async ($, e, next) => {
+    const done = await next(e)
+    await drawn.after((e as { key: string }).key)
+    return done
+  })
+  const paths = Object.keys(files)
+  for (const path of paths.slice(0, 2)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(fullPane(100))
+  let inViewThen: string[] = []
+  drawn.after = async key => {
+    await ui.drawn()
+    if (key !== 'shown') return
+    drawn.after = async () => {}
+    inViewThen = await inView(ui)
+  }
+  await show($, paths[2] as string, 'Doc 2')
+  expect([inViewThen, await inView(ui)]).toEqual([['Doc 2'], ['Doc 2']])
+  await ui.unmount()
+})
