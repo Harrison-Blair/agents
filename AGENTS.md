@@ -107,8 +107,10 @@ The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of
 The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.
 Do not add a Mermaid renderer to `sidecar`.
 The ledger part of `sidecar` is in `mods/sidecar/hooks/ledger.tsx` and `mods/sidecar/hooks/list.ts`.
+`list.ts` contains the task-line rules of the ledger and the count of the tasks of a plan.
 `list.ts` imports nothing. `ledger.tsx` imports only `claude-code` and `./list`.
 Only `register.tsx` imports `ledger.tsx`.
+The module of the show handler imports the count of the tasks of a plan from `./list`.
 The ledger part of `sidecar` only reads files. It does not write or delete a file.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
