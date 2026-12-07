@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderChildren, RenderInput } from 'claude-code'
+import type { EngineInterface, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
 import { byFile, dialogOf, isListFile, labelOf, namesOf, nextHidden, parse, partOf } from './list'
 import type { List, Mark, Row } from './list'
 
@@ -21,7 +21,7 @@ The ledger shows task lists above the prompt of the user. Each list is a Markdow
 - When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.`
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
-const view = atom({ plugin: 'ledger', key: 'view' } as const, '')
+const view = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 
 // The separator of the paths of the session: a backslash on Windows.
 function separatorOf(scratchpadDir: string) {
@@ -114,24 +114,23 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' 
   return [<Text key="top">{top}</Text>, ...lines, <Text key="bottom" color="subtle">╰─</Text>]
 }
 
-export const register: Register = on => {
-  on('session.start', async ($, e, next) => {
-    const started = await next(e)
-    isInteractive = e.isInteractive
-    if (isInteractive) {
-      $.clock.every(1000, () => refresh($))
-      await refresh($)
-    }
-    return started
-  })
+// The ledger step of `session.start`. The entry module calls it after `next`.
+export async function startLedger($: EngineInterface, e: SessionStartInput) {
+  isInteractive = e.isInteractive
+  if (isInteractive) {
+    $.clock.every(1000, () => refresh($))
+    await refresh($)
+  }
+}
 
-  // /clear and /resume can bind a conversation with a different ledger folder. The read after the load finds it.
-  on('session.load', async ($, e, next) => {
-    const loaded = await next(e)
-    if (isInteractive) await refresh($)
-    return loaded
-  })
+// The ledger step of `session.load`. The entry module calls it after `next`.
+// /clear and /resume can bind a conversation with a different ledger folder. The read after the load finds it.
+export async function loadLedger($: EngineInterface) {
+  if (isInteractive) await refresh($)
+}
 
+// The handlers of the ledger for the events that only the ledger uses.
+export function registerLedger(on: On) {
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
     if (!isInteractive) return composed

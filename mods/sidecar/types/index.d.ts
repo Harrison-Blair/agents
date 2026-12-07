@@ -1,6 +1,8 @@
 export type Tab = { path: string; title: string }
 // A document of the project: its path, its tab title, and the time of its last show in milliseconds.
 export type Entry = { path: string; title: string; shown: number }
+// The path of the file of the list in view, or empty before the first list.
+export type ViewPath = string
 
 declare module 'claude-code' {
   interface PluginState {
@@ -11,6 +13,7 @@ declare module 'claude-code' {
       texts: Shaped<Record<string, string>>
       picking: boolean
       choices: Shaped<Entry[]>
+      view: ViewPath
     }
   }
 }

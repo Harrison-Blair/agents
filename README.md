@@ -8,8 +8,8 @@ Windows (Git Bash). One clone per machine is the source of truth. Machine-local
 skills can live alongside its links.
 
 The folder `plugins/hb` is a plugin named `hb`, in a catalog named
-`harrison-blair`. Claude Code gets the skills, the mods `mermaid-render`,
-`sidecar`, and `ledger`, and the Urple color theme from it, and a machine with no clone can install it on
+`harrison-blair`. Claude Code gets the skills, the mods `mermaid-render` and
+`sidecar`, and the Urple color theme from it, and a machine with no clone can install it on
 its own; see [The hb plugin](#the-hb-plugin).
 
 ## Layout
@@ -28,7 +28,7 @@ hooks/claude.json        SessionStart entry merged into ~/.claude/settings.json
 hooks/codex.json         SessionStart entry merged into ~/.codex/hooks.json
 hooks/cursor.json        sessionStart entry merged into ~/.cursor/hooks.json
 pi/<name>/               Pi extensions (agents-autopull, ask-user-question, mermaid, statusline), linked into ~/.pi/agent/extensions
-mods/<name>/             Claude Code mods (mermaid-render, sidecar, ledger), each one a plugin in the Claude Code catalog
+mods/<name>/             Claude Code mods (mermaid-render, sidecar), each one a plugin in the Claude Code catalog
 statusline/              statusline renderer and its shared config.json
 scripts/setup.sh         one-time setup, and the --sync command the hooks run
 ```
@@ -40,7 +40,7 @@ it for Claude Code and for Codex.
 
 | Harness | What the plugin gives |
 | --- | --- |
-| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), `sidecar`, the mod that shows documents in a [display area](#sidecar), and `ledger`, the mod that shows [task lists](#ledger) above the prompt. |
+| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar) and [task lists](#ledger) above the prompt. |
 | Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
@@ -75,7 +75,7 @@ Or in a session:
 ```
 
 The one command adds the catalog and installs `hb` and its dependencies
-`mermaid-render`, `sidecar`, and `ledger`.
+`mermaid-render` and `sidecar`.
 
 Codex:
 
@@ -170,7 +170,8 @@ The rule for when Claude uses the pane is the section "Display area" of
 `global/AGENTS.md`. Claude puts there each answer that is a document, such as
 a plan, a review, or a comparison, and other text that is longer than about 15
 lines. The description of the tool gives Claude the procedure and the document
-folder of the project. The mod adds no text to the system prompt. Without the
+folder of the project. The document pane adds no text to the system prompt.
+The [ledger](#ledger) part of the mod adds the section "Ledger". Without the
 global instructions, Claude uses the pane when you ask for it. The skills
 `interrogate` and `orchestrate` also show their plans and background
 documents there.
@@ -348,7 +349,8 @@ refuses no document because of these rules.
 Limits:
 
 - The mod needs the event `tool.run`. Claude Code 2.1.334 has it, and 2.1.311
-  does not. The mod is tested on Linux with Claude Code 2.1.334 and 2.1.335.
+  does not. The document pane is tested on Linux with Claude Code 2.1.334 and
+  2.1.335.
 - The display area accepts a `.md` file of at most 100,000 characters.
   Claude Code draws at most 100,000 characters of text in one pane, and the
   borders and rules of a table count, so a document with long tables can pass
@@ -380,10 +382,10 @@ Limits:
 
 ### Ledger
 
-The `ledger` plugin shows task lists in a frame above the prompt of Claude
-Code. An agent writes each list as a small Markdown file. The ledger reads the
-files each second and draws the list in view: which task is done, which task is
-in progress, and which agent and model does it.
+The ledger is a part of the `sidecar` plugin. It shows task lists in a frame
+above the prompt of Claude Code. An agent writes each list as a small Markdown
+file. The ledger reads the files each second and draws the list in view: which
+task is done, which task is in progress, and which agent and model does it.
 
 ```text
 ╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮
@@ -407,7 +409,7 @@ in progress, and which agent and model does it.
   spaces before a row put it one level lower. ` :: name (model)` at the end of a
   line gives the note at the right edge. The ledger ignores each other line. A
   file with no row is no list, so an agent removes a list when it writes the
-  file with no content. The mod only reads: it writes and deletes no file.
+  file with no content. The ledger part only reads: it writes and deletes no file.
 - The mod adds the section "Ledger" to the instructions of each interactive
   session. The section gives the path of the folder and the form of a file, and
   tells the agent when to make a list: when you or a skill tells it to, and for
@@ -434,8 +436,8 @@ in progress, and which agent and model does it.
   when rows below are hidden. It ends with `, m in progress` when `m` of those
   rows are in progress. A small frame shows fewer of these lines, but it shows
   the row in focus.
-- With Sidecar, the frame is in the chat column beside the pane, or below the
-  box of Sidecar above the prompt. The two mods do not depend on each other.
+- When Sidecar shows a document, the frame is in the chat column beside the
+  pane, or below the box of Sidecar above the prompt.
 - While a question dialog (the tool `AskUserQuestion`) or a permission prompt
   is open, the frame above the prompt is not on screen. Then the ledger draws an
   open frame of the list in view above the dialog. It has no right edge and no
@@ -488,6 +490,15 @@ Limits:
   file; a list file larger than 4 MiB; a task text or a list name that starts
   with a combining mark: Claude Code refuses the frame, in the band and above a
   dialog.
+
+In older versions of this repository, the ledger was a separate plugin
+`ledger`. A machine that installed it, from a clone or from GitHub, keeps that
+install after the update. `claude plugin list` then shows it as failed to load.
+Remove it with this command:
+
+```sh
+claude plugin uninstall ledger@harrison-blair
+```
 
 ### Theme
 
@@ -595,8 +606,8 @@ absent:
 - Installs the plugin `hb` for Claude Code when the `claude` command is on the
   `PATH`: `claude plugin install hb --marketplace <clone>`, which needs Claude
   Code 2.1.275 or later. The one command adds the catalog `harrison-blair` from
-  the clone and installs `hb` and its dependencies `mermaid-render`,
-  `sidecar`, and `ledger`. Claude Code loads them in place from the clone, so a pull is enough
+  the clone and installs `hb` and its dependencies `mermaid-render` and
+  `sidecar`. Claude Code loads them in place from the clone, so a pull is enough
   to update them.
   - Setup runs the command at each run. Sync runs it in two cases only. In all
     other cases, sync does not start `claude`.
@@ -628,7 +639,8 @@ absent:
     from a different source: a second clone that still exists, or GitHub. Setup
     then warns and changes nothing. To use this clone in its place, run
     `claude plugin marketplace remove harrison-blair`, then run setup. That
-    command also uninstalls the two plugins and deletes their saved data.
+    command also uninstalls each plugin of the catalog and deletes its saved
+    data.
   - A catalog whose directory is gone, because the clone moved or was deleted,
     is removed and added again from this clone.
 - Keeps `~/.claude/skills` as a real directory and links each machine-local
@@ -823,8 +835,8 @@ different clone -- including a dead one, which belongs to whoever owns it. The
 clone itself stays; delete it afterwards if you want it gone.
 
 For the plugin, uninstall runs `claude plugin uninstall hb@harrison-blair
---prune -y`, which also removes the dependencies `mermaid-render`,
-`sidecar`, and `ledger`, and then
+--prune -y`, which also removes the dependencies `mermaid-render` and
+`sidecar`, and then
 `claude plugin marketplace remove harrison-blair`. A catalog `harrison-blair`
 from a different source is not from that clone: it stays with its plugins and
 is reported as `kept`. Without `claude` on the `PATH`, uninstall prints one
@@ -913,7 +925,7 @@ claude plugin validate plugins/hb
 ```
 
 `claude plugin validate .` checks the catalog. It passes with one warning for
-each of the two plugins: a missing `version`. `claude plugin validate
+each plugin of the catalog: a missing `version`. `claude plugin validate
 plugins/hb` checks the plugin `hb`. It passes with two warnings: a missing
 `version` and a missing icon. These warnings are accepted, so do not add
 `--strict`.
