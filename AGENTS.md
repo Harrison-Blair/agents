@@ -106,6 +106,22 @@ The CI job `mods` runs `scripts/setup.sh` with the real `claude` command in a te
 The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of setup.
 The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.
 Do not add a Mermaid renderer to `sidecar`.
+The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
+
+- `register.tsx`: the handlers. `hooks/hooks.json` names only this module.
+- `helpers.ts`: pure functions. This module imports nothing.
+- `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
+- `store.ts`: the list of the documents of the project in the store of the mod.
+- `actions.ts`: the tab actions.
+- `focus.ts`: the keyboard focus of the pane.
+- `tool.ts`: the tools `show` and `tabs`.
+- `pane.tsx`: the drawing of the pane and the posts of its `Client` elements.
+- `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
+
+A module imports only the modules that are before it in this sequence:
+`helpers.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `register.tsx`.
+`tool.ts` and `pane.tsx` do not import each other.
+Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
 The ledger part of `sidecar` is in `mods/sidecar/hooks/ledger.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the ledger and the count of the tasks of a plan.
 `list.ts` imports nothing. `ledger.tsx` imports only `claude-code` and `./list`.
