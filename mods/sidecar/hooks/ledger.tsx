@@ -3,23 +3,6 @@ import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, 
 import { byFile, dialogOf, isListFile, labelOf, moreTexts, namesOf, nextHidden, parse, partOf } from './list'
 import type { List, Mark, Row } from './list'
 
-// The section "Ledger" that the mod adds to the instructions of an interactive session.
-const PLACE = '<ledger folder of this session>'
-const RULES = `# Ledger
-
-The ledger shows task lists above the prompt of the user. Each list is a Markdown file in this folder: \`${PLACE}\`
-
-- Make a list when the user or a skill tells you to. Also make a list for work of 3 or more steps.
-- In plan mode, make no list.
-- When an agent gave you the path of a list file, change your rows in that file. Make no other list.
-- One file is one list. The file name ends with \`.md\`. The first line is the name of the list, for example \`# Tasks\`.
-- One line is one row: \`- [ ] text\`. Use \`[~]\` for a row in progress and \`[x]\` for a done row.
-- Put 2 spaces before a row for each level below the first level.
-- To show who does a row, add \` :: name (model)\` at the end of its line.
-- Change a row with an edit of that one line. Do not write the full file again.
-- Give the path of the list file to each agent that changes rows in it.
-- When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.`
-
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
 const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 
@@ -206,15 +189,6 @@ export async function loadLedger($: EngineInterface) {
 
 // The handlers of the ledger for the events that only the ledger uses.
 export function registerLedger(on: On) {
-  on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
-    if (!isInteractive) return composed
-    const { scratchpadDir } = await $.session.info()
-    if (!scratchpadDir) return composed
-    const text = RULES.replace(PLACE, () => ledgerOf(scratchpadDir).folder)
-    return { sections: [...composed.sections, { id: 'ledger:rules', text, scope: 'session' as const }] }
-  })
-
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     isCollapsed = e.props.isCollapsed
     // The frame and its bottom border take 2 lines. The rest is the body.

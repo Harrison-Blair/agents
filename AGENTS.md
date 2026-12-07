@@ -128,6 +128,9 @@ The ledger part of `sidecar` is in `mods/sidecar/hooks/ledger.tsx` and `mods/sid
 Only `register.tsx` imports `ledger.tsx`.
 The module of the show handler imports the count of the tasks of a plan from `./list`.
 The ledger part of `sidecar` only reads files. It does not write or delete a file.
+The skill `ledger` of `sidecar` is in `mods/sidecar/skills/ledger/SKILL.md`. It gives the agent the rules of the ledger.
+Change the form of a list file in the skill and in `list.ts` together.
+Do not add a `prompt.compose` hook to `sidecar`. Managed settings can make Claude Code skip that hook of a plugin.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
 Preserve local skills, unrelated configuration, and other live clones' installations.
