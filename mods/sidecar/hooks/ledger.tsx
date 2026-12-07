@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
+import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
 import { byFile, dialogOf, isListFile, labelOf, moreTexts, namesOf, nextHidden, parse, partOf } from './list'
 import type { List, Mark, Row } from './list'
 
@@ -118,6 +118,77 @@ async function withFrame<C extends 'AskUserQuestion' | 'Ask'>($: EngineInterface
   return <Box flexDirection="column">{frame}{await next(e)}</Box>
 }
 
+// The elements of the band that its draw uses.
+type Parts = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
+
+// The names of the top line of the band: a Button for each name that shows, the name in view in bold, and `+n` for the
+// hidden names. A press puts that list in view.
+function topLineOf($: EngineInterface, { Button, Text }: Parts, index: number, columns: number) {
+  const { shown, hidden, labels } = namesOf(lists.map(labelOf), index, columns)
+  const show = (to: string) => update($, listInView, () => to)
+  const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
+  shown.forEach((at, place) => {
+    const one = lists[at] as List
+    if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
+    top.push(
+      <Button key={one.path} plain label={labels[at]} dimColor={at !== index} onPress={() => show(one.path)}>
+        <Text bold={at === index}>{labels[at]}</Text>
+      </Button>,
+    )
+  })
+  if (hidden > 0) {
+    top.push(<Text key="gap more" color="subtle"> ── </Text>)
+    top.push(<Button key="+more" plain label={`+${hidden}`} dimColor onPress={() => show((lists[nextHidden(lists.length, shown, index)] as List).path)} />)
+  }
+  return top
+}
+
+// A line of the body between the two side borders. A Box that grows starts at width 0, so it takes only the free columns.
+function side({ Box, Text }: Parts, columns: number, key: string, child: RenderChildren) {
+  return (
+    <Box key={key} width={columns}>
+      <Text color="subtle">│ </Text>
+      <Box flexGrow={1} width={0}>{child}</Box>
+      <Text color="subtle"> │</Text>
+    </Box>
+  )
+}
+
+// A row of the list in the body. A note uses at most half of the row.
+function rowOf(parts: Parts, columns: number, row: Row, at: number) {
+  const { Box, Text } = parts
+  const half = Math.floor((columns - 4) / 2)
+  const { glyph, color } = MARKS[row.mark]
+  const style = { dimColor: row.mark === 'done', bold: row.mark === 'doing' }
+  const isLong = [...row.note].length > half
+  return side(parts, columns, `row ${at}`, [
+    <Text key="mark">
+      {'  '.repeat(row.level)}
+      <Text color={color}>{glyph}</Text>{' '}
+    </Text>,
+    <Box key="text" flexGrow={1} width={0}>
+      <Text wrap="truncate" {...style}>{row.text}</Text>
+    </Box>,
+    row.note === '' ? null : (
+      <Box key="note" flexShrink={0} paddingLeft={1} width={isLong ? half + 1 : undefined}>
+        <Text wrap="truncate" {...style}>{row.note}</Text>
+      </Box>
+    ),
+  ])
+}
+
+// The body of the band: the part of the rows of the list that fits in `lines` lines, with the lines `↑ n more` and `↓ n more`.
+function bodyOf(parts: Parts, list: List, lines: number, columns: number) {
+  const { Text } = parts
+  const part = partOf(list.rows.map(row => row.mark), lines)
+  const more = moreTexts(part)
+  const body: RenderChildren[] = []
+  if (more.up !== '') body.push(side(parts, columns, 'up', <Text wrap="truncate">{more.up}</Text>))
+  list.rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(parts, columns, row, part.start + at)))
+  if (more.down !== '') body.push(side(parts, columns, 'down', <Text wrap="truncate">{more.down}</Text>))
+  return body
+}
+
 // The ledger step of `session.start`. The entry module calls it after `next`.
 export async function startLedger($: EngineInterface, e: SessionStartInput) {
   isInteractive = e.isInteractive
@@ -151,75 +222,21 @@ export function registerLedger(on: On) {
     // The draw reads the view first. After that wait, it looks at the lists: a read can change them during the wait.
     const path = await read($, listInView)
     if (e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const parts = $.ui.resolve(e)
+    const { Box, Text } = parts
     const columns = e.props.bodyColumns
     const index = Math.max(0, lists.findIndex(one => one.path === path))
-    const list = lists[index] as List
-    const { shown, hidden, labels } = namesOf(lists.map(labelOf), index, columns)
-    const show = (to: string) => update($, listInView, () => to)
-
-    const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
-    shown.forEach((at, place) => {
-      const one = lists[at] as List
-      if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
-      top.push(
-        <Button key={one.path} plain label={labels[at]} dimColor={at !== index} onPress={() => show(one.path)}>
-          <Text bold={at === index}>{labels[at]}</Text>
-        </Button>,
-      )
-    })
-    if (hidden > 0) {
-      top.push(<Text key="gap more" color="subtle"> ── </Text>)
-      top.push(<Button key="+more" plain label={`+${hidden}`} dimColor onPress={() => show((lists[nextHidden(lists.length, shown, index)] as List).path)} />)
-    }
-
-    // A line of the body between the two side borders. A Box that grows starts at width 0, so it takes only the free columns.
-    const side = (key: string, child: RenderChildren) => (
-      <Box key={key} width={columns}>
-        <Text color="subtle">│ </Text>
-        <Box flexGrow={1} width={0}>{child}</Box>
-        <Text color="subtle"> │</Text>
-      </Box>
-    )
-    // A note uses at most half of the row.
-    const half = Math.floor((columns - 4) / 2)
-    const rowOf = (row: Row, at: number) => {
-      const { glyph, color } = MARKS[row.mark]
-      const style = { dimColor: row.mark === 'done', bold: row.mark === 'doing' }
-      const isLong = [...row.note].length > half
-      return side(`row ${at}`, [
-        <Text key="mark">
-          {'  '.repeat(row.level)}
-          <Text color={color}>{glyph}</Text>{' '}
-        </Text>,
-        <Box key="text" flexGrow={1} width={0}>
-          <Text wrap="truncate" {...style}>{row.text}</Text>
-        </Box>,
-        row.note === '' ? null : (
-          <Box key="note" flexShrink={0} paddingLeft={1} width={isLong ? half + 1 : undefined}>
-            <Text wrap="truncate" {...style}>{row.note}</Text>
-          </Box>
-        ),
-      ])
-    }
-    const part = partOf(list.rows.map(row => row.mark), lines)
-    const more = moreTexts(part)
-    const body: RenderChildren[] = []
-    if (more.up !== '') body.push(side('up', <Text wrap="truncate">{more.up}</Text>))
-    list.rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(row, part.start + at)))
-    if (more.down !== '') body.push(side('down', <Text wrap="truncate">{more.down}</Text>))
-
     return (
       <Box flexDirection="column" width={columns}>
         <Box key="top" width={columns}>
-          {top}
+          {topLineOf($, parts, index, columns)}
           <Text color="subtle"> </Text>
           <Box flexGrow={1} width={0} height={1} overflow="hidden">
             <Text color="subtle">{'─'.repeat(columns)}</Text>
           </Box>
           <Text color="subtle">╮</Text>
         </Box>
-        {body}
+        {bodyOf(parts, lists[index] as List, lines, columns)}
         <Text color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
       </Box>
     )
