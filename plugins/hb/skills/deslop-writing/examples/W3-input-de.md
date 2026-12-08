@@ -1,0 +1,1 @@
+Der Prüfer liest jetzt Dateien mit Windows-Zeilenenden — vorher meldete er am Ende einer solchen Datei einen falschen offenen Zaun. Er ist nicht nur ein Linter, sondern ein Wächter für Ihre Dokumente.
