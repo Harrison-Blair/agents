@@ -32,6 +32,7 @@ async function rereadDocument($: EngineInterface, path: string) {
 // Each open of the selector reads the list again and starts at its top, with no search text.
 export async function pick($: EngineInterface) {
   search.text = ''
+  search.shown = ''
   await listChoices($)
   tops.delete(SELECTOR)
   await updatePicking($, () => true)

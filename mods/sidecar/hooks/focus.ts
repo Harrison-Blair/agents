@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { drawn, keys, PANE, readChoices, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
+import { drawn, FIELD_MS, keys, PANE, readChoices, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
 import { choose, close, isSelectorInView, moveTab, openDocked, pick, putInView, select, shownRows } from './actions'
 
 // The keyboard focus of the pane: the place of the keys, the mark, and the presses that give the pane the keyboard.
@@ -62,8 +62,12 @@ export async function openFirst($: EngineInterface, text: string) {
   search.text = text
   const first = (await shownRows($))[0]
   if (first && (await choose($, first.path))) return
-  search.isEmptied = true
+  search.shown = ''
   $.ui.invalidate('ui.render')
+  $.clock.after(FIELD_MS, () => {
+    search.shown = search.text
+    $.ui.invalidate('ui.render')
+  })
 }
 
 // One key while the ring is on a stop of the mod. It answers false for a key that the mod does not use.

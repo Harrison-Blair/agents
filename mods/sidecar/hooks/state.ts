@@ -91,9 +91,13 @@ export const drawn = {
 // The key of the search field of the selector, and of the hidden stop that stays while the ring is on the field and the field is gone.
 export const SEARCH = 'search'
 
-// The search text of the selector. Each open of the selector starts it empty. Claude Code empties a field at Enter and
-// takes a value that the pane draws only when it changes: `isEmptied` draws the field empty once, then with the text.
-export const search = { text: '', isEmptied: false }
+// The search of the selector. Each open of the selector starts it empty. `text` is the text of the field, the filter.
+// `shown` is the value that the pane draws. Claude Code replaces the text of a field only when the drawn value changes,
+// and two draws in one frame are one frame. Typing does not change `shown`, so a late draw does not take back a key.
+// Claude Code empties the field at Enter: after an Enter that opens nothing, `shown` is empty, and FIELD_MS later it is
+// the text, so the field shows the text again.
+export const search = { text: '', shown: '' }
+export const FIELD_MS = 100
 
 // The keys. The pane has two hidden stops of the focus ring of Claude Code, `keys-tabs` and `keys-rows`, and the search field.
 // Tab moves the ring: the tab row, the field, the rows, the close mark of the pane. `ring` is the stop that the ring is on,
