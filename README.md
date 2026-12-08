@@ -107,7 +107,9 @@ In an interactive reply, each closing fence displays its diagram while Claude
 continues writing. The saved transcript keeps the original Markdown. When you
 reopen a session, Claude draws the diagrams again at the terminal width.
 The plugin also draws a Markdown document for a second mod: its component
-`document` takes the text and a width. [Sidecar](#sidecar) uses it.
+`document` takes the text, a width, and an optional `id`. The key of each part
+of the document starts with the `id`, so that a mod can draw two documents in
+one pane. [Sidecar](#sidecar) uses it.
 Claude Code draws a table for the width of the terminal, also in a pane that is
 narrower. So in the terminal, the component draws each table itself, with line
 breaks in its cells. The least width of a column is the length of its longest

@@ -630,3 +630,29 @@ test('C26: a heading in a chat message does not change', async ($, on) => {
   expect((await ui.find({ type: 'Text' }))?.text).toBe('# T\n\nText.')
   await ui.unmount()
 })
+
+// A second mod that draws two documents in one pane, each with its own id, as the plan tab of sidecar does.
+const TWO_DOCUMENTS: Plugin = {
+  name: 'two',
+  register: on => {
+    on('ui.render', { component: 'Pane', requestId: 'two' }, async ($, e) => {
+      const { Box } = $.ui.resolve(e)
+      const draw = (id: string) =>
+        $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: e.props.title, columns: e.props.bodyColumns, id } })
+      return <Box flexDirection="column">{await draw('a')}{await draw('b')}</Box>
+    })
+  },
+}
+
+test('the prop id puts its text before the key of each part, so two documents draw in one pane; with no id the keys are the indexes', { plugins: [HOST, TWO_DOCUMENTS] }, async ($, on) => {
+  on('process.run', () => ({ deny: 'unexpected process' }))
+  const text = '# One\n\nText.\n\n| A |\n| - |\n| a |\n\nMore text.'
+  const keysOf = (tree: unknown) =>
+    elementsOf(tree).filter(element => element.props?.rowGap === 1).map(box => (box.children as Drawn[]).map(part => part.props?.key))
+  const two = await $.ui.mount({ ...hostPane('terminal', text, 60), plugin: 'two', requestId: 'two' } as never)
+  expect(keysOf(await two.drawn())).toEqual([['a0', 'a1', 'a2', 'a3'], ['b0', 'b1', 'b2', 'b3']])
+  await two.unmount()
+  const one = await $.ui.mount(hostPane('terminal', text, 60))
+  expect(keysOf(await one.drawn())).toEqual([['0', '1', '2', '3']])
+  await one.unmount()
+})
