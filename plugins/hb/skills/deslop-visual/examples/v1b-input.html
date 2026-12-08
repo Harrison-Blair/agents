@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spokewise Workshop: repair desk</title>
+<style>
+  :root {
+    --bg: #1f1b2e;
+    --surface: #2a2440;
+    --text: #efebff;
+    --muted: #aea6c9;
+    --accent: #ca80ff;
+  }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Source Sans 3", sans-serif; }
+  main { position: relative; padding: 32px; overflow: hidden; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 20px 32px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+  .orb { position: absolute; top: -120px; right: -80px; width: 360px; height: 360px; border-radius: 50%; background: linear-gradient(#ca80ff, #6cb6ff); filter: blur(80px); }
+  .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; color: var(--muted); }
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; margin: 24px 0; }
+  .charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+  .card { background: var(--surface); border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); padding: 24px; animation: fadeUp 0.6s ease both; transition: all 0.3s; }
+  .card:hover { transform: translateY(-4px); }
+  .card:nth-child(2) { animation-delay: 0.1s; }
+  .card:nth-child(3) { animation-delay: 0.2s; }
+  .kpi-label { font-size: 14px; color: var(--muted); }
+  .kpi-value { font-size: 40px; font-weight: 700; background: linear-gradient(90deg, #667eea, #764ba2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .icon-tile { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); display: grid; place-items: center; }
+  .btn-primary { border: 0; border-radius: 8px; padding: 10px 18px; color: #1f1b2e; background: linear-gradient(90deg, #ca80ff, #a286fd); }
+  .btn-primary:active { transform: scale(0.98); }
+  .glass { backdrop-filter: blur(12px); background: rgba(255, 255, 255, 0.08); padding: 12px 16px; border-radius: 8px; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <strong>Spokewise Workshop</strong>
+  <button class="btn-primary">New repair</button>
+</header>
+<main>
+  <div class="orb"></div>
+  <p class="eyebrow">Overview</p>
+  <h1>Unlock the power of your workshop data</h1>
+  <p>Trusted by 10,000+ riders.</p>
+
+  <section class="kpis">
+    <div class="card"><p class="kpi-label">Open repairs</p><p class="kpi-value">18</p></div>
+    <div class="card"><p class="kpi-label">Done this week</p><p class="kpi-value">42</p></div>
+  </section>
+
+  <section class="charts">
+    <figure class="card">
+      <div class="icon-tile"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="3" y="8" width="3" height="9"/><rect x="9" y="4" width="3" height="13"/><rect x="15" y="10" width="3" height="7"/></svg></div>
+      <p class="eyebrow">Trends</p>
+      <h3>Repairs by type this week</h3>
+      <div class="card">
+        <svg width="320" height="120" viewBox="0 0 320 120" role="img" aria-label="Repairs by type: flat tire 17, brakes 11, gears 9, wheel truing 5">
+          <rect x="10" y="20" width="170" height="16" fill="#ca80ff"/><text x="190" y="32" fill="#efebff">Flat tire 17</text>
+          <rect x="10" y="44" width="110" height="16" fill="#ca80ff"/><text x="130" y="56" fill="#efebff">Brakes 11</text>
+          <rect x="10" y="68" width="90" height="16" fill="#ca80ff"/><text x="110" y="80" fill="#efebff">Gears 9</text>
+          <rect x="10" y="92" width="50" height="16" fill="#ca80ff"/><text x="70" y="104" fill="#efebff">Wheel truing 5</text>
+        </svg>
+      </div>
+    </figure>
+    <figure class="card">
+      <div class="icon-tile"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/></svg></div>
+      <p class="eyebrow">Wait time</p>
+      <h3>Average wait in days, last four weeks</h3>
+      <div class="card">
+        <svg width="320" height="120" viewBox="0 0 320 120" role="img" aria-label="Average wait: week 1 3.1, week 2 2.9, week 3 2.6, week 4 2.4">
+          <polyline points="20,30 110,45 200,65 290,80" fill="none" stroke="#ca80ff" stroke-width="3"/>
+          <text x="20" y="110" fill="#efebff">3.1</text><text x="110" y="110" fill="#efebff">2.9</text><text x="200" y="110" fill="#efebff">2.6</text><text x="290" y="110" fill="#efebff">2.4</text>
+        </svg>
+      </div>
+    </figure>
+  </section>
+
+  <section>
+    <p class="eyebrow">People</p>
+    <h2>Recent customers</h2>
+    <ul>
+      <li>John Doe: wheel truing</li>
+      <li>Jane Doe: brake bleed</li>
+      <li>Acme Inc.: fleet service of 12 bikes</li>
+    </ul>
+    <a href="customers.html">View all customers →</a>
+  </section>
+
+  <aside class="glass">Shop note: the workshop is closed on Sunday.</aside>
+</main>
+</body>
+</html>
