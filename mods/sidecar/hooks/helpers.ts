@@ -52,6 +52,13 @@ export function placeOf(path: string, home: string | undefined) {
   return `~${path.slice(home.length)}`
 }
 
+// The search of the selector keeps a row when a text that the row shows contains the search text, with no difference
+// between upper and lower case. The search text is not a pattern, and its spaces count.
+export function isMatch(shown: string[], text: string) {
+  const wanted = text.toLowerCase()
+  return shown.some(one => one.toLowerCase().includes(wanted))
+}
+
 // The local date and time, to the minute.
 export function dateOf(time: number) {
   const at = new Date(time)

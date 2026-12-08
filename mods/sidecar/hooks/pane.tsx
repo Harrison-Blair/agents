@@ -1,11 +1,11 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { dateOf, pageOf, placeOf, rowOf } from './helpers'
+import { pageOf, rowOf } from './helpers'
 import {
-  drawn, handledKeys, keys, moveView, readChoices, readDocs, readShown, readTexts, SELECTOR, tops,
+  drawn, handledKeys, keys, moveView, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, tops,
 } from './state'
-import { choose, close, isSelectorInView, pick, select } from './actions'
-import { drag, key, markInView, placeNow, pressTab, takeKeys } from './focus'
+import { choose, close, isSelectorInView, openPane, pick, select, shownRows } from './actions'
+import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
 
@@ -64,7 +64,7 @@ export async function message($: EngineInterface, e: Args<'ui.message'>) {
   const data = (e.data ?? {}) as Post
   if (e.element.startsWith('pick ')) await pickPost($, e.element.slice('pick '.length))
   else if (e.element === 'tab-row') await tabRowPost($, data)
-  else if ((e.element === 'keys-tabs' || e.element === 'keys-rows') && Array.isArray(data.keys)) await keysPost($, e.element, data.keys)
+  else if ((e.element === 'keys-tabs' || e.element === 'keys-rows' || e.element === SEARCH) && Array.isArray(data.keys)) await keysPost($, e.element, data.keys)
   else if (e.element === 'pane-ruler' && typeof data.rows === 'number') drawn.contentRows = data.rows
   else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(drawn.view, data.top)
   else return {}
@@ -72,9 +72,9 @@ export async function message($: EngineInterface, e: Args<'ui.message'>) {
   return {}
 }
 
-// The first row of the pane of each row of the selector. The header and the line are the first two rows.
+// The first row of the pane of each row of the selector. The search field, the header and the line are the first three rows.
 function startOf(index: number) {
-  return 2 + index * ROW_LINES
+  return 3 + index * ROW_LINES
 }
 
 // With the keys in the rows of the selector: the row that the keys chose comes completely into view. After a scroll
@@ -86,26 +86,54 @@ async function followSelectorRow($: EngineInterface, viewRows: number) {
     tops.set(SELECTOR, Math.max(Math.min(now, startOf(keys.row)), startOf(keys.row) + ROW_LINES - viewRows))
   }
   const top = tops.get(SELECTOR) ?? 0
-  const shown = (await readChoices($)).map((_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
+  const shown = (await shownRows($)).map((_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
   if (shown.length > 0 && !shown.includes(keys.row)) keys.row = startOf(keys.row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
 }
 
-// The selector: a table of the documents of the project that are not open. A press on a row opens it.
-// Each document has 3 lines. A long text continues on the next line, and Claude Code cuts it with "…" after 3 lines.
-// The row that the keys chose has the highlight of the pointer.
-// With no document, "No documents" is in the center of the area below the tab area.
-async function selectorOf($: EngineInterface, { Box, Client, Text }: Elements['terminal'], place: string, width: number, viewRows: number) {
-  const rows = await readChoices($)
-  if (rows.length === 0) {
+// The selector: a search field above a table of the documents of the project that are not open. A press on a row
+// opens it. Each document has 3 lines. A long text continues on the next line, and Claude Code cuts it with "…" after
+// 3 lines. The row that the keys chose has the highlight of the pointer. Each change of the search text keeps the rows
+// that match it; with no such row, "No match" is in the center below the field.
+// With no document, "No documents" is in the center of the area below the tab area, with no field.
+async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elements['terminal'], place: string, width: number, viewRows: number) {
+  if ((await readChoices($)).length === 0) {
     return (
       <Box width={width} height={viewRows} justifyContent="center" alignItems="center">
         <Text dimColor>No documents</Text>
       </Box>
     )
   }
-  const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
+  const rows = await shownRows($)
+  const value = search.isEmptied ? '' : search.text
+  if (search.isEmptied) {
+    search.isEmptied = false
+    $.ui.invalidate('ui.render')
+  }
+  const field = (
+    <Input
+      key={SEARCH}
+      label="Search"
+      value={value}
+      onInput={text => {
+        search.text = text
+        $.ui.invalidate('ui.render')
+      }}
+      onSubmit={text => openFirst($, text)}
+    />
+  )
+  if (rows.length === 0) {
+    return (
+      <Box flexDirection="column">
+        {field}
+        <Box width={width} height={viewRows - 1} justifyContent="center" alignItems="center">
+          <Text dimColor>No match</Text>
+        </Box>
+      </Box>
+    )
+  }
   return (
     <Box flexDirection="column">
+      {field}
       <Box columnGap={2}>
         <Box width="30%" flexShrink={0}><Text dimColor>Document</Text></Box>
         <Box flexGrow={1} flexShrink={1}><Text dimColor>Path</Text></Box>
@@ -120,11 +148,11 @@ async function selectorOf($: EngineInterface, { Box, Client, Text }: Elements['t
           backgroundColor={place === 'rows' && index === keys.row ? HIGHLIGHT : index % 2 === 1 ? TINT : undefined}
           hover={{ backgroundColor: HIGHLIGHT }}
         >
-          <Box width="30%" flexShrink={0}><Text maxLines={ROW_LINES}>{one.title}</Text></Box>
+          <Box width="30%" flexShrink={0}><Text maxLines={ROW_LINES}>{one.cells[0]}</Text></Box>
           <Box flexGrow={1} flexShrink={1}>
-            <Text maxLines={ROW_LINES}>{placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix)}</Text>
+            <Text maxLines={ROW_LINES}>{one.cells[1]}</Text>
           </Box>
-          <Box width={16} flexShrink={0}><Text>{dateOf(one.shown)}</Text></Box>
+          <Box width={16} flexShrink={0}><Text>{one.cells[2]}</Text></Box>
           <Box position="absolute" top={0} bottom={0} left={0} right={0}>
             <Client key={`pick ${one.path}`} module="./pick.tsx" width="100%" height="100%" />
           </Box>
@@ -182,6 +210,8 @@ function markInRow(list: Tab[], path: string, fit: number) {
 // A hidden stop of the ring: a Button in the docked pane, where the mod hears the keys of the pane,
 // and a Client that hears the keys in the full window, where Claude Code sends them to no hook.
 // The ring starts on the tab row when the pane takes the keyboard (a click, the focus chord, the full window).
+// The ring goes through the stops in the order of the drawing: the tab row, the search field, the rows. So the stop of
+// the rows is drawn after the selector, and the stop `search` stays in the place of the field while the ring is on it.
 function stopOf({ Button, Client }: Elements['terminal'], isFull: boolean, name: string) {
   const autoFocus = name === 'keys-tabs' ? true : undefined
   return isFull ? (
@@ -198,7 +228,7 @@ function stopOf({ Button, Client }: Elements['terminal'], isFull: boolean, name:
 export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   // The types give `Client` to the terminal and the desktop app. Each other surface draws an empty Box for it.
   const els = $.ui.resolve(e) as Elements['terminal']
-  const { Box, Client, Text } = els
+  const { Box, Button, Client, Text } = els
   // The pane lost the keyboard (Escape, a click in the chat): the keys are out of the tab row and the selector.
   if (!e.props.isFocused) keys.ring = ''
   const place = await placeNow($)
@@ -209,13 +239,15 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const isPicking = await isSelectorInView($, list)
   if (!isPicking && (!doc || text === undefined)) return <Text dimColor>No document.</Text>
   // A terminal that became too narrow for the dock moves the pane above the prompt.
-  // One line there keeps the room for the chat.
+  // One line there keeps the room for the chat. A press on it opens the pane in the full window, as /sidecar does.
   drawn.isLine = e.props.placement === 'inline' && e.viewport?.isFullscreen === true
   if (drawn.isLine) {
     return (
-      <Text dimColor wrap="truncate-end">
-        {list.length === 1 ? '1 tab' : `${list.length} tabs`} open in /sidecar
-      </Text>
+      <Button key="line" plain onPress={() => openPane($, true)}>
+        <Text dimColor wrap="truncate-end">
+          {list.length === 1 ? '1 tab' : `${list.length} tabs`} open in /sidecar
+        </Text>
+      </Button>
     )
   }
   // The scroll bar has the last column. One empty column is between the document and the bar.
@@ -235,7 +267,9 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   drawn.view = isPicking ? SELECTOR : path
   drawn.isDocked = e.props.placement === 'dock'
   drawn.rows = viewRows
-  const rowCount = isPicking ? (await readChoices($)).length : 0
+  const rowCount = isPicking ? (await shownRows($)).length : 0
+  const isSearchStop = keys.ring === SEARCH && !(isPicking && (await readChoices($)).length > 0)
+  const isRowsStop = rowCount > 0 || keys.ring === 'keys-rows'
   // A document that became shorter shows its last rows.
   const top = Math.min(tops.get(drawn.view) ?? 0, last)
   if (e.surface !== 'terminal' && e.surface !== 'desktop') return buttonRowOf($, els, list, isPicking, path, body)
@@ -264,7 +298,6 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {e.surface === 'terminal' && (
           <Box position="absolute" top={0} left={0} width={0} height={1} overflow="hidden">
             {stopOf(els, isFull, 'keys-tabs')}
-            {(rowCount > 0 || keys.ring === 'keys-rows') && stopOf(els, isFull, 'keys-rows')}
           </Box>
         )}
       </Box>
@@ -278,6 +311,12 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
           </Box>
         </Box>
       </Box>
+      {e.surface === 'terminal' && (isSearchStop || isRowsStop) && (
+        <Box position="absolute" top={0} left={0} width={0} height={1} overflow="hidden">
+          {isSearchStop && stopOf(els, isFull, SEARCH)}
+          {isRowsStop && stopOf(els, isFull, 'keys-rows')}
+        </Box>
+      )}
       {/* Claude Code sends an arrow key as a scroll step only when the pane has more rows than the window. */}
       {last > 0 && <Box height={1} />}
       {/* The scroll bar is beside the document, below the tab area. */}

@@ -88,18 +88,25 @@ export const drawn = {
   isLine: false,
 }
 
-// The keys. The pane has two hidden stops of the focus ring of Claude Code, `keys-tabs` and `keys-rows`.
-// Tab moves the ring: the tab row, the rows, the close mark of the pane. `ring` is the stop that the ring is on,
+// The key of the search field of the selector, and of the hidden stop that stays while the ring is on the field and the field is gone.
+export const SEARCH = 'search'
+
+// The search text of the selector. Each open of the selector starts it empty. Claude Code empties a field at Enter and
+// takes a value that the pane draws only when it changes: `isEmptied` draws the field empty once, then with the text.
+export const search = { text: '', isEmptied: false }
+
+// The keys. The pane has two hidden stops of the focus ring of Claude Code, `keys-tabs` and `keys-rows`, and the search field.
+// Tab moves the ring: the tab row, the field, the rows, the close mark of the pane. `ring` is the stop that the ring is on,
 // from the `ui.focus` hook, and none when the pane does not have the keyboard. The place of the keys follows
 // from it (placeNow). So the person sees one mark: the mark of the mod or the ring. `keys-rows` stays drawn while
 // the ring is on it, so the ring is never on a stop that is gone. `mark` is the tab that the keys chose
 // (a path, or SELECTOR), and `row` the row of the selector.
 export const keys = {
-  ring: '' as '' | 'keys-tabs' | 'keys-rows',
+  ring: '' as '' | 'keys-tabs' | 'keys-rows' | typeof SEARCH,
   // The number of the last drag of the tab row whose press work ran. The row numbers its drags on from it.
   drags: 0,
   // The place of the keys at the last look, to see when it changes.
-  place: '' as '' | 'tabs' | 'rows',
+  place: '' as '' | 'tabs' | 'field' | 'rows',
   mark: '',
   row: 0,
   // When true, the next draw moves the selector so that the row `row` is completely in view.

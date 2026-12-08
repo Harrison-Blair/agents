@@ -124,24 +124,24 @@ test('a row that the keys choose comes completely into view: each row has 3 line
   seen.store['documents -home-u-app'] = { value: entries, version: 1 }
   await $.command.run(command(200))
   const ui = await $.ui.mount(fullPane(100))
-  // The header row and the line, then 20 rows of 3 lines: 62 rows. The window shows 15 rows.
-  await ui.post({ rows: 62 }, { in: 'pane-ruler' })
-  // The first key puts the keys on row 0.
+  // The search field, the header row and the line, then 20 rows of 3 lines: 63 rows. The window shows 15 rows.
+  await ui.post({ rows: 63 }, { in: 'pane-ruler' })
+  // The first key puts the keys on row 0. (Up on row 0 goes to the search field.)
   await ring($, 'keys-rows')
-  await stopKey(ui, 'up', 'keys-rows')
+  await stopKey(ui, 'left', 'keys-rows')
   expect(await topOf(ui)).toBe(0)
-  // Row 4 is on rows 14 to 16: the first row in view is 2.
+  // Row 4 is on rows 15 to 17: the first row in view is 3.
   for (let step = 0; step < 4; step++) await stopKey(ui, 'down', 'keys-rows')
-  expect(await topOf(ui)).toBe(2)
-  // Row 7 is on rows 23 to 25.
+  expect(await topOf(ui)).toBe(3)
+  // Row 7 is on rows 24 to 26.
   for (let step = 0; step < 3; step++) await stopKey(ui, 'down', 'keys-rows')
-  expect(await topOf(ui)).toBe(11)
-  // Up to row 1, on rows 5 to 7.
+  expect(await topOf(ui)).toBe(12)
+  // Up to row 1, on rows 6 to 8.
   for (let step = 0; step < 6; step++) await stopKey(ui, 'up', 'keys-rows')
-  expect(await topOf(ui)).toBe(5)
+  expect(await topOf(ui)).toBe(6)
   // A row in view does not move the list.
   await stopKey(ui, 'down', 'keys-rows')
-  expect(await topOf(ui)).toBe(5)
+  expect(await topOf(ui)).toBe(6)
   await ui.unmount()
 })
 
@@ -371,12 +371,12 @@ test('the ring onto the selector rows brings the first row into view', async ($,
   seen.store['documents -home-u-app'] = { value: entries, version: 1 }
   await $.command.run(command(200))
   const ui = await $.ui.mount(fullPane(100))
-  await ui.post({ rows: 62 }, { in: 'pane-ruler' })
+  await ui.post({ rows: 63 }, { in: 'pane-ruler' })
   await ui.post({ top: 20 }, { in: 'pane-bar' })
   expect(await topOf(ui)).toBe(20)
-  // Row 0 is on rows 2 to 4, below the header and the line.
+  // Row 0 is on rows 3 to 5, below the search field, the header and the line.
   await ring($, 'keys-rows')
-  expect(await topOf(ui)).toBe(2)
+  expect(await topOf(ui)).toBe(3)
   await ui.unmount()
 })
 
@@ -652,8 +652,11 @@ test('after a click on a title, on "+", or on a row, the first key moves the mar
   await press(ui, `close ${paths[0]}`)
   await stopKey(ui, 'left')
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
-  // A click on "+": the keys are on "+", and Right marks the first tab, Doc 1.
+  // A click on "+": the keys go to the search field (Claude Code moves the ring there; the test stands in for it).
+  // Shift+Tab puts them on "+", and Right marks the first tab, Doc 1.
   await press(ui, 'pick')
+  await ring($, 'search')
+  await ring($, 'keys-tabs')
   await stopKey(ui, 'right')
   expect([await inView(ui), await markedOf(ui)]).toEqual([['+'], ['Doc 1']])
   // A click on the row of Doc 0 opens it at the right end, in view: Left marks the tab before it, Doc 3.
