@@ -21,9 +21,9 @@
 
 ## Sidecar
 
-- This section applies only when the skills `sidecar:pane` and `sidecar:band` are in your skill list.
+- This section applies only when the skills `sidecar:pane` and `sidecar:tasks` are in your skill list.
 - Before an answer that is a document, or other text that is longer than about 15 lines, load `sidecar:pane` and follow it.
-- Before work of 3 or more steps, load `sidecar:band` and follow it.
+- Before work of 3 or more steps, load `sidecar:tasks` and follow it.
 
 ## Time Estimates
 

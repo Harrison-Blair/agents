@@ -17,7 +17,7 @@ const PLAN = 'Plan: '
 // The sentence that tells the agent the state of the task list of a plan: the task lines of its section `## Tasks`.
 function tasksNote(text: string) {
   const { tasks, open } = planTasks(text)
-  if (tasks === 0) return 'The plan has no task list. The skill `sidecar:band` gives the form of a task list.'
+  if (tasks === 0) return 'The plan has no task list. The skill `sidecar:tasks` gives the form of a task list.'
   if (open === 0) return 'Each task of the plan is done.'
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }

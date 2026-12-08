@@ -214,7 +214,7 @@ test('the reply for a plan says when each task is done or when the plan has no t
   const outside = '# Plan: Demo\n\n- [ ] Before\n\n## Tasks\n\nNo task line.\n\n## Next\n\n- [ ] After\n'
   for (const text of ['# Plan: Demo\n\nStep one.\n', '- [x]text\nWrite each step as - [ ] <step> in the list.\n', '- [ ] No section\n', outside]) {
     files[PLAN] = text
-    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. The skill `sidecar:band` gives the form of a task list.')
+    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. The skill `sidecar:tasks` gives the form of a task list.')
   }
 })
 
@@ -516,5 +516,5 @@ test('T1 F1: a task line with blank text does not count: a plan whose only real 
     expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". Each task of the plan is done.')
   }
   files[PLAN] = '## Tasks\n- [ ]  \n'
-  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. The skill `sidecar:band` gives the form of a task list.')
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. The skill `sidecar:tasks` gives the form of a task list.')
 })

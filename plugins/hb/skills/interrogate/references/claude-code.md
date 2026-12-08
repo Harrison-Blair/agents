@@ -24,7 +24,7 @@ The tab row uses 5 rows at the top of the pane. In a pane of 92 columns and 45 r
 ## Plans
 
 - The skill `sidecar:pane` gives the title of a plan.
-- A plan has the section `## Tasks` with one task line for each task. The skill `sidecar:band` gives the form of a task line and its marks. Load that skill before you write the section.
+- A plan has the section `## Tasks` with one task line for each task. The skill `sidecar:tasks` gives the form of a task line and its marks. Load that skill before you write the section.
 - For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the state of the task list. It gives the number of open tasks, or it says that no task is open, or that the plan has no task list. It counts only the task lines of the section `## Tasks`. A task line in progress (`[~]`) counts as open.
 - After you mark a task, call `mcp__sidecar__show` again with the same path and title. Its reply gives the new number of open tasks.
 - A task line in a fenced code block does not count.

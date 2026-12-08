@@ -13,7 +13,7 @@ import { codeLinesOf } from './list'
 const MAX_CHARACTERS = 100_000
 
 // The description of the tool says what the tool does, and gives the document folder of the project and the inputs.
-// The skill `pane` gives the procedure and the rules of the tabs. The skill `band` gives the form of a task list.
+// The skill `pane` gives the procedure and the rules of the tabs. The skill `tasks` gives the form of a task list.
 // The mod adds no text to the system prompt.
 function descriptionOf(folder: string) {
   return [

@@ -436,10 +436,10 @@ test('R24: view checks the place on the file as it is now, also after a change b
   await ui.unmount()
 })
 
-test('C24: the reply for a plan with no section "## Tasks" says that it has no task list and names the skill sidecar:band, with no row form', async ($, on) => {
+test('C24: the reply for a plan with no section "## Tasks" says that it has no task list and names the skill sidecar:tasks, with no row form', async ($, on) => {
   engine(on, { [PLAN]: '# Plan: demo\n\n## Overview\n\nText.\n' })
   const ran = await show($, PLAN, 'Plan: demo')
-  expect(ran.result).toBe('The display area shows "Plan: demo". The plan has no task list. The skill `sidecar:band` gives the form of a task list.')
+  expect(ran.result).toBe('The display area shows "Plan: demo". The plan has no task list. The skill `sidecar:tasks` gives the form of a task list.')
   expect(ran.result).not.toContain('- [')
 })
 

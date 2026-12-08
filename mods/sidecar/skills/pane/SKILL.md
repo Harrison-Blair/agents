@@ -19,7 +19,7 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 - In the chat, write one line that names the document. Do not repeat its content.
 - To change a document that the pane shows, edit its file. The pane then shows the new text.
 - A Mermaid block in a document shows as a diagram.
-- A plan gets the title `Plan: <plan name>`. The skill `band` gives the form of the section `## Tasks` of a plan.
+- A plan gets the title `Plan: <plan name>`. The skill `tasks` gives the form of the section `## Tasks` of a plan.
 
 ## Tabs
 

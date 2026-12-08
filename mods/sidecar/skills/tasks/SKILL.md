@@ -1,9 +1,9 @@
 ---
-name: band
+name: tasks
 description: Show task lists above the prompt of the user. Load this skill before work of 3 or more steps, or when the user or a skill asks for a task list.
 ---
 
-# Band
+# Tasks
 
 The mod `sidecar` shows task lists in the band above the prompt of the user. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
 
