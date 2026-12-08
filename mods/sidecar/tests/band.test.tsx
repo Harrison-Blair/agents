@@ -2219,9 +2219,12 @@ test('T3 R14: a plan tab draws a dim header row and one row for each task line, 
   expect(table.paint.slice(1)).toEqual(rows.paint)
   const texts = await ui.findAll({ type: 'Text' })
   expect(['Task', 'Agent', 'Model'].map(text => texts.find(one => one.text === text)?.props.dimColor)).toEqual([true, true, true])
-  // The text up to the heading `## Tasks` and the text after the section draw as Markdown.
+  // The text up to the heading `## Tasks` and the text after the section draw as Markdown, each heading section by itself.
   // The section has only blank lines besides its task lines: no Markdown is between the table and the text after it.
-  expect(await markdownsOf(ui)).toEqual(['# Plan: demo\n\n## Overview\n\nText.\n\n## Tasks', '## Delivery\n\nMore text.\n'])
+  const markdowns = await markdownsOf(ui)
+  expect(markdowns).toEqual(['# Plan: demo\n', '## Overview\n\nText.\n', '## Tasks', '## Delivery\n\nMore text.\n'])
+  // The sections together are the text of today: the split loses no line and adds no line.
+  expect([markdowns.slice(0, 3).join('\n'), ...markdowns.slice(3)]).toEqual(['# Plan: demo\n\n## Overview\n\nText.\n\n## Tasks', '## Delivery\n\nMore text.\n'])
   await ui.unmount()
 })
 
@@ -2232,14 +2235,19 @@ test('T3 C19: a tab "Plan: x" with "## Tasks" draws the table; a tab with anothe
   for (const title of ['Notes', 'plan: x', 'Plan x', 'Plan:x', ' Plan: x']) {
     const { ui } = await drawPlan($, seen, DEMO, 60, title)
     expect([title, (await tableOf(ui, 60)).text]).toEqual([title, []])
-    expect([title, await markdownsOf(ui)]).toEqual([title, [DEMO]])
+    // Each heading section draws by itself. The sections together are the text of the plan.
+    const markdowns = await markdownsOf(ui)
+    expect([title, markdowns.length, markdowns.join('\n')]).toEqual([title, 4, DEMO])
     await ui.unmount()
   }
 })
 
 test('T3 R14: a plan with no section "## Tasks" draws as today; a section at the end draws no empty Markdown after the table', async ($, on) => {
   const plain = await tableAndBand($, on, '# Plan\n\n## Overview\n- [ ] Not a row\n', 60)
-  expect([(await tableOf(plain.ui, 60)).text, await markdownsOf(plain.ui)]).toEqual([[], ['# Plan\n\n## Overview\n- [ ] Not a row\n']])
+  const markdowns = await markdownsOf(plain.ui)
+  expect([(await tableOf(plain.ui, 60)).text, markdowns]).toEqual([[], ['# Plan\n', '## Overview\n- [ ] Not a row\n']])
+  // The sections together are the text of the plan.
+  expect(markdowns.join('\n')).toBe('# Plan\n\n## Overview\n- [ ] Not a row\n')
   await plain.ui.unmount()
   const { ui } = await drawPlan($, plain.seen, '## Tasks\n- [ ] T1 :: a\n', 60)
   expect([(await tableOf(ui, 60)).text.length, await markdownsOf(ui)]).toEqual([2, ['## Tasks']])
@@ -2257,8 +2265,10 @@ test('T3 C20: the lines of the section that are not task lines draw as Markdown 
   // A task line with blank text is no row: it draws as Markdown too.
   expect(await markdownsOf(ui)).toEqual(['## Tasks', 'Text between.\n- [ ]  \n\n| A | B |\n| - | - |\n| a | b |\n', '## After\nEnd.'])
   // The Markdown of the section is below the table, and the text after the section is below it.
-  const body = parentOf(await ui.drawn(), 'header') as Node
-  expect((body.children ?? []).map(child => ((child as Node).type === 'Box' ? String((child as Node).props?.key) : (child as Node).type))).toEqual([
+  // Each part of the drawing is in a Box with the ruler of the part as its last child.
+  const body = parentOf(await ui.drawn(), 'part 0') as Node
+  const drawnParts = (body.children ?? []).flatMap(part => ((part as Node).children ?? []).slice(0, -1))
+  expect(drawnParts.map(child => ((child as Node).type === 'Box' ? String((child as Node).props?.key) : (child as Node).type))).toEqual([
     'Markdown', 'header', 'task 0', 'task 1', 'Markdown', 'Markdown',
   ])
   await ui.unmount()
@@ -2342,8 +2352,9 @@ test('T3 C11, D5: a "## Tasks" in a code example does not count; the real sectio
   expect(table.text).toEqual([line('  Task', 'Agent', 'Model'), line('□ Real row', 'builder-1', 'opus-5-5')])
   expect(table.text.slice(1)).toEqual(rows.text)
   const markdowns = await markdownsOf(ui)
-  expect(markdowns[0]).toBe(plan.slice(0, plan.indexOf('\n\n### T1')))
-  expect(markdowns.slice(1)).toEqual(['\n### T1\n```\n- [ ] Row in code\n```\n', '## Next\n'])
+  // The text up to the real heading `## Tasks` is two sections: the headings in the code blocks are no headings.
+  expect([markdowns.slice(0, 2).join('\n'), markdowns[1]]).toEqual([plan.slice(0, plan.indexOf('\n\n### T1')), '## Tasks'])
+  expect(markdowns.slice(2)).toEqual(['\n### T1\n```\n- [ ] Row in code\n```\n', '## Next\n'])
   await ui.unmount()
 })
 
@@ -2395,8 +2406,14 @@ test('T3 fix 1: a plan whose text before, in, and after the section has 2 or mor
     '## Checks', '', 'Run them.', '', '| A |', '| - |', '| a |', '',
   ].join('\n')
   const { ui } = await tableAndBand($, on, plan, 60)
-  expect(await markdownsOf(ui)).toEqual([
-    '# Plan: keys', 'Intro.', '## Overview', 'Text.', '## Tasks', 'Between.', 'More.\n', '## Checks', 'Run them.', '| A |\n| - |\n| a |\n',
+  // Each heading section draws by itself: a section ends with the line break before the next heading.
+  const markdowns = await markdownsOf(ui)
+  expect(markdowns).toEqual([
+    '# Plan: keys', 'Intro.\n', '## Overview', 'Text.\n', '## Tasks', 'Between.', 'More.\n', '## Checks', 'Run them.', '| A |\n| - |\n| a |\n',
+  ])
+  // With no line break at their ends, the parts are the parts of today.
+  expect(markdowns.map(one => String(one).trimEnd())).toEqual([
+    '# Plan: keys', 'Intro.', '## Overview', 'Text.', '## Tasks', 'Between.', 'More.', '## Checks', 'Run them.', '| A |\n| - |\n| a |',
   ])
   expect((await tableOf(ui, 60)).text.length).toBe(2)
   await ui.unmount()
