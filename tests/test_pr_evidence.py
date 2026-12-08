@@ -157,10 +157,10 @@ class VerificationTests(unittest.TestCase):
         self.assertIn(f"commits/{SHA}/check-runs?filter=latest", api.call_args_list[0].args[0])
         self.assertIn(f"commits/{SHA}/status?", api.call_args_list[1].args[0])
         result = EVIDENCE.report(data, {})
-        self.assertIn("**CI success (1):** [lint](https://example.invalid/lint)", result)
-        self.assertIn("**CI in\\_progress (1):**", result)
-        self.assertIn("**CI failure (1):** external", result)
-        self.assertIn("**CI pending (1):** deploy", result)
+        self.assertIn("- CI success (1): [lint](https://example.invalid/lint).", result)
+        self.assertIn("- CI in\\_progress (1): ", result)
+        self.assertIn("- CI failure (1): external.", result)
+        self.assertIn("- CI pending (1): deploy.", result)
 
     def test_api_uses_read_only_paginated_get(self):
         completed = subprocess.CompletedProcess([], 0, stdout=b'[{"check_runs": []}, {"check_runs": []}]')
@@ -176,10 +176,18 @@ class VerificationTests(unittest.TestCase):
                   {"name": "old", "status": "success", "url": None, "sha": OLD_SHA},
                   {"name": "stop", "status": "cancelled", "url": None, "sha": SHA}]
         result = EVIDENCE.report(snapshot(checks=checks), {})
-        self.assertIn("**CI skipped (2):** one, two.", result)
-        self.assertIn("**CI cancelled (1):** stop.", result)
-        self.assertIn(f"CI at `{OLD_SHA}` (outside reviewed commit) success", result)
-        self.assertNotIn("**CI success", result)
+        self.assertIn("- CI skipped (2): one, two.", result)
+        self.assertIn("- CI cancelled (1): stop.", result)
+        self.assertIn(f"- CI at `{OLD_SHA}` (outside reviewed commit) success (1): old.", result)
+        self.assertNotIn("- CI success", result)
+
+    def test_all_green_checks_give_one_plain_bullet(self):
+        checks = [{"name": "build", "status": "success", "url": None, "sha": SHA},
+                  {"name": "test", "status": "success", "url": None, "sha": SHA}]
+        result = EVIDENCE.report(snapshot(checks=checks), {})
+        bullets = [line for line in result.splitlines() if line.startswith("- ")]
+        self.assertEqual(bullets, ["- CI success (2): build, test."])
+        self.assertNotIn("**", result)
 
     def test_only_stale_evidence_does_not_imply_current_pass(self):
         result = EVIDENCE.report(snapshot(checks=[{"name": "test", "status": "success", "url": None,

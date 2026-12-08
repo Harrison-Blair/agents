@@ -53,7 +53,8 @@ Replace the whole body when explicitly requested. Preserve repository templates 
 
 Write a single-line title about the overall outcome.
 Use a flat list of material changes under `Changes`. Group related edits instead of narrating paths.
-Use bold text, italics, and inline code where helpful.
+Write each bullet as a sentence that starts with the thing that changed. Do not start a bullet with a bold term.
+Use inline code where helpful.
 
 Before writing accounting and verification, follow [automated evidence](references/evidence.md).
 Always recompute totals for the full captured PR, even after an incremental review.
@@ -64,7 +65,7 @@ Use this format for new bodies, placeholders, and existing generated summaries:
 ````markdown
 ## Changes
 
-- **<behavior or feature>:** <material change and outcome>
+- <The behavior or feature that changed> <material change and outcome>.
 
 ## Visuals
 
@@ -89,9 +90,9 @@ Use this format for new bodies, placeholders, and existing generated summaries:
 <details>
 <summary>Verification</summary>
 
-- **CI success:** [<check name>](<evidence URL>) for `<reviewed-head-sha>`.
-- **Passed locally:** <check and result, with its commit or scope>.
-- **Not verified:** <affected behavior and specific evidence gap>.
+- CI success: [<check name>](<evidence URL>) for `<reviewed-head-sha>`.
+- Passed locally: <check and result, with its commit or scope>.
+- Not verified: <affected behavior and specific evidence gap>.
 
 </details>
 
@@ -106,6 +107,13 @@ Use this format for new bodies, placeholders, and existing generated summaries:
 - Replace earlier file lists and LOC tables with the helper's accounting block.
 - Do not include substantive-code, boilerplate, or comment subcategories, percentages, net counts, or a total row.
 - Preserve repository-required headings. Put accounting and verification inside expandable sections when adapting a repository template.
+
+## Remove the signs of AI writing
+
+This skill requires [deslop-writing](../deslop-writing/SKILL.md). Install it alongside this skill.
+Before you publish or return a draft, apply it to the title and the body.
+Do not change the `details` blocks, the tables, the links, the footer, the required headings of a repository template, or the sections that the user wrote.
+At a publish, do not ask about a marked sentence. Find its fact in the diff, or remove the sentence and name it in your report.
 
 ## Footer
 
