@@ -21,6 +21,6 @@ years = [2021, 2022, 2023, 2024]
 returns = [31, 27, 22, 18]
 fig, ax = plt.subplots()
 ax.plot(years, returns, marker="o")
-ax.set_title("Returned orders per year")
+ax.set_title("📉 Returned orders per year")
 ax.set_ylabel("Returned orders")
 fig.savefig("v2-line.png")
