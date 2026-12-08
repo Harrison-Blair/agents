@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, dialogOf, isListFile, labelOf, moreTexts, namesOf, nextHidden, parse, partOf } from './list'
+import { byFile, columnsOf, dialogOf, isListFile, labelOf, moreTexts, namesOf, nextHidden, parse, partOf, planOf } from './list'
 import type { List, Mark, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -21,6 +21,7 @@ let isInteractive = false
 let isCollapsed = false
 
 // Read each list file of the ledger folder. A file that cannot be read is skipped.
+// A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
 async function readLists($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
   const entries = await $.fs.list(folder).catch(() => [])
   const found = await Promise.all(
@@ -29,7 +30,11 @@ async function readLists($: EngineInterface, { folder, separator }: { folder: st
       .map(async entry => {
         const path = `${folder}${separator}${entry.name}`
         const text = await $.fs.read(path).catch(() => undefined)
-        return text === undefined ? undefined : parse(path, entry.name, text)
+        if (text === undefined) return undefined
+        const plan = planOf(text)
+        if (plan === undefined) return parse(path, entry.name, text)
+        const planText = await $.fs.read(plan).catch(() => undefined)
+        return planText === undefined ? undefined : parse(path, entry.name, text, planText)
       }),
   )
   return byFile(found.filter((one): one is List => one !== undefined))
@@ -60,10 +65,12 @@ async function readLedger($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
-const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning' }> = {
-  done: { glyph: '✔', color: 'success' },
-  doing: { glyph: '●', color: 'warning' },
-  open: { glyph: '□' },
+// The mark of each state, and the style of its row. The whole row of a task in progress is yellow and bold. The whole
+// row of a done task is green; its text, agent, and model are struck through, and its mark is not.
+const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }> = {
+  done: { glyph: '✔', color: 'success', bold: false, strikethrough: true },
+  doing: { glyph: '●', color: 'warning', bold: true, strikethrough: false },
+  open: { glyph: '□', bold: false, strikethrough: false },
 }
 
 // The Texts of the frame above a dialog, or undefined with no list or a collapsed band.
@@ -82,11 +89,13 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' 
   if (more !== '') top.push(<Text key="gap more" color="subtle"> ── </Text>, <Text key="more" dimColor>{more}</Text>)
   const lines = body.map((line, at) => {
     if (line.kind === 'more') return <Text key={`line ${at}`}><Text color="subtle">│ </Text>{line.text}</Text>
-    const { glyph, color } = MARKS[line.mark]
+    const { glyph, color, bold, strikethrough } = MARKS[line.mark]
     return (
       <Text key={`line ${at}`}>
-        <Text color="subtle">│ </Text>{line.indent}<Text color={color}>{glyph}</Text>{' '}
-        <Text dimColor={line.mark === 'done'} bold={line.mark === 'doing'}>{line.note === '' ? line.text : `${line.text}  ${line.note}`}</Text>
+        <Text color="subtle">│ </Text>{line.indent}<Text color={color} bold={bold}>{glyph}</Text>{' '}
+        <Text color={color} bold={bold} strikethrough={strikethrough}>{line.text}</Text>
+        {line.note === '' ? null : '  '}
+        {line.note === '' ? null : <Text color={color} bold={bold} strikethrough={strikethrough}>{line.note}</Text>}
       </Text>
     )
   })
@@ -137,26 +146,32 @@ function side({ Box, Text }: Parts, columns: number, key: string, child: RenderC
   )
 }
 
-// A row of the list in the body. A note uses at most half of the row.
-function rowOf(parts: Parts, columns: number, row: Row, at: number) {
+// The widths in cells of the agent column and of the model column of a list.
+type Widths = { agent: number; model: number }
+
+// A row of the list in the body, in three columns: the task, the agent, and the model. Each column starts at the same
+// cell in each row of the list. 1 cell is before the agent column and before the model column. A value that is too
+// long ends with ….
+function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widths) {
   const { Box, Text } = parts
-  const half = Math.floor((columns - 4) / 2)
-  const { glyph, color } = MARKS[row.mark]
-  const style = { dimColor: row.mark === 'done', bold: row.mark === 'doing' }
-  const isLong = [...row.note].length > half
+  const { glyph, color, bold, strikethrough } = MARKS[row.mark]
+  const style = { color, bold, strikethrough }
+  const column = (key: string, value: string, width: number) =>
+    width === 0 ? null : (
+      <Box key={key} flexShrink={0} paddingLeft={1} width={width + 1}>
+        <Text wrap="truncate" {...style}>{value}</Text>
+      </Box>
+    )
   return side(parts, columns, `row ${at}`, [
-    <Text key="mark">
+    <Text key="mark" bold={bold}>
       {'  '.repeat(row.level)}
-      <Text color={color}>{glyph}</Text>{' '}
+      <Text color={color} bold={bold}>{glyph}</Text>{' '}
     </Text>,
     <Box key="text" flexGrow={1} width={0}>
       <Text wrap="truncate" {...style}>{row.text}</Text>
     </Box>,
-    row.note === '' ? null : (
-      <Box key="note" flexShrink={0} paddingLeft={1} width={isLong ? half + 1 : undefined}>
-        <Text wrap="truncate" {...style}>{row.note}</Text>
-      </Box>
-    ),
+    column('agent', row.agent, widths.agent),
+    column('model', row.model, widths.model),
   ])
 }
 
@@ -165,9 +180,11 @@ function bodyOf(parts: Parts, list: List, lines: number, columns: number) {
   const { Text } = parts
   const part = partOf(list.rows.map(row => row.mark), lines)
   const more = moreTexts(part)
+  // The widths come from all rows of the list, also the rows out of view. 4 columns are the borders.
+  const widths = columnsOf(list.rows, columns - 4)
   const body: RenderChildren[] = []
   if (more.up !== '') body.push(side(parts, columns, 'up', <Text wrap="truncate">{more.up}</Text>))
-  list.rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(parts, columns, row, part.start + at)))
+  list.rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(parts, columns, row, part.start + at, widths)))
   if (more.down !== '') body.push(side(parts, columns, 'down', <Text wrap="truncate">{more.down}</Text>))
   return body
 }

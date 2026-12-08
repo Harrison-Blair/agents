@@ -23,7 +23,7 @@ function procedure(folder: string) {
     '',
     'To change a document that is shown, edit its file. The display area then shows the new text. A Mermaid block in the document shows as a diagram.',
     '',
-    'A plan gets the title `Plan: <plan name>`. A plan has a section `Tasks` with one line `- [ ] <step>` for each step of the work. When a step is done, change its line to `- [x] <step>`.',
+    'A plan gets the title `Plan: <plan name>`. A plan has a section `## Tasks` with one line `- [ ] <step>` for each step of the work. To show who does a step, add ` :: <agent> (<model>)` at the end of its line. When a step starts, change its line to `- [~] <step>`. When a step is done, change its line to `- [x] <step>`.',
   ].join('\n')
 }
 

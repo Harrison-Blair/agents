@@ -14,10 +14,10 @@ const DOCK_COLUMNS = 110
 // A document is a plan when its title starts with this text.
 const PLAN = 'Plan: '
 
-// The sentence that tells the agent the state of the task list of a plan.
+// The sentence that tells the agent the state of the task list of a plan: the task lines of its section `## Tasks`.
 function tasksNote(text: string) {
   const { tasks, open } = planTasks(text)
-  if (tasks === 0) return 'The plan has no task list. Add a section `Tasks` with one line `- [ ] <step>` for each step of the work.'
+  if (tasks === 0) return 'The plan has no task list. Add a section `## Tasks` with one line `- [ ] <step>` for each step of the work.'
   if (open === 0) return 'Each task of the plan is done.'
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }

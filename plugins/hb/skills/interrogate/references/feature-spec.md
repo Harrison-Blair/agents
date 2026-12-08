@@ -6,23 +6,23 @@ Use this file when the frontier is empty. The frontier is empty when each design
 
 End with one consolidated plan: a feature spec. Make its size fit the work.
 
-A plan always has Overview, Result, Requirements, Files, Checks, Delivery, and Tasks. It has User flows, Cases, Out of scope, Design, and Decisions only when they have content. Write the sections in this sequence:
+A plan always has Tasks, Overview, Result, Requirements, Files, Checks, and Delivery. It has User flows, Cases, Out of scope, Design, and Decisions only when they have content. Put the sections in this sequence. Write the section Tasks last.
 
-1. **Overview.** The goal and the change, in a few sentences.
-2. **Result.** What the user gets: the output, a sketch, or a capture. Show it before approval.
-3. **User flows.** Each flow as numbered steps, from what the user does to what the user sees.
-4. **Requirements.** Each requirement is one plain numbered sentence: R1, R2. Include existing behavior that the change must keep.
-5. **Cases.** A table with the columns number, state or input, expected result, and requirement. For each requirement that accepts or refuses an input by its form, give two cases. One case is at the limit that it accepts. One near case is a case that it refuses. For a case from a [case table](planning-agents.md#case-table), name its line or lines, for example `(S4, G2)`.
-6. **Out of scope.** Each case that the plan does not handle, with one line of reason. For a case from a case table, name its line or lines. The user can move a case from this list into the plan.
-7. **Delivery.** The steps, the agents, and the end of the work, as [Delivery](#delivery) describes.
-8. A line, and this sentence: "The sections above this line are yours. The sections below are mine, and I report each change."
-9. **Design.** Where each part goes, and where each later change that the user named goes.
-10. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
-11. **Tasks.** One line for each task to the end state of "Delivery": `- [ ] T1 <task>`. Include each step that an agent does after the build, for example the review and the pull request. A step of the user is not a task.
+1. **Tasks.** One line for each task to the end state of "Delivery": `- [ ] T1 <task> :: <agent> (<model>)`. The agent and the model come from "Delivery", so the task list shows them before the work starts. Include each step that an agent does after the build, for example the pull request. Each review round and each fix round is a subrow of its task: `  - [ ] Review round 1 :: <agent> (<model>)`. A review round is not a task line. A step of the user is not a task.
+2. **Overview.** The goal and the change, in a few sentences.
+3. **Result.** What the user gets: the output, a sketch, or a capture. Show it before approval.
+4. **User flows.** Each flow as numbered steps, from what the user does to what the user sees.
+5. **Requirements.** Each requirement is one plain numbered sentence: R1, R2. Include existing behavior that the change must keep.
+6. **Cases.** A table with the columns number, state or input, expected result, and requirement. For each requirement that accepts or refuses an input by its form, give two cases. One case is at the limit that it accepts. One near case is a case that it refuses. For a case from a [case table](planning-agents.md#case-table), name its line or lines, for example `(S4, G2)`.
+7. **Out of scope.** Each case that the plan does not handle, with one line of reason. For a case from a case table, name its line or lines. The user can move a case from this list into the plan.
+8. **Delivery.** The steps, the agents, and the end of the work, as [Delivery](#delivery) describes.
+9. A line, and this sentence: "The sections above this line are yours, except Tasks. Tasks and the sections below this line are mine, and I report each change."
+10. **Design.** Where each part goes, and where each later change that the user named goes.
+11. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
 12. **Checks.** How to check each case and each requirement.
 13. **Decisions.** Three parts: **Yours**, the decisions of the user. **My calls**, each choice that you made without a question, with its reason. **Unknown**, each open question, with each deferred decision that blocks implementation marked.
 
-The line divides the plan. Overview, Result, User flows, Requirements, Cases, Out of scope, and Delivery are the sections of the user. After approval, they change only with the user. Design, Files, Tasks, Checks, and Decisions are your sections. Report each change to them. Do not remove a check or make it weaker without the user.
+The line divides the plan. Overview, Result, User flows, Requirements, Cases, Out of scope, and Delivery are the sections of the user. After approval, they change only with the user. Tasks is above the line, but it is your section. Design, Files, Tasks, Checks, and Decisions are your sections. Report each change to them. Do not remove a check or make it weaker without the user.
 
 ## Design
 
@@ -67,6 +67,8 @@ Hypothetical example:
 ```markdown
 # Plan: Retry limit 5
 
+## Tasks
+- [ ] T1 Change the limit, run the tests, and commit :: this session (claude-opus-5-5)
 ## Overview
 The upload retries a failed request 3 times. Change the limit to 5.
 ## Result
@@ -82,8 +84,6 @@ Edit → Test → Commit. This session builds it. The work ends at a local commi
 | File | Change | Description | Task |
 | --- | --- | --- | --- |
 | `upload/client.py` | edit | The limit. | T1 |
-## Tasks
-- [ ] T1 Change the limit, run the tests, and commit
 ## Checks
 1. `test_retry_limit` expects 5 tries. The full test command passes.
 ```

@@ -2,19 +2,20 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { DIR, LEDGER, normal, standIn } from './helpers'
+import { columnsOf, cellsOf, cutTo, parse, planOf, planRows, sectionOf } from '../hooks/list.ts'
 import type { Entry } from './helpers'
 
 const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
 const COMPOSE = { model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] } as const
 
-// The sketches of "Result" in the plan, as the plan gives them.
+// The sketches of "Result" in the plan, in the three columns of the band: task, agent, and model.
 const RESULT_TWO_LISTS = [
   "╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮",
-  "│ ✔ Read the band API                                         explorer-1 (haiku-5-5) │",
-  "│   ✔ Find the row limits                                     explorer-1 (haiku-5-5) │",
-  "│ ● Draw the task list                                        builder-1 (sonnet-5-5) │",
-  "│   ✔ Frame with names                                        builder-1 (sonnet-5-5) │",
-  "│   ● Indented rows                                           builder-1 (sonnet-5-5) │",
+  "│ ✔ Read the band API                                          explorer-1 haiku-5-5  │",
+  "│   ✔ Find the row limits                                      explorer-1 haiku-5-5  │",
+  "│ ● Draw the task list                                         builder-1  sonnet-5-5 │",
+  "│   ✔ Frame with names                                         builder-1  sonnet-5-5 │",
+  "│   ● Indented rows                                            builder-1  sonnet-5-5 │",
   "│ □ Review the mod                                                                   │",
   "╰────────────────────────────────────────────────────────────────────────────────────╯",
 ]
@@ -23,21 +24,21 @@ const RESULT_30_ROWS = [
   "│ ↑ 7 more                                             │",
   "│ ✔ Task 8                                             │",
   "│ ✔ Task 9                                             │",
-  "│ ● Task 10                     builder-1 (sonnet-5-5) │",
+  "│ ● Task 10                       builder-1 sonnet-5-5 │",
   "│ ↓ 20 more                                            │",
   "╰──────────────────────────────────────────────────────╯",
 ]
 const RESULT_SIX_TASKS = [
   "╭─ Tasks 1/6 ──────────────────────────────────────────╮",
   "│ ↑ 2 more                                             │",
-  "│ ● T3 Build the reader           builder-1 (opus-5-5) │",
-  "│ ● T4 Build the frame            builder-2 (opus-5-5) │",
+  "│ ● T3 Build the reader           builder-1  opus-5-5  │",
+  "│ ● T4 Build the frame            builder-2  opus-5-5  │",
   "│ ↓ 2 more, 2 in progress                              │",
   "╰──────────────────────────────────────────────────────╯",
 ]
 const RESULT_THREE_LISTS = [
   "╭─ Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1 ────────────╮",
-  "│ □ Check the names                                      review-1 (gpt-6.2-astra) │",
+  "│ □ Check the names                                        review-1 gpt-6.2-astra │",
   "╰─────────────────────────────────────────────────────────────────────────────────╯",
 ]
 
@@ -214,14 +215,15 @@ test('C1: one list with the 6 rows of "Result" draws the frame of "Result" with 
   const lines = await frameOf(ui, 86)
   expect(lines[0]).toBe('╭─ Tasks 1/3 ' + '─'.repeat(72) + '╮')
   expect(lines.slice(1)).toEqual(RESULT_TWO_LISTS.slice(1))
-  // The marks have the colors of the theme. A done row is dim, a row in progress is bold.
+  // The marks have the colors of the theme. A done row is green and struck through, a row in progress is yellow and bold.
   const texts = await ui.findAll({ type: 'Text' })
   expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success', 'success'])
   expect(texts.filter(one => one.text === '●').map(one => one.props.color)).toEqual(['warning', 'warning'])
   expect(texts.find(one => one.text === '□')?.props.color).toBe(undefined)
-  expect(texts.find(one => one.text === 'Read the band API')?.props).toMatchObject({ dimColor: true, bold: false })
-  expect(texts.find(one => one.text === 'Draw the task list')?.props).toMatchObject({ dimColor: false, bold: true })
-  expect(texts.find(one => one.text === 'Review the mod')?.props).toMatchObject({ dimColor: false, bold: false })
+  expect(texts.find(one => one.text === 'Read the band API')?.props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
+  expect(texts.find(one => one.text === 'Draw the task list')?.props).toMatchObject({ color: 'warning', strikethrough: false, bold: true })
+  expect(texts.find(one => one.text === 'Review the mod')?.props).toMatchObject({ strikethrough: false, bold: false })
+  expect(texts.find(one => one.text === 'Review the mod')?.props.color).toBe(undefined)
   await ui.unmount()
 })
 
@@ -830,8 +832,8 @@ test('C63: a carriage return in a heading, a text, or a note draws as one space;
   const lines = await frameFor($, on, '# Delivery\rstatus\r\n- [~] Before\rAfter :: worker\r\n- [ ] a :: x\ry\r\n', 40)
   expect(lines).toEqual([
     `╭─ Delivery status 0/2 ${'─'.repeat(16)}╮`,
-    `│ ● Before After${' '.repeat(15)} worker │`,
-    `│ □ a${' '.repeat(29)} x y │`,
+    '│ ● Before After                worker │',
+    '│ □ a                           x y    │',
     `╰${'─'.repeat(38)}╯`,
   ])
 })
@@ -1160,15 +1162,15 @@ test('C55: rows in progress come in view before an open row above them', async (
   let ui = await $.ui.mount(band(7, 56))
   expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([
     line56('↑ 2 more'),
-    '│ ● Draw the task list          builder-1 (sonnet-5-5) │',
-    '│   ✔ Frame with names          builder-1 (sonnet-5-5) │',
-    '│   ● Indented rows             builder-1 (sonnet-5-5) │',
+    '│ ● Draw the task list           builder-1  sonnet-5-5 │',
+    '│   ✔ Frame with names           builder-1  sonnet-5-5 │',
+    '│   ● Indented rows              builder-1  sonnet-5-5 │',
     line56('□ Review the mod'),
   ])
   await ui.unmount()
   // D: the list of "Result" in 2 body lines.
   ui = await $.ui.mount(band(4, 56))
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(['│ ● Draw the task list          builder-1 (sonnet-5-5) │', line56('↓ 3 more, 1 in progress')])
+  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(['│ ● Draw the task list           builder-1  sonnet-5-5 │', line56('↓ 3 more, 1 in progress')])
   await ui.unmount()
   // B and C: T1 done, T2 open, T3 to T6 in progress.
   seen.files[`${LEDGER}/tasks.md`] = [
@@ -1184,10 +1186,10 @@ test('C55: rows in progress come in view before an open row above them', async (
   ui = await $.ui.mount(band(7, 56))
   expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([
     line56('↑ 2 more'),
-    '│ ● T3 Build the reader           builder-1 (opus-5-5) │',
-    '│ ● T4 Build the frame            builder-2 (opus-5-5) │',
-    '│ ● T5 Build the names            builder-3 (opus-5-5) │',
-    '│ ● T6 Write the rules            builder-4 (opus-5-5) │',
+    '│ ● T3 Build the reader           builder-1  opus-5-5  │',
+    '│ ● T4 Build the frame            builder-2  opus-5-5  │',
+    '│ ● T5 Build the names            builder-3  opus-5-5  │',
+    '│ ● T6 Write the rules            builder-4  opus-5-5  │',
   ])
   await ui.unmount()
   ui = await $.ui.mount(band(6, 56))
@@ -1290,7 +1292,10 @@ test('Result: the question dialog and the permission prompt show the frame of th
     expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: false, dimColor: true })
     expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success'])
     expect(texts.find(one => one.text === '●')?.props.color).toBe('warning')
-    expect(texts.find(one => one.text === 'Draw the task list and its  builder-1 (sonnet-5-5)')?.props).toMatchObject({ bold: true, dimColor: false })
+    // The text and the note of the row in progress are yellow and bold (R1, R4).
+    for (const part of ['Draw the task list and its', 'builder-1 (sonnet-5-5)']) {
+      expect(texts.find(one => one.text === part)?.props).toMatchObject({ color: 'warning', bold: true, strikethrough: false })
+    }
     await ui.unmount()
   }
 })
@@ -1630,5 +1635,415 @@ test('C6: the selector of the sidecar part refuses at a load: the ledger step ra
   await $.session.load({ messages: [] })
   const ui = await $.ui.mount(band(15, 60))
   expect(await inViewOf(ui)).toEqual(['Tasks 0/1'])
+  await ui.unmount()
+})
+
+// Task T1 of the plan "ledger and pane changes": the styles of the rows, the three columns, and the rows of a plan.
+
+// The Texts of a drawn band or frame whose text is one of \`texts\`, with their props.
+async function propsOf(ui: { findAll: (query: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }, texts: string[]) {
+  const all = await ui.findAll({ type: 'Text' })
+  return texts.map(text => all.find(one => one.text === text)?.props)
+}
+
+const STYLES = '# Styles\n- [~] T1 Build :: builder-1 (opus-5-5)\n- [x] T2 Check :: review-1 (gpt-6.1-sol)\n- [ ] T3 Wait :: builder-2 (opus-5-5)\n'
+
+test('T1 C1: the whole row of a task in progress is yellow and bold: mark, text, agent, and model', async ($, on) => {
+  engine(on, { [`${LEDGER}/list.md`]: STYLES })
+  await started($)
+  const ui = await $.ui.mount(band(15, 70))
+  for (const props of await propsOf(ui, ['●', 'T1 Build', 'builder-1'])) expect(props).toMatchObject({ color: 'warning', bold: true })
+  // The model Text of a row in progress: opus-5-5 is also the model of the open row T3, so the first one is the row T1.
+  expect((await propsOf(ui, ['opus-5-5']))[0]).toMatchObject({ color: 'warning', bold: true, strikethrough: false })
+  expect((await ui.findAll({ type: 'Text' })).find(one => one.text === '● ')?.props).toMatchObject({ bold: true })
+  await ui.unmount()
+})
+
+test('T1 C2: the whole row of a done task is green with no dim; its text, agent, and model are struck through, and its mark is not', async ($, on) => {
+  engine(on, { [`${LEDGER}/list.md`]: STYLES })
+  await started($)
+  const ui = await $.ui.mount(band(15, 70))
+  const [mark, text, agent, model] = await propsOf(ui, ['✔', 'T2 Check', 'review-1', 'gpt-6.1-sol'])
+  expect(mark).toMatchObject({ color: 'success' })
+  expect(mark?.strikethrough).not.toBe(true)
+  for (const props of [text, agent, model]) expect(props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
+  // No Text of the band is dim, except the names of the lists that are not in view.
+  expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true)).toEqual([])
+  await ui.unmount()
+})
+
+test('T1 R3: an open row stays plain', async ($, on) => {
+  engine(on, { [`${LEDGER}/list.md`]: STYLES })
+  await started($)
+  const ui = await $.ui.mount(band(15, 70))
+  for (const props of await propsOf(ui, ['□', 'T3 Wait', 'builder-2'])) {
+    expect(props?.color).toBe(undefined)
+    expect(props?.bold).not.toBe(true)
+    expect(props?.strikethrough).not.toBe(true)
+  }
+  await ui.unmount()
+})
+
+test('T1 C3: the frame above each dialog has the styles of the band and its layout of today: text, two spaces, note', async ($, on) => {
+  engine(on, { [`${LEDGER}/list.md`]: STYLES })
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect(await linesOf(ui)).toEqual([
+      '╭─ Styles 1/3',
+      '│ ● T1 Build  builder-1 (opus-5-5)',
+      '│ ✔ T2 Check  review-1 (gpt-6.1-sol)',
+      '│ □ T3 Wait  builder-2 (opus-5-5)',
+      '╰─',
+    ])
+    const [doing, doingText, doingNote, done, doneText, doneNote, open, openText] = await propsOf(ui, [
+      '●', 'T1 Build', 'builder-1 (opus-5-5)', '✔', 'T2 Check', 'review-1 (gpt-6.1-sol)', '□', 'T3 Wait',
+    ])
+    for (const props of [doing, doingText, doingNote]) expect(props).toMatchObject({ color: 'warning', bold: true })
+    expect(done).toMatchObject({ color: 'success' })
+    expect(done?.strikethrough).not.toBe(true)
+    for (const props of [doneText, doneNote]) expect(props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
+    for (const props of [open, openText]) expect(props?.color).toBe(undefined)
+    expect(openText?.strikethrough).not.toBe(true)
+    expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual([])
+    await ui.unmount()
+  }
+})
+
+// A row of a band of 60 columns with the agent column at 13 cells and the model column at 11 cells (R7: the cap is 28).
+// The task column is the rest: 56 - 2 - 14 - 12 = 28 cells.
+const row60 = (mark: string, task: string, agent = '', model = '') => `│ ${mark} ${task.padEnd(28)} ${agent.padEnd(13)} ${model.padEnd(11)} │`
+
+test('T1 C4: each column starts at the same cell in each row, also a row with no note; the widths come from all rows, also after the view moves', async ($, on) => {
+  const file = (doing: number) => [
+    '# Agents',
+    ...['builder-10 (opus-5-5)', '', 'builder-10 (opus-5-5)', 'review-band-1 (gpt-6.1-sol)', 'review-band-1 (gpt-6.1-sol)', '', 'review-band-1 (gpt-6.1-sol)', 'builder-10 (opus-5-5)']
+      .map((note, at) => `- [${at + 1 < doing ? 'x' : at + 1 === doing ? '~' : ' '}] T${at + 1}${note === '' ? '' : ` :: ${note}`}`),
+  ].join('\n')
+  const { seen, clock } = engine(on, { [`${LEDGER}/list.md`]: file(1) })
+  await started($)
+  // A body of 3 lines: T1, T2, and ↓ 6 more. Only agents of 10 cells are in view; the agent column keeps 13 cells.
+  let ui = await $.ui.mount(band(5, 60))
+  expect((await frameOf(ui, 60)).slice(1, -1)).toEqual([
+    row60('●', 'T1', 'builder-10', 'opus-5-5'),
+    row60('□', 'T2'),
+    line60('↓ 6 more'),
+  ])
+  await ui.unmount()
+  // The view moves to T6.
+  seen.files[`${LEDGER}/list.md`] = file(6)
+  await clock.advance(1000)
+  ui = await $.ui.mount(band(5, 60))
+  expect((await frameOf(ui, 60)).slice(1, -1)).toEqual([
+    line60('↑ 5 more'),
+    row60('●', 'T6'),
+    line60('↓ 2 more'),
+  ])
+  await ui.unmount()
+  ui = await $.ui.mount(band(7, 60))
+  expect((await frameOf(ui, 60)).slice(1, -1)).toEqual([
+    line60('↑ 3 more'),
+    row60('✔', 'T4', 'review-band-1', 'gpt-6.1-sol'),
+    row60('✔', 'T5', 'review-band-1', 'gpt-6.1-sol'),
+    row60('●', 'T6'),
+    line60('↓ 2 more'),
+  ])
+  await ui.unmount()
+})
+const line60 = (text: string) => `│ ${text}${' '.repeat(56 - cells(text))} │`
+
+test('T1 C5: an agent of wide characters is measured in cells: the columns stay in line', async ($, on) => {
+  const lines = await frameFor($, on, '# W\n- [ ] a :: ビルダー (opus-5-5)\n- [ ] b :: builder-1 (sonnet-5-5)\n', 60)
+  expect(lines.slice(1, -1)).toEqual([
+    '│ □ a                                 ビルダー  opus-5-5   │',
+    '│ □ b                                 builder-1 sonnet-5-5 │',
+  ])
+})
+
+test('T1 C6: a note that ends with a group with text in it gives the agent and the model; each other note is the agent', async ($, on) => {
+  const text = '# N\n- [ ] one :: builder-1 (opus-5-5)\n- [ ] two :: builder-1\n- [ ] three :: a (b) (c)\n- [ ] four :: a ()\n'
+  expect((parse('/l.md', 'l.md', text)?.rows ?? []).map(row => [row.agent, row.model])).toEqual([
+    ['builder-1', 'opus-5-5'], ['builder-1', ''], ['a (b)', 'c'], ['a ()', ''],
+  ])
+  // A group of spaces is empty, a group in the middle is not at the end, and a group with no agent gives an empty agent.
+  const more = '# N\n- [ ] x :: a ( )\n- [ ] x :: a (b) c\n- [ ] x :: (opus-5-5)\n- [ ] x :: a(b)\n'
+  expect((parse('/l.md', 'l.md', more)?.rows ?? []).map(row => [row.agent, row.model])).toEqual([
+    ['a ( )', ''], ['a (b) c', ''], ['', 'opus-5-5'], ['a', 'b'],
+  ])
+  // The note stays whole for the frame above a dialog.
+  expect(parse('/l.md', 'l.md', text)?.rows[0]?.note).toBe('builder-1 (opus-5-5)')
+  expect((await frameFor($, on, text, 70)).slice(1, -1)).toEqual([
+    '│ □ one                                           builder-1 opus-5-5 │',
+    '│ □ two                                           builder-1          │',
+    '│ □ three                                         a (b)     c        │',
+    '│ □ four                                          a ()               │',
+  ])
+})
+
+test('T1 C7: a band of 60 columns: the agent of 10 cells shows whole, the model of 30 cells is cut to 17 cells with …', async ($, on) => {
+  const lines = await frameFor($, on, `# W\n- [ ] Task :: builder-10 (${'m'.repeat(30)})\n`, 60)
+  expect(lines[1]).toBe('│ □ Task                      builder-10 mmmmmmmmmmmmmmmm… │')
+})
+
+test('T1 R7: the widths of the agent and model columns', async () => {
+  const rows = (notes: string[]) => parse('/l.md', 'l.md', notes.map(note => `- [ ] t :: ${note}`).join('\n'))?.rows ?? []
+  const m = (count: number) => 'm'.repeat(count)
+  const a = (count: number) => 'a'.repeat(count)
+  // C7: the cap is half of 56. The agent keeps its 10 cells; the model gets the rest: 28 - 10 - 1 = 17.
+  expect(columnsOf(rows([`${a(10)} (${m(30)})`]), 56)).toEqual({ agent: 10, model: 17 })
+  // An agent longer than half of the cap (14) keeps 14 cells when the model needs the rest.
+  expect(columnsOf(rows([`${a(20)} (${m(20)})`]), 56)).toEqual({ agent: 14, model: 13 })
+  // An agent longer than half of the cap takes the cells that a short model leaves: 28 - 5 - 1 = 22.
+  expect(columnsOf(rows([`${a(30)} (${m(5)})`]), 56)).toEqual({ agent: 22, model: 5 })
+  // With no model, the agent takes the whole cap; the values fit: each column has the width of its longest value.
+  expect(columnsOf(rows([a(30)]), 56)).toEqual({ agent: 28, model: 0 })
+  expect(columnsOf(rows([a(9), `${a(4)} (${m(6)})`, '']), 56)).toEqual({ agent: 9, model: 6 })
+  // An odd inner width: the cap is 27 and its half is 13.
+  expect(columnsOf(rows([`${a(20)} (${m(20)})`]), 55)).toEqual({ agent: 13, model: 13 })
+  // No note: no columns. Wide characters count 2 cells.
+  expect(columnsOf(rows(['']), 56)).toEqual({ agent: 0, model: 0 })
+  // A band too narrow for the columns has columns of 0 cells.
+  expect(columnsOf(rows([`${a(4)} (${m(6)})`]), 1)).toEqual({ agent: 0, model: 0 })
+  expect(columnsOf(rows([`${a(4)} (${m(6)})`]), 2)).toEqual({ agent: 0, model: 0 })
+  expect(columnsOf(rows([`${a(4)} (${m(6)})`]), 4)).toEqual({ agent: 1, model: 0 })
+  expect(columnsOf(rows(['漢字 (模型)']), 56)).toEqual({ agent: 4, model: 4 })
+  expect(cellsOf('漢字a')).toBe(5)
+  expect(cutTo('abcdef', 4)).toBe('abc…')
+})
+
+// The plan of a list file in the tests of T1.
+const PLAN_PATH = '/home/u/.claude/sidecar/-home-u-app/plan.md'
+const PLAN_TEXT = [
+  '# Plan: demo', '', '## Overview', '', '- [ ] Not a row: before the section', '',
+  '## Tasks', '',
+  '- [x] T1 Band :: builder-band (opus-5-5)',
+  '  - [x] Review round 1 :: review-band-1 (gpt-6.1-sol)',
+  '- [~] T2 Pane :: builder-pane (opus-5-5)',
+  '- [ ] T3 Table :: builder-pane (opus-5-5)',
+  '', '## Delivery', '', '- [ ] Not a row: after the section', '',
+].join('\n')
+
+// T1 C8: the probe stands for the file system of Windows: it answers a read of the two Windows forms of a plan path.
+// The kit runs on the system of the test: it gives a path that is not absolute there after the folder of the mod.
+const WINDOWS_PLANS = {
+  name: 'probe',
+  tier: 'prepend',
+  register: (on: On) => {
+    on('fs.read', async ($, e, next) => {
+      if (e.path.endsWith('/C:\\U\\p.md')) return { value: '## Tasks\n- [ ] from the backslash path\n' }
+      if (e.path.endsWith('/C:/U/p.md')) return { value: '## Tasks\n- [ ] from the slash path\n' }
+      return next(e)
+    })
+  },
+} as const
+
+test('T1 C8: "plan: <path>" with an absolute path that ends with .md names a plan, in any case; only the first such line counts', { plugins: [WINDOWS_PLANS] }, async ($, on) => {
+  const plan = (row: string) => `## Tasks\n- [ ] ${row}\n`
+  engine(on, {
+    [`${LEDGER}/a.md`]: '# A\nplan: /home/u/My Plan.md\n',
+    [`${LEDGER}/b.md`]: '# B\nplan: C:\\U\\p.md\n',
+    [`${LEDGER}/c.md`]: '# C\nPLAN: C:/U/p.md\nplan: /home/u/My Plan.md\n',
+    [`${LEDGER}/d.md`]: '# D\nPlan: /home/u/Upper.MD\n',
+    '/home/u/My Plan.md': plan('from my plan'),
+    '/home/u/Upper.MD': plan('from upper'),
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  const rows = []
+  for (const path of ['a', 'b', 'c', 'd']) {
+    await ui.press({ key: `${LEDGER}/${path}.md` })
+    rows.push((await frameOf(ui, 60))[1])
+  }
+  expect(rows).toEqual([line60('□ from my plan'), line60('□ from the backslash path'), line60('□ from the slash path'), line60('□ from upper')])
+  expect(planOf('# A\nprose\nplan: /a/one.md\nplan: /a/two.md\n')).toBe('/a/one.md')
+  expect(planOf('plan: /a/p.md\r\n- [ ] x\r\n')).toBe('/a/p.md')
+  await ui.unmount()
+})
+
+test('T1 C9: "plan: p.md", "plan: /a/p.txt", "plan:/a/p.md", "plan: ", and a line that does not start with "plan:" name no plan: the list file draws its own rows', async ($, on) => {
+  const files: Record<string, string> = { 'p.md': PLAN_TEXT, '/a/p.txt': PLAN_TEXT, '/a/p.md': PLAN_TEXT, '/a/p.md.bak': PLAN_TEXT }
+  const lines = ['plan: p.md', 'plan: /a/p.txt', 'plan:/a/p.md', 'plan: ', ' plan: /a/p.md', 'the plan: /a/p.md', 'plan:  /a/p.md', 'plan: a/p.md', 'plan: C:p.md', 'plan: /a/p.md.bak']
+  lines.forEach((line, at) => (files[`${LEDGER}/f${at}.md`] = `# F${at}\n${line}\n- [ ] own row\n`))
+  engine(on, files)
+  await started($)
+  const ui = await $.ui.mount(band(15, 200))
+  for (const [at, line] of lines.entries()) {
+    expect(planOf(`${line}\n`)).toBe(undefined)
+    await ui.press({ key: `${LEDGER}/f${at}.md` })
+    expect((await frameOf(ui, 200)).slice(1, -1)).toEqual([`│ □ own row${' '.repeat(187)} │`])
+  }
+  await ui.unmount()
+})
+
+test('T1 C10: a list file that names a plan draws the rows of the plan section, not its own rows; its name is its heading; a change of the plan shows at the next read', async ($, on) => {
+  const { seen, clock } = engine(on, {
+    [`${LEDGER}/tasks-demo.md`]: `# Ledger demo\nplan: ${PLAN_PATH}\n- [ ] Own row of the list file\n`,
+    [PLAN_PATH]: PLAN_TEXT,
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  const r = (mark: string, task: string, agent: string, model: string, lead = '') =>
+    `│ ${lead}${mark} ${task.padEnd(28 - lead.length)} ${agent.padEnd(13)} ${model.padEnd(11)} │`
+  expect(await frameOf(ui, 60)).toEqual([
+    `╭─ Ledger demo 1/3 ${'─'.repeat(40)}╮`,
+    r('✔', 'T1 Band', 'builder-band', 'opus-5-5'),
+    r('✔', 'Review round 1', 'review-band-1', 'gpt-6.1-sol', '  '),
+    r('●', 'T2 Pane', 'builder-pane', 'opus-5-5'),
+    r('□', 'T3 Table', 'builder-pane', 'opus-5-5'),
+    `╰${'─'.repeat(58)}╯`,
+  ])
+  seen.files[PLAN_PATH] = PLAN_TEXT.replace('- [~] T2 Pane', '- [x] T2 Pane')
+  await clock.advance(1000)
+  expect((await frameOf(ui, 60))[3]).toBe(r('✔', 'T2 Pane', 'builder-pane', 'opus-5-5'))
+  expect(await namesOf(ui)).toEqual(['Ledger demo 2/3'])
+  await ui.unmount()
+})
+
+test('T1 C11: the section starts at the first "## Tasks" outside a code block; a fence closes only at a fence of its character that is at least as long; "### T1" stays in the section', async ($, on) => {
+  const text = [
+    '# Plan: the plan form', '',
+    '````md', '## Tasks', '```', '- [ ] Example row in the fence', '````', '',
+    '## Tasks', '',
+    '- [x] T1 Real :: builder-1 (opus-5-5)',
+    '### T1', '',
+    '- [~] T2 Under a heading of level 3',
+    '~~~', '- [ ] In a tilde fence in the section', '~~~',
+    '## Overview', '- [ ] After the section',
+  ].join('\n')
+  expect(sectionOf(text)).toEqual({ start: 8, end: 17 })
+  expect(planRows(text).map(row => row.text)).toEqual(['T1 Real', 'T2 Under a heading of level 3'])
+  engine(on, { [`${LEDGER}/l.md`]: `# Form\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: text })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['Form 1/2'])
+  await ui.unmount()
+})
+
+test('T1 R10: the parts of the fence rule and of the section rule', async () => {
+  const rows = (lines: string[]) => planRows(lines.join('\n')).map(row => row.text)
+  const fenced = (open: string, close: string) => rows(['## Tasks', open, '- [ ] in', close, '- [ ] out'])
+  // A fence closes at the same character, at least as long, with only spaces after it.
+  expect(fenced('```', '```')).toEqual(['out'])
+  expect(fenced('```', '~~~')).toEqual([])
+  expect(fenced('~~~', '```')).toEqual([])
+  expect(fenced('~~~~', '~~~')).toEqual([])
+  expect(fenced('~~~', '~~~~~')).toEqual(['out'])
+  expect(fenced('```', '```md')).toEqual([])
+  expect(fenced('```', '```   ')).toEqual(['out'])
+  expect(fenced('```ts', '   ```')).toEqual(['out'])
+  // A fence has 3 or more characters after up to 3 spaces.
+  expect(fenced('   ```', '```')).toEqual(['out'])
+  expect(fenced('    ```', '- [ ] next')).toEqual(['in', 'next', 'out'])
+  expect(fenced('``', '- [ ] next')).toEqual(['in', 'next', 'out'])
+  expect(fenced('~~', '- [ ] next')).toEqual(['in', 'next', 'out'])
+  // A fence with no close goes to the end.
+  expect(rows(['## Tasks', '- [ ] a', '~~~', '- [ ] b'])).toEqual(['a'])
+  // The section starts only at "## Tasks"; it ends at a heading of level 1 or 2 with up to 3 spaces; a level 3 heading stays in it.
+  for (const start of ['## tasks', '### Tasks', '# Tasks', '## Tasks list', ' ## Tasks']) expect(rows([start, '- [ ] a'])).toEqual([])
+  for (const end of ['# Next', '## Next', '   ## Next', '##', '## ', '##\tNext']) expect(rows(['## Tasks', '- [ ] a', end, '- [ ] b'])).toEqual(['a'])
+  for (const kept of ['### Next', '    ## Next', '##Next', '#Next', '####### Next']) expect(rows(['## Tasks', '- [ ] a', kept, '- [ ] b'])).toEqual(['a', 'b'])
+  // A heading in a code block does not end the section.
+  expect(rows(['## Tasks', '- [ ] a', '~~~', '## Example', '~~~', '- [ ] b'])).toEqual(['a', 'b'])
+  // The first "## Tasks" outside a code block counts.
+  expect(sectionOf('## Tasks\n- [ ] a\n## Tasks\n- [ ] b\n')).toEqual({ start: 0, end: 2 })
+  expect(sectionOf('# Plan\n')).toBe(undefined)
+  expect(sectionOf('## Tasks')).toEqual({ start: 0, end: 1 })
+  // A byte order mark before the first line is not a part of the line.
+  expect(rows(['\uFEFF## Tasks', '- [ ] a'])).toEqual(['a'])
+})
+
+test('T1 C12: a named plan that is missing, or that has no task line in its section, gives no list; the other lists draw', async ($, on) => {
+  engine(on, {
+    [`${LEDGER}/a.md`]: '# Missing\nplan: /home/u/gone.md\n- [ ] Own row\n',
+    [`${LEDGER}/b.md`]: `# Empty\nplan: ${PLAN_PATH}\n- [ ] Own row\n`,
+    [`${LEDGER}/c.md`]: '# Other\n- [ ] Row\n',
+    [PLAN_PATH]: '# Plan: x\n\n- [ ] Before the section\n\n## Tasks\n\nNo task line.\n\n## Next\n- [ ] After the section\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['Other 0/1'])
+  for (const dialog of DIALOGS) expect((await linesOf(await $.ui.mount(dialog)))[0]).toBe('╭─ Other 0/1')
+  await ui.unmount()
+})
+
+test('T1 C12: a plan whose read fails gives no list', async ($, on) => {
+  const { seen } = engine(on, { [`${LEDGER}/a.md`]: `# A\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: PLAN_TEXT })
+  seen.failing.add(PLAN_PATH)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await frameOf(ui, 60)).toEqual([])
+  await ui.unmount()
+})
+
+test('T1 C13: a plan with only [ ] and [x] draws the marks of today', async ($, on) => {
+  engine(on, { [`${LEDGER}/a.md`]: `# A\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: '## Tasks\n- [x] One\n- [X] Two\n- [ ] Three\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 30))
+  expect((await frameOf(ui, 30)).slice(1, -1)).toEqual([line30('✔ One'), line30('✔ Two'), line30('□ Three')])
+  await ui.unmount()
+})
+
+test('T1 C14: "* [ ] x", "   - [ ] x", "- [-] x", and "- [ ]" with no text are no task lines of a plan', async ($, on) => {
+  const text = '## Tasks\n* [ ] star\n+ [ ] plus\n   - [ ] three\n - [ ] one\n- [-] dash\n- [ ]\n- [ ] \n- [ ]text\n- [ ] Real\n'
+  expect(planRows(text).map(row => row.text)).toEqual(['Real'])
+  engine(on, { [`${LEDGER}/a.md`]: `# A\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: text })
+  await started($)
+  const ui = await $.ui.mount(band(15, 30))
+  expect((await frameOf(ui, 30)).slice(1, -1)).toEqual([line30('□ Real')])
+  await ui.unmount()
+})
+
+test('T1 C15: a plan with CRLF line ends gives the same rows and section as with LF', async ($, on) => {
+  const crlf = PLAN_TEXT.replaceAll('\n', '\r\n')
+  expect(planRows(crlf)).toEqual(planRows(PLAN_TEXT))
+  expect(sectionOf(crlf)).toEqual(sectionOf(PLAN_TEXT))
+  expect(planRows(crlf).length).toBe(4)
+  // A list file with CRLF line ends names its plan.
+  engine(on, { [`${LEDGER}/a.md`]: `# A\r\nplan: ${PLAN_PATH}\r\n`, [PLAN_PATH]: crlf })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['A 1/3'])
+  await ui.unmount()
+})
+
+test('T1 C17: after /clear or /resume, a list that names a plan goes with its old ledger folder', async ($, on) => {
+  const second = '/tmp/claude-1000/s/000000000000/scratchpad'
+  const { seen } = engine(on, {
+    [`${LEDGER}/a.md`]: `# Old plan list\nplan: ${PLAN_PATH}\n`,
+    [`${second}/ledger/x.md`]: '# New X\n- [ ] x\n',
+    [PLAN_PATH]: PLAN_TEXT,
+  })
+  seen.folders.add(`${second}/ledger`)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['Old plan list 1/3'])
+  seen.scratchpad = second
+  await $.session.load({ id: 'second-session' })
+  expect(await namesOf(ui)).toEqual(['New X 0/1'])
+  seen.scratchpad = '/tmp/claude-1000/s/333333333333/scratchpad'
+  await $.session.load({ messages: [] })
+  expect(await frameOf(ui, 60)).toEqual([])
+  await ui.unmount()
+})
+
+test('T1 C18: while a question dialog or a permission prompt is open, the frame shows the rows of the plan; a change of the plan shows at the next read', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${LEDGER}/a.md`]: `# Demo\nplan: ${PLAN_PATH}\n- [ ] Own row\n`, [PLAN_PATH]: PLAN_TEXT })
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect(await linesOf(ui)).toEqual([
+      '╭─ Demo 1/3',
+      '│ ✔ T1 Band  builder-band (opus-5-5)',
+      '│   ✔ Review round 1  review-band-1 (gpt-6.1-sol)',
+      '│ ● T2 Pane  builder-pane (opus-5-5)',
+      '│ □ T3 Table  builder-pane (opus-5-5)',
+      '╰─',
+    ])
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount(QUESTION)
+  seen.files[PLAN_PATH] = PLAN_TEXT.replace('- [ ] T3 Table', '- [~] T3 Table')
+  await clock.advance(1000)
+  expect((await linesOf(ui))[4]).toBe('│ ● T3 Table  builder-pane (opus-5-5)')
   await ui.unmount()
 })
