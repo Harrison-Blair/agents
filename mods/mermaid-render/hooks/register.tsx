@@ -103,22 +103,23 @@ function urlAt(cell: string, at: number) {
   return url ? { shown: url, target: url.startsWith('www.') ? `http://${url}` : url, length: url.length } : undefined
 }
 
-// The text of a heading with no marks: emphasis (`*x*`, `_x_`, `**x**`, `__x__`), strikethrough (`~~x~~`), code, and
-// links. The text in code stays as it is. An `_` inside a word is text.
+// The text of a heading with no marks: emphasis (`*x*`, `_x_`, `**x**`, `__x__`, nested too), strikethrough (`~~x~~`),
+// code, and links. Each code span and each character after a backslash becomes a placeholder that no text has (a
+// private-use character with an index), so a mark around code is removed, and the text in code stays as it is.
+// An `_` inside a word is text.
 function headingTextOf(title: string) {
+  const kept: string[] = []
+  const keep = (text: string) => `\uE000${kept.push(text) - 1}\uE001`
   return title
-    .split(/(`[^`]+`)/)
-    .map((part, at) => {
-      if (at % 2 === 1) return part.slice(1, -1)
-      return part
-        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .replace(/\*\*(?=\S)(.*?\S)\*\*/g, '$1')
-        .replace(/(^|\W)__(?=\S)(.*?\S)__(?!\w)/g, '$1$2')
-        .replace(/~~(?=\S)(.*?\S)~~/g, '$1')
-        .replace(/\*(?=\S)([^*]*?\S)\*/g, '$1')
-        .replace(/(^|\W)_(?=\S)([^_]*?\S)_(?!\w)/g, '$1$2')
-    })
-    .join('')
+    .replace(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, (_, __, code: string) => keep(/^ .* $/.test(code) ? code.slice(1, -1) : code))
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) => keep(char))
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*(?=\S)(.*?\S)\*\*/g, '$1')
+    .replace(/(^|\W)__(?=\S)(.*?\S)__(?!\w)/g, '$1$2')
+    .replace(/~~(?=\S)(.*?\S)~~/g, '$1')
+    .replace(/\*(?=\S)([^*]*?\S)\*/g, '$1')
+    .replace(/(^|\W)_(?=\S)([^_]*?\S)_(?!\w)/g, '$1$2')
+    .replace(/\uE000(\d+)\uE001/g, (_, at: string) => kept[Number(at)] as string)
 }
 
 // The characters that show, with no marks.
