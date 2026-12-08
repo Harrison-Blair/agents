@@ -112,6 +112,7 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `register.tsx`: the handlers. `hooks/hooks.json` names only this module.
 - `helpers.ts`: pure functions. This module imports nothing.
 - `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
+  It also holds the search text of the selector.
 - `store.ts`: the list of the documents of the project in the store of the mod.
 - `actions.ts`: the tab actions.
 - `focus.ts`: the keyboard focus of the pane.

@@ -198,7 +198,10 @@ refuses no document because of these rules.
   only one document. The tab row stays at the top of the pane while you scroll.
   Each tab keeps its own scroll position while Claude Code runs, and a new tab
   starts at its top. When
-  Claude writes or edits the file, the pane shows the new text.
+  Claude writes or edits the file, the pane shows the new text. While a tab is
+  in view, the pane also reads its file each second, so a change by a different
+  program or session shows within 1 second. A file that cannot be read keeps
+  its last text.
 - The tabs look like the tabs of a browser, and the tab in view is open to
   the document. The title of the tab in view has the bright text color of the
   theme, and it is bold and underlined. The other titles, each border, each
@@ -221,6 +224,11 @@ refuses no document because of these rules.
   comes into view after a close, and the tab in view after a continue, a
   resume, `/sidecar`, or a change of the terminal width. The row of the
   bar stays empty while the tabs fit.
+- When more tabs are open than the row shows, the wheel over the tab area (the
+  bar, the tabs, and the empty row below them) moves the row by one tab for each
+  step of the wheel, in its direction, and stops at the first and the last tab.
+  When all tabs fit, the wheel there moves the document. Below the tab area, the
+  wheel and the scroll keys move the document.
 - Each tab has a close mark `✕` after its title. The pointer highlights the
   mark and the title separately. A click on the mark closes only that tab, and
   the file stays on disk. When the tab in view closes, the tab on its right
@@ -244,6 +252,13 @@ refuses no document because of these rules.
   more lines ends with `…` on line 3. A click anywhere on a row opens the
   document as a tab at the right end, in view. A long list scrolls like a
   document, and the selector opens at its top.
+- When the project has documents that are not open, the selector has the field
+  `Search` above its table. The field is empty at each open of the selector.
+  Each change of the text keeps the rows whose title, path as shown, or date as
+  shown contains the text, with no difference between upper and lower case.
+  Spaces count, and the text is not a pattern. With no row that matches, "No
+  match" is in the center below the field. Enter in the field opens the first
+  row that shows. With no row, Enter does nothing and the text stays.
 - The Path column shows `~` for a file below the home folder (`HOME`, or
   `USERPROFILE` for a path with a drive), and else the complete path, with its
   own separators. A long path continues on the next lines of its row.
@@ -266,17 +281,19 @@ refuses no document because of these rules.
   pane uses: Left and Right move it to the next tab, and Enter shows the tab.
   Up and Down on a document that scrolls scroll it and show no mark. On a
   document that fits, Up and Down show the mark. From the tab row, Tab goes
-  to the rows of the selector when they show, else to the close mark of the
-  pane; from the rows, Tab goes to the close mark; and from the close mark, Tab
-  goes to the tab row again. In the rows, Up and Down choose a row, the list
-  moves so that the row is in view, and Enter opens it. Left and Right do
-  nothing there. After a scroll of the list, the chosen row is a row that is
+  to the search field of the selector when it shows, else to the close mark of
+  the pane; from the field, Tab goes to the rows when they show; from the rows,
+  Tab goes to the close mark; and from the close mark, Tab goes to the tab row
+  again. A click on `+`, or Enter on `+`, opens the selector with the keys in
+  the search field. Each other open of the selector (`/clear`, `/sidecar`, a
+  call of Claude) leaves the keys where they are. In the tab row, Down goes to
+  the search field. In the field, Down goes to the first row. In the rows, Up
+  and Down choose a row that shows, the list moves so that the row is in view,
+  and Enter opens it. Up on the first row goes back to the field. Left and Right
+  do nothing there. After a scroll of the list, the chosen row is a row that is
   completely in view. When the selector goes (a row opens, Claude shows a
   document, a click on a tab), the keys go to the tab row, on the tab in view.
-  From there, Enter on `+` opens the selector with its first row chosen. One
-  mark shows at a time. In the tab row, Down goes to the rows of the selector
-  when its list fits in the pane, and scrolls the list when it does not. A
-  click on a tab or on a row of the selector gives the pane the keyboard only
+  One mark shows at a time. A click on a tab or on a row of the selector gives the pane the keyboard only
   when the prompt is empty and no dialog is open. A click on the body of the
   pane gives it the keyboard also with text in the prompt, and the mark then
   shows. In the full window the pane has the keyboard, with the keys in the tab
@@ -295,7 +312,8 @@ refuses no document because of these rules.
   On a narrower terminal, an open pane shows one line above the prompt that
   names the command `/sidecar`, and a pane that Claude opens waits for room.
   Claude then names `/sidecar` in the chat. That command opens the document in
-  the full window, and Esc closes it.
+  the full window, and Esc closes it. A click on the line, also while a dialog
+  is open, or Enter on it, opens the full window too.
 - When Claude shows a document and the pane is closed, the pane opens beside
   the chat from 110 columns, also after you closed the pane. Claude Code keeps
   a list of the panes that you opened yourself, in the file `.claude.json` of
@@ -381,11 +399,10 @@ Limits:
   first click removes the row, and the second lands on the next one.
 - In tmux, Claude Code draws 256 colors unless `CLAUDE_CODE_TMUX_TRUECOLOR` is
   set, so the tint is the nearest color of that palette.
-- Not handled: edits and comments in the pane, document history, a file that a
-  different program changes, a button that removes a document from the list, a
-  search in the selector, a limit on the size of the list, an open selector that
-  changes when a different session shows a document, and the desktop app, VS
-  Code, and mobile.
+- Not handled: edits and comments in the pane, document history, a button that
+  removes a document from the list, a limit on the size of the list, an open
+  selector that changes when a different session shows a document, and the
+  desktop app, VS Code, and mobile.
 
 ### Ledger
 

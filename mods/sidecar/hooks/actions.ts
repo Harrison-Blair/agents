@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { isTabShape, neighborOf } from './helpers'
+import { dateOf, isMatch, isTabShape, neighborOf, placeOf } from './helpers'
 import {
-  drawn, PANE, readChoices, readDocs, readOpen, readPicking, readShown, SELECTOR, TITLE, tops, updateChoices,
+  drawn, PANE, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, TITLE, tops, updateChoices,
   updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
 import { changeList, listChoices, remember } from './store'
@@ -21,16 +21,17 @@ export function putInView($: EngineInterface, path: string) {
   $.ui.invalidate('ui.render')
 }
 
-// Read the file of a shown document again. A file that is gone keeps the text on the screen.
+// Read the file of a shown document again. A file that is gone keeps the text on the screen. The same text draws nothing again.
 async function rereadDocument($: EngineInterface, path: string) {
   if (!(await readDocs($)).some(doc => doc.path === path)) return
   const text = await $.fs.read(path).catch(() => undefined)
-  if (text === undefined) return
+  if (text === undefined || text === (await readTexts($))[path]) return
   await updateTexts($, all => ({ ...all, [path]: text }))
 }
 
-// Each open of the selector reads the list again and starts at its top.
+// Each open of the selector reads the list again and starts at its top, with no search text.
 export async function pick($: EngineInterface) {
+  search.text = ''
   await listChoices($)
   tops.delete(SELECTOR)
   await updatePicking($, () => true)
@@ -62,6 +63,23 @@ export async function choose($: EngineInterface, path: string) {
   }
   tops.delete(path)
   await openTab($, path, one.title, text, list => [...list.filter(each => each.path !== path), { path, title: one.title }])
+}
+
+// The rows of the selector that the search text keeps, each with the texts that it shows: the title, the path, and the date.
+export async function shownRows($: EngineInterface) {
+  const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
+  const rows = (await readChoices($)).map(one => ({
+    path: one.path,
+    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix), dateOf(one.shown)],
+  }))
+  return rows.filter(row => isMatch(row.cells, search.text))
+}
+
+// While the pane is open and a tab is in view, the pane reads the file of the tab each second, so that a change by a
+// different program shows.
+export async function readInView($: EngineInterface) {
+  if (!(await readOpen($)) || (await isSelectorInView($))) return
+  await rereadDocument($, await readShown($))
 }
 
 // Whether the selector is in view: the person picks a document, or no tab is open. A caller that read the list gives it.

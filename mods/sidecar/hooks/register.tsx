@@ -2,8 +2,8 @@ import type { Register } from 'claude-code'
 import { loadLedger, registerLedger, startLedger } from './ledger'
 import { planTasks } from './list'
 import { documentFolderOf, isDocument, isOneLine, pageOf } from './helpers'
-import { drawn, keys, moveView, PANE, readDocs, readShown, tops, updateOpen } from './state'
-import { openDocked, openPane, openTab, pick, putInView, readTabs, rereadAfter, restore } from './actions'
+import { drawn, keys, moveView, PANE, readDocs, readShown, SEARCH, tops, updateOpen } from './state'
+import { openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
 import { isOnScreen, paneNote, registerTools, RESERVED, runAction, showError, wrongInput } from './tool'
 import type { Input } from './tool'
@@ -35,6 +35,8 @@ export const register: Register = on => {
     await registerTools($, documentFolderOf(transcriptPath))
     const started = await next(e)
     await startLedger($, e)
+    // While a tab is in view, the pane reads its file each second.
+    if (e.isInteractive) $.clock.every(1000, () => readInView($))
     await restore($)
     return started
   })
@@ -136,7 +138,7 @@ export const register: Register = on => {
   on('ui.focus', { requestId: PANE }, async ($, e, next) => {
     const moved = await next(e)
     if (moved.deny === undefined) {
-      keys.ring = e.element === 'keys-tabs' || e.element === 'keys-rows' ? e.element : ''
+      keys.ring = e.element === 'keys-tabs' || e.element === 'keys-rows' || e.element === SEARCH ? e.element : ''
       // A ring that came before the press work: the press work hides the mark (pressTab).
       if (keys.ring !== '') keys.isMarkShown = !keys.isClickTaking
       await placeNow($)
@@ -147,7 +149,16 @@ export const register: Register = on => {
 
   // The wheel and the scroll keys ask Claude Code to move its window. The mod moves the document instead.
   // Claude Code moves its window when the mod did not measure the document, or the document fits.
+  // The wheel over the tab area moves the tab row when its tabs do not all fit: one tab for each row that the wheel asks
+  // for, in its direction, from the first tab to the last. Only the wheel gives a pointer.
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    const count = (await readDocs($)).length
+    if (e.pointer && e.pointer.row >= 0 && e.pointer.row < TAB_ROWS && drawn.fit > 0 && count > drawn.fit) {
+      drawn.first = Math.max(0, Math.min(count - drawn.fit, drawn.first + e.by))
+      drawn.wanted = ''
+      $.ui.invalidate('ui.render')
+      return {}
+    }
     const viewRows = e.bodyRows - TAB_ROWS
     const last = drawn.contentRows - viewRows
     if (last <= 0) return next(e)

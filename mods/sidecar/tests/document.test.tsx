@@ -1,6 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { FOLDER, PLAN, NOTES, pane, show, command, engine, partsOf, topOf, textOf, labelsOf, press, measured, scroll, START } from './helpers'
+import { FOLDER, PLAN, NOTES, pane, show, command, engine, partsOf, topOf, textOf, labelsOf, press, measured, scroll, START, standIn, nameOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
 
 // The ledger part of the mod at the start of an interactive session. The session has no scratchpad, so no list file:
@@ -380,4 +380,91 @@ test('with no session started, the mod adds no section to the system prompt', as
     model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [],
   })
   expect(composed.sections).toEqual([{ id: 'intro', text: 'Intro.', scope: 'shared' }])
+})
+
+// A stand-in whose clock moves only when the test moves it, for the read of the tab in view each second.
+function clocked(on: On, files: Record<string, string>) {
+  const seen = standIn(on, files)
+  on('fs.read', (_, e) => {
+    const path = Object.keys(files).find(one => nameOf(one) === nameOf(e.path)) ?? e.path
+    seen.reads.push(path)
+    const text = files[path]
+    return text === undefined ? { deny: 'no such file' } : { value: text }
+  })
+  const clock = mock.clock(on)
+  // Each write of the texts of the documents.
+  const writes: string[] = []
+  on('state.set', ($, e, next) => {
+    if (e.key === 'texts') writes.push(e.key)
+    return next(e)
+  })
+  return { seen, clock, writes }
+}
+
+test('C21: while a tab is in view, the pane reads its file each second and draws a text that a different program changed', async ($, on) => {
+  const files = { [PLAN]: 'First text.', [NOTES]: 'Notes.' }
+  const { seen, clock, writes } = clocked(on, files)
+  await $.session.start(START)
+  await show($, NOTES, 'Notes')
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(60))
+  files[PLAN] = 'Second text.'
+  await clock.advance(999)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('First text.')
+  seen.reads.length = 0
+  writes.length = 0
+  await clock.advance(1)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Second text.')
+  // Only the file of the tab in view is read.
+  expect([seen.reads, writes.length]).toEqual([[PLAN], 1])
+  // The same text draws nothing again.
+  await clock.advance(1000)
+  expect([seen.reads, writes.length]).toEqual([[PLAN, PLAN], 1])
+  // A file that cannot be read keeps its last text.
+  delete (files as Record<string, string>)[PLAN]
+  await clock.advance(1000)
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Second text.')
+  await ui.unmount()
+})
+
+test('C21: the pane reads no file while it is closed or while the selector is in view', async ($, on) => {
+  const files = { [PLAN]: 'First text.', [NOTES]: 'Notes.' }
+  const { seen, clock } = clocked(on, files)
+  await $.session.start(START)
+  await show($, NOTES, 'Notes')
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(60))
+  await press(ui, 'pick')
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([])
+  await press(ui, PLAN)
+  await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'close_pane' } as never)
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([])
+  await ui.unmount()
+})
+
+test('C21: a run with -p reads no file each second', async ($, on) => {
+  const files = { [PLAN]: 'First text.' }
+  const { seen, clock } = clocked(on, files)
+  await $.session.start({ ...START, isInteractive: false })
+  await show($, PLAN, 'Plan')
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([])
+})
+
+test('C27: a press on the one line opens the pane in the full window, as /sidecar does', async ($, on) => {
+  // A click on the line, also while a dialog is open, and Enter on its button, each press the button.
+  const seen = engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const
+  const ui = await $.ui.mount(inline)
+  expect((await ui.find({ type: 'Button', key: 'line' }))?.text).toBe('1 tab open in /sidecar')
+  const before = seen.opens.length
+  await (ui as never as { press: (target: object) => Promise<unknown> }).press({ key: 'line' })
+  expect(seen.opens.slice(before)).toEqual([{ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true }])
+  await ui.unmount()
 })

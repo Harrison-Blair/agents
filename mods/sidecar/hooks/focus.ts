@@ -1,7 +1,6 @@
 import type { EngineInterface } from 'claude-code'
-import type { Entry } from '../types/index.d.ts'
-import { drawn, keys, readChoices, readDocs, readShown, SELECTOR } from './state'
-import { choose, close, isSelectorInView, moveTab, openDocked, pick, putInView, select } from './actions'
+import { drawn, keys, PANE, readChoices, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
+import { choose, close, isSelectorInView, moveTab, openDocked, pick, putInView, select, shownRows } from './actions'
 
 // The keyboard focus of the pane: the place of the keys, the mark, and the presses that give the pane the keyboard.
 
@@ -33,6 +32,8 @@ export async function pressTab($: EngineInterface, press: string, path: string) 
   // from the click: Claude Code refused the keyboard (text in the prompt, a dialog), and a later move is the person's.
   keys.isMarkShown = false
   keys.isClickTaking = false
+  // The person opened the selector: the keys go to the search field, after the press work.
+  if (press === 'pick') await toField($)
 }
 
 // A press on the tab row or on a row of the selector gives the pane the keyboard, as a press on a button does,
@@ -45,17 +46,39 @@ export async function takeKeys($: EngineInterface) {
   await openDocked($, true)
 }
 
-// One key while the ring is on a stop of the mod. It answers false for a key that the mod does not use.
-// A key that the mod uses shows the mark.
-export async function key($: EngineInterface, name: string) {
-  const isUsed = await useKey($, name)
-  if (isUsed) keys.isMarkShown = true
-  return isUsed
+// The search field shows while the selector lists documents.
+async function hasField($: EngineInterface) {
+  return (await isSelectorInView($)) && (await readChoices($)).length > 0
 }
 
-// In the tab row Left and Right choose a tab, and Enter shows it. In the selector Up and Down choose a row,
-// and Enter opens it; Left and Right do nothing. Each other key goes on: Up and Down on a document scroll it, and Tab moves the ring.
-async function useKey($: EngineInterface, name: string) {
+// Put the ring on the search field. Claude Code refuses it while the pane does not have the keyboard.
+async function toField($: EngineInterface) {
+  if (await hasField($)) await $.ui.focus({ requestId: PANE, key: SEARCH })
+}
+
+// Enter in the search field opens the first row that shows. With no row, nothing opens and the text stays.
+export async function openFirst($: EngineInterface, text: string) {
+  search.text = text
+  const first = (await shownRows($))[0]
+  if (first) return choose($, first.path)
+  search.isEmptied = true
+  $.ui.invalidate('ui.render')
+}
+
+// One key while the ring is on a stop of the mod. It answers false for a key that the mod does not use.
+// A key that the mod uses shows the mark. A key that goes to the search field moves the ring last.
+export async function key($: EngineInterface, name: string) {
+  const used = await useKey($, name)
+  if (used !== false) keys.isMarkShown = true
+  if (used === 'field') await toField($)
+  return used !== false
+}
+
+// In the tab row Left and Right choose a tab, and Enter shows it; Down goes to the search field. In the selector Up and
+// Down choose a row, Up on the first row goes to the field, and Enter opens the row; Left and Right do nothing.
+// The field takes each key: Down and Tab move the ring to the rows. Each other key goes on: Up and Down on a document
+// scroll it, and Tab moves the ring.
+async function useKey($: EngineInterface, name: string): Promise<boolean | 'field'> {
   const list = await readDocs($)
   const place = await placeNow($)
   if (place === 'tabs') {
@@ -66,16 +89,21 @@ async function useKey($: EngineInterface, name: string) {
       if (keys.mark !== SELECTOR) putInView($, keys.mark)
       return true
     }
+    if (name === 'down' && (await hasField($))) return 'field'
     if (name !== 'return') return false
-    if (keys.mark === SELECTOR) await pick($)
-    else await select($, keys.mark)
-    return true
+    if (keys.mark !== SELECTOR) {
+      await select($, keys.mark)
+      return true
+    }
+    await pick($)
+    return 'field'
   }
   // The rows place is only for a selector that shows rows.
   if (place !== 'rows') return false
-  const rows = await readChoices($)
+  const rows = await shownRows($)
   // Left and Right do nothing in the rows. Claude Code would take a Left that goes on for its list of sessions.
   if (name === 'left' || name === 'right') return true
+  if (name === 'up' && keys.row === 0) return 'field'
   if (name === 'up' || name === 'down') {
     keys.row = Math.max(0, Math.min(rows.length - 1, keys.row + (name === 'up' ? -1 : 1)))
     keys.isRowWanted = true
@@ -83,14 +111,15 @@ async function useKey($: EngineInterface, name: string) {
   }
   if (name !== 'return' || !rows[keys.row]) return false
   // A row whose file is gone leaves the selector, and the selector stays in view. The next draw chooses a row in view.
-  await choose($, (rows[keys.row] as Entry).path)
+  await choose($, (rows[keys.row] as { path: string }).path)
   return true
 }
 
-// The place of the keys: the tab row with the ring on `keys-tabs`, the rows with the ring on `keys-rows` while the
-// selector shows rows, and the tab row with the ring on `keys-rows` and no rows (the selector went, or its last
-// row went). When the place changes, the tab row marks the tab in view ("+" while the selector is in view),
-// and the rows choose their first row and bring it into view.
+// The place of the keys: the tab row with the ring on `keys-tabs`, the field with the ring on the field while it shows,
+// the rows with the ring on `keys-rows` while the selector shows rows, and the tab row with the ring on the field and no
+// field or on `keys-rows` and no rows (the selector went, or its last row went, or the search keeps no row).
+// When the place changes, the tab row marks the tab in view ("+" while the selector is in view), the field brings the
+// top of the selector into view, and the rows choose their first row and bring it into view.
 // The mark goes to the thing in view: the tab in view, or "+" while the selector is in view or no tab is open.
 export async function markInView($: EngineInterface) {
   keys.mark = (await isSelectorInView($)) ? SELECTOR : await readShown($)
@@ -99,9 +128,12 @@ export async function markInView($: EngineInterface) {
 
 export async function placeNow($: EngineInterface) {
   const isPicking = await isSelectorInView($)
-  const hasRows = isPicking && (await readChoices($)).length > 0
-  const now = keys.ring === 'keys-tabs' || (keys.ring === 'keys-rows' && !hasRows) ? 'tabs' : keys.ring === 'keys-rows' ? 'rows' : ''
+  const hasRows = isPicking && (await shownRows($)).length > 0
+  const isFieldShown = await hasField($)
+  const isTabs = keys.ring === 'keys-tabs' || (keys.ring === 'keys-rows' && !hasRows) || (keys.ring === SEARCH && !isFieldShown)
+  const now = isTabs ? 'tabs' : keys.ring === 'keys-rows' ? 'rows' : keys.ring === SEARCH ? 'field' : ''
   if (now !== keys.place && now === 'tabs') await markInView($)
+  if (now !== keys.place && now === 'field') tops.delete(SELECTOR)
   if (now !== keys.place && now === 'rows') {
     keys.row = 0
     keys.isRowWanted = true
