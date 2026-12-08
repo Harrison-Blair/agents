@@ -178,7 +178,8 @@ export function nameOf(path: string) {
 }
 
 // Stands for the engine and for the mod mermaid-render: the shared stand-in with no scratchpad, the read of a file, and the clock.
-export function engine(on: On, files: Record<string, string>, isPlaced = true) {
+// With `hasMockClock`, the test's `mock.clock` answers the clock.
+export function engine(on: On, files: Record<string, string>, isPlaced = true, hasMockClock = false) {
   const seen = standIn(on, files, { isPlaced })
   on('fs.read', async (_, e) => {
     const path = Object.keys(files).find(one => nameOf(one) === nameOf(e.path)) ?? e.path
@@ -187,6 +188,7 @@ export function engine(on: On, files: Record<string, string>, isPlaced = true) {
     const text = files[path]
     return text === undefined ? { deny: 'no such file' } : { value: text }
   })
+  if (hasMockClock) return seen
   on('clock.now', () => ({ value: seen.now }))
   // A test moves no time, so the timer of the ledger never comes due.
   on('clock.every', () => ({ deny: 'the test moves no time' }))

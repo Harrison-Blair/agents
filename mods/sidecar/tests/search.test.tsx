@@ -1,5 +1,5 @@
-import { expect, test } from 'claude-code/testing'
-import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { FOLDER, pane, fullPane, show, command, engine, press, rowsOf, inView, ring, stopKey, markedOf, topOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
@@ -20,15 +20,17 @@ const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, ho
 // Four documents of the project that are not open, newest first: "Plan: ledger skill" (2026-12-07 14:03),
 // "Third" (2026-12-07 08:00), "Win" (C:\U\win.md, 2026-12-06 10:00), "Demo notes" (2026-12-05 09:00).
 // The tab "Open" stays open. The person clicks "+".
-async function menu($: Engine, on: On, view = pane(100)) {
+// With `clock`, a `mock.clock` of the test gives the time.
+async function menu($: Engine, on: On, view = pane(100), clock?: MockClock) {
   const files: Record<string, string> = { [PLAN_DOC]: 'Plan.', [NOTES_DOC]: 'Notes.', [WIN_DOC]: 'Win.', [THIRD_DOC]: 'Third.', [OPEN_DOC]: 'Open.' }
-  const seen = engine(on, files)
+  const seen = engine(on, files, true, clock !== undefined)
   const shows: [string, string, number][] = [
     [NOTES_DOC, 'Demo notes', at(5, 9)], [WIN_DOC, 'Win', at(6, 10)], [THIRD_DOC, 'Third', at(7, 8)],
     [PLAN_DOC, 'Plan: ledger skill', at(7, 14, 3)], [OPEN_DOC, 'Open', at(7, 15)],
   ]
   for (const [path, title, now] of shows) {
-    seen.now = now
+    if (clock) await clock.set(now)
+    else seen.now = now
     await show($, path, title)
   }
   const ui = await $.ui.mount({ ...view, props: { ...view.props, isFocused: true } })
@@ -42,6 +44,16 @@ const titlesOf = async (ui: Mount) => (await rowsOf(ui)).map(row => row.cells[0]
 const fieldOf = async (ui: Mount) => (await (ui as never as { find: (query: object) => Promise<{ props?: Record<string, unknown> } | undefined> }).find({ type: 'Input', key: 'search' }))?.props
 function typeText(ui: Mount, text: string, kind: 'change' | 'submit' = 'change') {
   return (ui as never as { input: (target: object) => Promise<unknown> }).input({ key: 'search', text, kind })
+}
+
+// Claude Code empties the field at Enter and takes a value only from a frame where the value changed. So after an Enter
+// that opens nothing, the pane draws the field empty, and 100 ms later with the text: the text shows again.
+async function expectTextBack(ui: Mount, clock: MockClock, text: string) {
+  expect((await fieldOf(ui))?.value).toBe('')
+  await clock.advance(99)
+  expect((await fieldOf(ui))?.value).toBe('')
+  await clock.advance(1)
+  expect((await fieldOf(ui))?.value).toBe(text)
 }
 
 // The keys of each element of the drawing, in document order.
@@ -82,13 +94,53 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
   })
 
   test(`C38: Enter in the field with "No match" opens nothing, and the text stays, ${where}`, async ($, on) => {
-    const { ui } = await menu($, on, view)
+    const clock = mock.clock(on)
+    const { ui } = await menu($, on, view, clock)
     await ring($, 'search')
     await typeText(ui, 'zzz')
     await typeText(ui, 'zzz', 'submit')
     expect(await inView(ui)).toEqual(['+'])
-    expect(await fieldOf(ui)).toMatchObject({ value: 'zzz' })
+    await expectTextBack(ui, clock, 'zzz')
     expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+    // A second Enter with the same text shows it again too.
+    await typeText(ui, 'zzz', 'submit')
+    await expectTextBack(ui, clock, 'zzz')
+    await ui.unmount()
+  })
+
+  test(`C38: typing draws no new value of the field, so a late draw cannot take back a key, ${where}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const { ui } = await menu($, on, view, clock)
+    await ring($, 'search')
+    for (const text of ['a', 'ab', 'a', 'abc']) {
+      await typeText(ui, text)
+      expect([text, (await fieldOf(ui))?.value]).toEqual([text, ''])
+    }
+    // The filter follows the typed text.
+    expect(await titlesOf(ui)).toEqual([])
+    await typeText(ui, 'abc', 'submit')
+    await expectTextBack(ui, clock, 'abc')
+    await typeText(ui, 'ab')
+    expect((await fieldOf(ui))?.value).toBe('abc')
+    await ui.unmount()
+  })
+
+  test(`C38: Enter in the field on a row whose file is gone opens nothing; the field shows the text, which still filters, ${where}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const { ui, files, seen } = await menu($, on, view, clock)
+    await ring($, 'search')
+    await typeText(ui, 'demo')
+    expect(await titlesOf(ui)).toEqual(['Demo notes'])
+    delete files[NOTES_DOC]
+    const opens = seen.opens.length
+    await typeText(ui, 'demo', 'submit')
+    expect(seen.opens.length).toBe(opens)
+    await expectTextBack(ui, clock, 'demo')
+    // The filter is the text that shows: no row matches "demo" now, and the other documents stay in the menu.
+    expect(await titlesOf(ui)).toEqual([])
+    expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+    await typeText(ui, '')
+    expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win'])
     await ui.unmount()
   })
 }
@@ -169,6 +221,20 @@ test('C34: each open of the menu starts with no text', async ($, on) => {
   await ui.unmount()
 })
 
+test('C34: an open of the menu after an Enter that showed the text again starts with no text', async ($, on) => {
+  const clock = mock.clock(on)
+  const { ui } = await menu($, on, fullPane(100), clock)
+  await ring($, 'search')
+  await typeText(ui, 'zzz')
+  await typeText(ui, 'zzz', 'submit')
+  await expectTextBack(ui, clock, 'zzz')
+  await press(ui, OPEN_DOC)
+  await press(ui, 'pick')
+  expect(await fieldOf(ui)).toMatchObject({ value: '' })
+  expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win', 'Demo notes'])
+  await ui.unmount()
+})
+
 test('C33: /clear with no tab, /sidecar with no tab, and open_pane open the menu with no text', async ($, on) => {
   const { ui, seen } = await menu($, on)
   await ring($, 'search')
@@ -184,7 +250,7 @@ test('C33: /clear with no tab, /sidecar with no tab, and open_pane open the menu
   ]
   for (const [name, open] of opens) {
     await typeText(ui, 'zzz')
-    expect([name, await fieldOf(ui)]).toMatchObject([name, { value: 'zzz' }])
+    expect([name, await titlesOf(ui)]).toEqual([name, []])
     await open()
     expect([name, await fieldOf(ui)]).toMatchObject([name, { value: '' }])
     expect([name, await titlesOf(ui)]).toEqual([name, ['Open', 'Plan: ledger skill', 'Third', 'Win', 'Demo notes']])
@@ -278,26 +344,6 @@ test('C37: when the last row goes because its file is gone, Enter in the field l
   expect((await ui.find({ type: 'Text', text: 'No documents' }))?.text).toBe('No documents')
   expect(keysOf((await ui.drawn()) as Drawn).filter(key => key.endsWith(' search'))).toEqual(['Client search'])
   expect(await markedOf(ui)).toEqual(['+'])
-  await ui.unmount()
-})
-
-test('C38: Enter in the field on a row whose file is gone opens nothing; the field shows the text, which still filters', async ($, on) => {
-  // The kit's Input does not empty at Enter, and the kit draws only the last state. The live check shows that the
-  // field keeps the text on the screen.
-  const { ui, files, seen } = await menu($, on, fullPane(100))
-  await ring($, 'search')
-  await typeText(ui, 'demo')
-  expect(await titlesOf(ui)).toEqual(['Demo notes'])
-  delete files[NOTES_DOC]
-  const opens = seen.opens.length
-  await typeText(ui, 'demo', 'submit')
-  expect(seen.opens.length).toBe(opens)
-  expect((await fieldOf(ui))?.value).toBe('demo')
-  // The filter is the text that shows: no row matches "demo" now, and the other documents stay in the menu.
-  expect(await titlesOf(ui)).toEqual([])
-  expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
-  await typeText(ui, '')
-  expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win'])
   await ui.unmount()
 })
 

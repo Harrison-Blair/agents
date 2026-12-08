@@ -104,16 +104,11 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
     )
   }
   const rows = await shownRows($)
-  const value = search.isEmptied ? '' : search.text
-  if (search.isEmptied) {
-    search.isEmptied = false
-    $.ui.invalidate('ui.render')
-  }
   const field = (
     <Input
       key={SEARCH}
       label="Search"
-      value={value}
+      value={search.shown}
       onInput={text => {
         search.text = text
         $.ui.invalidate('ui.render')
