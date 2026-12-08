@@ -5,6 +5,15 @@
 export type Mark = 'open' | 'doing' | 'done'
 // `note` is the whole note. `agent` and `model` are the note split for the columns of the band.
 export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string }
+
+// The mark of each state, and the style of its row in the band and in the plan table of the pane. The whole row of a
+// task in progress is yellow and bold. The whole row of a done task is green; its text, agent, and model are struck
+// through, and its mark is not.
+export const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }> = {
+  done: { glyph: '✔', color: 'success', bold: false, strikethrough: true },
+  doing: { glyph: '●', color: 'warning', bold: true, strikethrough: false },
+  open: { glyph: '□', bold: false, strikethrough: false },
+}
 export type List = { path: string; file: string; name: string; rows: Row[] }
 
 // A task line: 2 spaces for each level, then `- [M] text`. M is a space, x, X, or ~.
@@ -110,18 +119,33 @@ export function sectionOf(text: string): { start: number; end: number } | undefi
   return { start, end: end < 0 ? lines.length : end }
 }
 
-// The rows of the task lines of the `## Tasks` section of a plan. A task line in a code block is no row.
-export function planRows(text: string): Row[] {
+// The parts of a plan at its `## Tasks` section: the text up to the line `## Tasks` and with it, the rows of the task
+// lines of the section, the other lines of the section in their order, and the text after the section. A task line in a
+// code block is no row. A plan with no section has no parts.
+export function planParts(text: string) {
   const section = sectionOf(text)
-  if (!section) return []
+  if (!section) return undefined
   const lines = linesOf(text)
   const isCode = codeLinesOf(lines)
   const rows: Row[] = []
+  const rest: string[] = []
   for (let at = section.start + 1; at < section.end; at++) {
-    const row = isCode[at] ? undefined : rowOf(lines[at] as string)
+    const line = lines[at] as string
+    const row = isCode[at] ? undefined : rowOf(line)
     if (row) rows.push(row)
+    else rest.push(line)
   }
-  return rows
+  return {
+    before: lines.slice(0, section.start + 1).join('\n'),
+    rows,
+    rest: rest.join('\n'),
+    after: lines.slice(section.end).join('\n'),
+  }
+}
+
+// The rows of the task lines of the `## Tasks` section of a plan.
+export function planRows(text: string): Row[] {
+  return planParts(text)?.rows ?? []
 }
 
 // The list of the file, or undefined when it has no task line. `plan` is the text of the plan that the file names:

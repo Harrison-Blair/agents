@@ -194,6 +194,14 @@ lines of the section `## Tasks`, with the row form of the [ledger](#ledger). A
 row in progress counts as open. A task line in a fenced code block does not
 count, and the tool refuses no document because of these rules.
 
+In the pane, a tab whose title starts with `Plan: ` shows the section
+`## Tasks` as a table with no borders, below its heading. The table has a dim
+header row (Task, Agent, Model) and one row for each task line, with the marks,
+indents, columns, colors, and strikethrough of the band of the
+[ledger](#ledger). The widths of the columns come from all task lines of the
+section. The other lines of the section show as Markdown below the table, in
+their order. A tab with another title shows its document as Markdown.
+
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
   `~/.claude/projects/`. Claude can also show a Markdown file that exists.
@@ -260,9 +268,9 @@ count, and the tool refuses no document because of these rules.
   Each change of the text keeps the rows whose title, path as shown, or date as
   shown contains the text, with no difference between upper and lower case.
   Spaces count, and the text is not a pattern. With no row that matches, "No
-  match" is in the center below the field. Enter in the field opens the first
-  row that shows. With no row, or when the file of that row is gone, Enter opens
-  nothing and the text stays.
+  documents match your search" is dim in the center below the field. Enter in
+  the field opens the first row that shows. With no row, or when the file of
+  that row is gone, Enter opens nothing and the text stays.
 - The Path column shows `~` for a file below the home folder (`HOME`, or
   `USERPROFILE` for a path with a drive), and else the complete path, with its
   own separators. A long path continues on the next lines of its row.
@@ -407,6 +415,12 @@ Limits:
   removes a document from the list, a limit on the size of the list, an open
   selector that changes when a different session shows a document, and the
   desktop app, VS Code, and mobile.
+- Not handled: the Markdown of Claude Code closes a fence at a line that has
+  both fence characters, for example `` ```~~~ ``. The pane and the plan
+  table do not close a fence at such a line, so a code sample with such a line
+  can draw wrong.
+- Not handled: keys that you type in the 0.1 seconds after an Enter in the
+  search field that opens nothing can be lost.
 
 ### Ledger
 

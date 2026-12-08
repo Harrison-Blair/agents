@@ -93,7 +93,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     await ui.unmount()
   })
 
-  test(`C38: Enter in the field with "No match" opens nothing, and the text stays, ${where}`, async ($, on) => {
+  test(`C38: Enter in the field with "No documents match your search" opens nothing, and the text stays, ${where}`, async ($, on) => {
     const clock = mock.clock(on)
     const { ui } = await menu($, on, view, clock)
     await ring($, 'search')
@@ -101,7 +101,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     await typeText(ui, 'zzz', 'submit')
     expect(await inView(ui)).toEqual(['+'])
     await expectTextBack(ui, clock, 'zzz')
-    expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+    expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.text).toBe('No documents match your search')
     // A second Enter with the same text shows it again too.
     await typeText(ui, 'zzz', 'submit')
     await expectTextBack(ui, clock, 'zzz')
@@ -138,7 +138,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     await expectTextBack(ui, clock, 'demo')
     // The filter is the text that shows: no row matches "demo" now, and the other documents stay in the menu.
     expect(await titlesOf(ui)).toEqual([])
-    expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+    expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.text).toBe('No documents match your search')
     await typeText(ui, '')
     expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win'])
     await ui.unmount()
@@ -184,7 +184,7 @@ test('C35: a row stays when its title, its path as shown, or its date as shown c
   await ui.unmount()
 })
 
-test('C36: "pl an", "zzz" and "skill " match no row: "No match" is in the center below the field, with no table', async ($, on) => {
+test('C36: "pl an", "zzz" and "skill " match no row: "No documents match your search" is in the center below the field, with no table', async ($, on) => {
   const { ui } = await menu($, on)
   await ring($, 'search')
   for (const text of ['pl an', 'zzz', 'skill ']) {
@@ -196,7 +196,8 @@ test('C36: "pl an", "zzz" and "skill " match no row: "No match" is in the center
     // The area below the field: the 15 rows below the tab area, less the row of the field.
     const centered = (await ui.findAll({ type: 'Box' })).find(box => box.props?.justifyContent === 'center')
     expect(centered?.props).toMatchObject({ height: 14, justifyContent: 'center', alignItems: 'center' })
-    expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+    // Dim, as "No documents".
+    expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.props).toMatchObject({ dimColor: true })
   }
   // No stop of the rows while no row shows.
   expect(keysOf((await ui.drawn()) as Drawn).filter(key => key.endsWith('keys-rows'))).toEqual([])
@@ -355,7 +356,7 @@ test('C37: when the file of the only row that shows is gone, Enter on it leaves 
   delete files[NOTES_DOC]
   await stopKey(ui, 'return', 'keys-rows')
   expect(await titlesOf(ui)).toEqual([])
-  expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+  expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.text).toBe('No documents match your search')
   expect(await markedOf(ui)).toEqual(['+'])
   await ui.unmount()
 })

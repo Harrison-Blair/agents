@@ -6,6 +6,8 @@ import {
 } from './state'
 import { choose, close, isSelectorInView, openPane, pick, select, shownRows } from './actions'
 import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
+import { columnsOf, MARKS, planParts } from './list'
+import type { Row } from './list'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
 
@@ -93,7 +95,7 @@ async function followSelectorRow($: EngineInterface, viewRows: number) {
 // The selector: a search field above a table of the documents of the project that are not open. A press on a row
 // opens it. Each document has 3 lines. A long text continues on the next line, and Claude Code cuts it with "…" after
 // 3 lines. The row that the keys chose has the highlight of the pointer. Each change of the search text keeps the rows
-// that match it; with no such row, "No match" is in the center below the field.
+// that match it; with no such row, "No documents match your search" is in the center below the field.
 // With no document, "No documents" is in the center of the area below the tab area, with no field.
 async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elements['terminal'], place: string, width: number, viewRows: number) {
   if ((await readChoices($)).length === 0) {
@@ -121,7 +123,7 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
       <Box flexDirection="column">
         {field}
         <Box width={width} height={viewRows - 1} justifyContent="center" alignItems="center">
-          <Text dimColor>No match</Text>
+          <Text dimColor>No documents match your search</Text>
         </Box>
       </Box>
     )
@@ -218,6 +220,87 @@ function stopOf({ Button, Client }: Elements['terminal'], isFull: boolean, name:
   )
 }
 
+// The blank cells between the values of a row of the plan table: a Text of spaces with a color, as in the band. Claude
+// Code moves the cursor over spaces with no style, and a terminal such as herdr then draws the strikethrough of the text
+// before them over those cells. A space with a color is drawn, and the strikethrough ends before it.
+const GAP = 'subtle'
+
+// The blank cells that a growing Box leaves after a value, at most `count`, on 1 line.
+function blankOf({ Box, Text }: Elements['terminal'], count: number) {
+  return (
+    <Box key="blank" flexGrow={1} width={0} height={1} overflow="hidden">
+      <Text color={GAP}>{' '.repeat(count)}</Text>
+    </Box>
+  )
+}
+
+type Style = { color?: 'success' | 'warning'; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
+
+// A line of the plan table in the columns of the band: the mark, the task, the agent, and the model. 1 cell is before
+// the agent column and before the model column. A value that is too long ends with …. The style is only on the values.
+function tableLineOf(els: Elements['terminal'], key: string, mark: RenderElement, values: [string, string, string], style: Style, widths: { agent: number; model: number }, width: number) {
+  const { Box, Text } = els
+  const [text, agent, model] = values
+  const column = (name: string, value: string, columns: number) =>
+    columns === 0 ? null : (
+      <Box key={name} flexShrink={0} width={columns + 1}>
+        <Text color={GAP}> </Text>
+        <Text wrap="truncate" {...style}>{value}</Text>
+        {blankOf(els, columns)}
+      </Box>
+    )
+  return (
+    <Box key={key} width={width}>
+      {mark}
+      <Box key="text" flexGrow={1} width={0}>
+        <Text wrap="truncate" {...style}>{text}</Text>
+        {blankOf(els, width)}
+      </Box>
+      {column('agent', agent, widths.agent)}
+      {column('model', model, widths.model)}
+    </Box>
+  )
+}
+
+// The plan table: a dim header row, then one row for each task line, with the marks and styles of the band. The widths
+// of the columns come from all rows, with the cap of the band: half of the width of the table.
+function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
+  const { Text } = els
+  const widths = columnsOf(rows, width)
+  const header = tableLineOf(els, 'header', <Text key="mark">{'  '}</Text>, ['Task', 'Agent', 'Model'], { dimColor: true }, widths, width)
+  return [
+    header,
+    ...rows.map((row, at) => {
+      const { glyph, color, bold, strikethrough } = MARKS[row.mark]
+      const mark = (
+        <Text key="mark" bold={bold}>
+          {'  '.repeat(row.level)}
+          <Text color={color} bold={bold}>{glyph}</Text>{' '}
+        </Text>
+      )
+      return tableLineOf(els, `task ${at}`, mark, [row.text, row.agent, row.model], { color, bold, strikethrough }, widths, width)
+    }),
+  ]
+}
+
+// The body of a document tab. The mod `mermaid-render` draws the text, so that Mermaid has one renderer. A tab whose title
+// starts with "Plan: " draws the `## Tasks` section of its plan as a table: the text up to the heading `## Tasks`,
+// the table, the other lines of the section, then the text after the section.
+async function documentOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
+  const draw = (part: string) => $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width } })
+  const parts = title.startsWith('Plan: ') ? planParts(text) : undefined
+  if (!parts) return draw(text)
+  const { Box } = els
+  const texts = [parts.rest, parts.after].filter(part => part.trim() !== '')
+  return (
+    <Box flexDirection="column">
+      {await draw(parts.before)}
+      {tableOf(els, parts.rows, width)}
+      {await Promise.all(texts.map(draw))}
+    </Box>
+  )
+}
+
 // The drawing of the pane: the tab row and its hidden stops, then the document or the selector, with the ruler and the
 // scroll bar.
 export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
@@ -252,11 +335,10 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const viewRows = bodyRows - TAB_ROWS
   if (place === 'rows') await followSelectorRow($, viewRows)
   keys.isRowWanted = false
-  // The mod `mermaid-render` draws the document, so that Mermaid has one renderer.
   const body = isPicking
     ? await selectorOf($, els, place, width, viewRows)
     : // The check above returns when the document has no text.
-      await $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: text as string, columns: width } })
+      await documentOf($, els, (doc as Tab).title, text as string, width)
   // The last row that can be the first row in view. The document fits when this is 0.
   const last = Math.max(0, drawn.contentRows - viewRows)
   drawn.view = isPicking ? SELECTOR : path
