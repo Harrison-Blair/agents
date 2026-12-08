@@ -313,8 +313,8 @@ refuses no document because of these rules.
   On a narrower terminal, an open pane shows one line above the prompt that
   names the command `/sidecar`, and a pane that Claude opens waits for room.
   Claude then names `/sidecar` in the chat. That command opens the document in
-  the full window, and Esc closes it. A click on the line, also while a dialog
-  is open, or Enter on it, opens the full window too.
+  the full window, and Esc closes it. A click on the line, or Enter on it,
+  opens the full window too. Claude Code hides the line while a dialog is open.
 - When Claude shows a document and the pane is closed, the pane opens beside
   the chat from 110 columns, also after you closed the pane. Claude Code keeps
   a list of the panes that you opened yourself, in the file `.claude.json` of
