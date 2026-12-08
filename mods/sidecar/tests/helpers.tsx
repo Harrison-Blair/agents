@@ -4,12 +4,12 @@ import type { On } from 'claude-code'
 
 // The helpers of the tests. The test kit loads this file and does not run it as a test file.
 
-// The transcript of the session, and the scratchpad directory and the ledger folder of the ledger tests.
+// The transcript of the session, and the scratchpad directory and the band folder of the band tests.
 export const TRANSCRIPT = '/home/u/.claude/projects/-home-u-app/s1.jsonl'
 export const DIR = '/tmp/claude-1000/s/111111111111/scratchpad'
-export const LEDGER = `${DIR}/ledger`
+export const BAND = `${DIR}/band`
 
-// The files of a test: a text is a file, a kind is an entry of that kind (the ledger folder lists it).
+// The files of a test: a text is a file, a kind is an entry of that kind (the band folder lists it).
 export type Entry = string | { kind: 'dir' | 'other'; text?: string }
 
 // On Windows the engine gives a hook the path in the form of the system: a drive and backslashes, as C:\\tmp\\a.
@@ -20,7 +20,7 @@ export function normal(path: string) {
 }
 
 // Stands for Claude Code, for the two parts of the mod, and for the mod mermaid-render. Records what the mod asked of each.
-// Each test file adds the read of a file and the clock: the document tests find a file by its name, the ledger tests by its path.
+// Each test file adds the read of a file and the clock: the document tests find a file by its name, the band tests by its path.
 // `scratchpad` is the scratchpad directory of the session, or none. `isPlaced` is whether Claude Code places an open pane.
 export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPlaced = true }: { scratchpad?: string; isPlaced?: boolean } = {}) {
   const seen = {
@@ -48,13 +48,13 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     // The scratchpad directory of the session, the files, the folders, and the count of the lists of a folder.
     scratchpad,
     files,
-    folders: new Set([LEDGER]),
+    folders: new Set([BAND]),
     lists: 0,
     // Files whose read fails.
     failing: new Set<string>(),
     // Each write and remove of a file.
     changes: [] as string[],
-    // A list of the first ledger folder waits for this promise.
+    // A list of the first band folder waits for this promise.
     hold: undefined as Promise<void> | undefined,
     reached: () => {},
     // The reason of a refusal of the store, or none.
@@ -75,11 +75,11 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     seen.tools[e.name] = e as never
     return { value: { tool: e.name } }
   })
-  // A folder lists its files. With no scratchpad, the ledger part lists the folder '', which is not a folder.
+  // A folder lists its files. With no scratchpad, the band part lists the folder '', which is not a folder.
   on('fs.list', async (_, e) => {
     const path = normal(e.path)
     seen.lists += 1
-    if (seen.hold && path === LEDGER) {
+    if (seen.hold && path === BAND) {
       seen.reached()
       await seen.hold
     }
@@ -190,7 +190,7 @@ export function engine(on: On, files: Record<string, string>, isPlaced = true, h
   })
   if (hasMockClock) return seen
   on('clock.now', () => ({ value: seen.now }))
-  // A test moves no time, so the timer of the ledger never comes due.
+  // A test moves no time, so the timer of the band never comes due.
   on('clock.every', () => ({ deny: 'the test moves no time' }))
   return seen
 }

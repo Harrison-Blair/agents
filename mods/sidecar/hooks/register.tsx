@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { loadLedger, registerLedger, startLedger } from './ledger'
+import { loadBand, registerBand, startBand } from './band'
 import { planTasks } from './list'
 import { documentFolderOf, isDocument, isOneLine, pageOf } from './helpers'
 import { drawn, keys, moveView, PANE, readDocs, readShown, SEARCH, tops, updateOpen } from './state'
@@ -26,7 +26,7 @@ function tasksNote(text: string) {
 let posts: Promise<unknown> = Promise.resolve()
 
 export const register: Register = on => {
-  registerLedger(on)
+  registerBand(on)
 
   on('session.start', async ($, e, next) => {
     // The command runs at once, also during a turn. It adds no text to the conversation.
@@ -34,7 +34,7 @@ export const register: Register = on => {
     const { transcriptPath } = await $.session.info()
     await registerTools($, documentFolderOf(transcriptPath))
     const started = await next(e)
-    await startLedger($, e)
+    await startBand($, e)
     // While a tab is in view, the pane reads its file each second.
     if (e.isInteractive) $.clock.every(1000, () => readInView($))
     await restore($)
@@ -45,7 +45,7 @@ export const register: Register = on => {
   // The tabs of a resumed conversation come back with no text: the mod reads them as at the start of a process.
   on('session.load', async ($, e, next) => {
     const loaded = await next(e)
-    await loadLedger($)
+    await loadBand($)
     if ((await readTabs($)).length === 0) await pick($)
     else putInView($, await readShown($))
     return loaded

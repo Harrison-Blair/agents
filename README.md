@@ -40,7 +40,7 @@ it for Claude Code and for Codex.
 
 | Harness | What the plugin gives |
 | --- | --- |
-| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar) and [task lists](#ledger) above the prompt. |
+| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar) and [task lists](#band) above the prompt. |
 | Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
@@ -180,7 +180,7 @@ The rule for when Claude uses the pane is the section "Display area" of
 a plan, a review, or a comparison, and other text that is longer than about 15
 lines. The description of the tool gives Claude the procedure and the document
 folder of the project. The mod adds no text to the system prompt. The skill
-`sidecar:ledger` gives the rules of the [ledger](#ledger). Without the global
+`sidecar:band` gives the rules of the [band](#band). Without the global
 instructions, Claude uses the pane when you ask for it. The skills
 `interrogate` and `orchestrate` also show their plans and background
 documents there.
@@ -192,7 +192,7 @@ show who does a step, to change a line to `- [~] <step>` when its step starts,
 and to `- [x] <step>` when its step is done. When a title starts with
 `Plan: `, the reply of the tool tells Claude the number of open tasks, that
 each task is done, or that the plan has no task list. The count uses the task
-lines of the section `## Tasks`, with the row form of the [ledger](#ledger). A
+lines of the section `## Tasks`, with the row form of the [band](#band). A
 row in progress counts as open. A task line in a fenced code block does not
 count, and the tool refuses no document because of these rules.
 
@@ -200,7 +200,7 @@ In the pane, a tab whose title starts with `Plan: ` shows the section
 `## Tasks` as a table with no borders, below its heading. The table has a dim
 header row (Task, Agent, Model) and one row for each task line, with the marks,
 indents, columns, colors, and strikethrough of the band of the
-[ledger](#ledger). The widths of the columns come from all task lines of the
+[band](#band). The widths of the columns come from all task lines of the
 section. The other lines of the section show as Markdown below the table, in
 their order. A tab with another title shows its document as Markdown.
 
@@ -424,11 +424,11 @@ Limits:
 - Not handled: keys that you type in the 0.1 seconds after an Enter in the
   search field that opens nothing can be lost.
 
-### Ledger
+### Band
 
-The ledger is a part of the `sidecar` plugin. It shows task lists in a frame
+The band is a part of the `sidecar` plugin. It shows task lists in a frame
 above the prompt of Claude Code. An agent writes each list as a small Markdown
-file. The ledger reads the files each second and draws the list in view: which
+file. The band reads the files each second and draws the list in view: which
 task is done, which task is in progress, and which agent and model does it.
 
 ```text
@@ -442,18 +442,18 @@ task is done, which task is in progress, and which agent and model does it.
 ╰────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-- The folder of the lists is `ledger` in the scratchpad directory of the
+- The folder of the lists is `band` in the scratchpad directory of the
   session. Each session has its own folder, so a session shows only its own
-  lists. After `/clear` or `/resume` of a different session, the ledger shows
+  lists. After `/clear` or `/resume` of a different session, the band shows
   the lists of that session.
 - A list file is a file `<name>.md` directly in that folder. The first line of
   the form `# <name>` in the file gives the name of the list. With no such line,
   the name is the file name without `.md`. Put that line first in the file. Each
   row is one line `- [ ] text`: `[~]` is in progress and `[x]` is done. Two
   spaces before a row put it one level lower. ` :: agent (model)` at the end of
-  a line gives the note. A row whose text is blank is no row. The ledger
+  a line gives the note. A row whose text is blank is no row. The band
   ignores each other line. A file with no row is no list, so an agent removes a
-  list when it writes the file with no content. The ledger part only reads: it
+  list when it writes the file with no content. The band part only reads: it
   writes and deletes no file.
 - A row in progress is yellow (the theme color `warning`) and bold. A done row
   is green (`success`, teal in Urple). Its text, agent, and model are struck
@@ -475,7 +475,7 @@ task is done, which task is in progress, and which agent and model does it.
   at the first line `## Tasks` outside a code block, and ends at the next
   heading of level 1 or 2 outside a code block. A plan that cannot be read, or
   that has no task line in that section, gives no list.
-- The mod has the skill `ledger`. Claude Code lists it as `sidecar:ledger`.
+- The mod has the skill `band`. Claude Code lists it as `sidecar:band`.
   The description of the skill tells the agent to load it before work of 3 or
   more steps, or when you or a skill asks for a task list. The skill gives the
   folder and the form of a file, and tells the agent when to make a list: when
@@ -484,7 +484,7 @@ task is done, which task is in progress, and which agent and model does it.
   its rows in that file, or in the plan that the file names. For work from an
   approved plan, the list file has only its heading and the `plan:` line, and
   each agent changes its rows in the plan. The skill `orchestrate` loads the
-  skill and gives each plan its own list, for example `Tasks: ledger`. Each
+  skill and gives each plan its own list, for example `Tasks: band`. Each
   review round and each fix round is a subrow of its task in the plan. A
   builder changes its task row to `[~]` when its work starts. Only the
   coordinator changes a task row to `[x]`, after its last subrow is done.
@@ -510,7 +510,7 @@ task is done, which task is in progress, and which agent and model does it.
 - When Sidecar shows a document, the frame is in the chat column beside the
   pane, or below the box of Sidecar above the prompt.
 - While a question dialog (the tool `AskUserQuestion`) or a permission prompt
-  is open, the frame above the prompt is not on screen. Then the ledger draws an
+  is open, the frame above the prompt is not on screen. Then the band draws an
   open frame of the list in view above the dialog. It has no right edge and no
   buttons, and it uses at most 12 rows: the top line, 10 rows for the body, and
   the bottom line `╰─`. The rows have the colors and styles of the band. A row
@@ -537,7 +537,7 @@ task is done, which task is in progress, and which agent and model does it.
 
 Limits:
 
-- A session with no scratchpad directory has no ledger, with no message. The
+- A session with no scratchpad directory has no band, with no message. The
   skill tells the agent to make no list in that session. Claude Code gives a
   scratchpad directory only to some accounts, for example not to a session with
   an API key.
@@ -546,7 +546,7 @@ Limits:
 - A run with `-p` shows no frame. The skill is also available in that run, so
   an agent can write a list that no frame shows. The file stays in the
   scratchpad directory.
-- The ledger is tested on Linux with Claude Code 2.1.334 and 2.1.337. The
+- The band is tested on Linux with Claude Code 2.1.334 and 2.1.337. The
   tests of the mod also run on Windows in CI.
 - An emptied file stays in the scratchpad directory. The operating system can
   clear that directory after a restart.

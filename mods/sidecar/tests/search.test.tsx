@@ -17,7 +17,7 @@ const OPEN_DOC = `${FOLDER}/open.md`
 const WIN_DOC = 'C:\\U\\win.md'
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 
-// Four documents of the project that are not open, newest first: "Plan: ledger skill" (2026-12-07 14:03),
+// Four documents of the project that are not open, newest first: "Plan: band skill" (2026-12-07 14:03),
 // "Third" (2026-12-07 08:00), "Win" (C:\U\win.md, 2026-12-06 10:00), "Demo notes" (2026-12-05 09:00).
 // The tab "Open" stays open. The person clicks "+".
 // With `clock`, a `mock.clock` of the test gives the time.
@@ -26,7 +26,7 @@ async function menu($: Engine, on: On, view = pane(100), clock?: MockClock) {
   const seen = engine(on, files, true, clock !== undefined)
   const shows: [string, string, number][] = [
     [NOTES_DOC, 'Demo notes', at(5, 9)], [WIN_DOC, 'Win', at(6, 10)], [THIRD_DOC, 'Third', at(7, 8)],
-    [PLAN_DOC, 'Plan: ledger skill', at(7, 14, 3)], [OPEN_DOC, 'Open', at(7, 15)],
+    [PLAN_DOC, 'Plan: band skill', at(7, 14, 3)], [OPEN_DOC, 'Open', at(7, 15)],
   ]
   for (const [path, title, now] of shows) {
     if (clock) await clock.set(now)
@@ -69,7 +69,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     expect(await fieldOf(ui)).toMatchObject({ label: 'Search', value: '' })
     const order = keysOf((await ui.drawn()) as Drawn)
     expect(order.indexOf('Input search')).toBeLessThan(order.findIndex(key => key.startsWith('Client pick ')))
-    expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win', 'Demo notes'])
+    expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
     await ui.unmount()
   })
 
@@ -86,7 +86,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     const { ui } = await menu($, on, view)
     await ring($, 'search')
     await typeText(ui, 'i')
-    expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win', 'Demo notes'])
+    expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
     await typeText(ui, 'in', 'submit')
     expect(await inView(ui)).toEqual(['Win'])
     expect(await ui.find({ type: 'Input' })).toBeUndefined()
@@ -140,7 +140,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     expect(await titlesOf(ui)).toEqual([])
     expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.text).toBe('No documents match your search')
     await typeText(ui, '')
-    expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win'])
+    expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win'])
     await ui.unmount()
   })
 }
@@ -159,23 +159,23 @@ test('C35: a row stays when its title, its path as shown, or its date as shown c
   const { ui } = await menu($, on)
   await ring($, 'search')
   const cases: [string, string[]][] = [
-    ['plan', ['Plan: ledger skill']],
+    ['plan', ['Plan: band skill']],
     ['DEMO', ['Demo notes']],
-    ['~/.claude', ['Plan: ledger skill', 'Third', 'Demo notes']],
-    ['2026-12-07', ['Plan: ledger skill', 'Third']],
+    ['~/.claude', ['Plan: band skill', 'Third', 'Demo notes']],
+    ['2026-12-07', ['Plan: band skill', 'Third']],
     ['C:\\U', ['Win']],
     ['c:\\u', ['Win']],
     // Only the title, only the path, only the date.
-    ['skill', ['Plan: ledger skill']],
+    ['skill', ['Plan: band skill']],
     ['win.md', ['Win']],
     ['12-06', ['Win']],
-    ['14:03', ['Plan: ledger skill']],
+    ['14:03', ['Plan: band skill']],
     // A space at the start counts.
-    [' ledger', ['Plan: ledger skill']],
+    [' band', ['Plan: band skill']],
     // The text is not a pattern.
-    ['.', ['Plan: ledger skill', 'Third', 'Win', 'Demo notes']],
+    ['.', ['Plan: band skill', 'Third', 'Win', 'Demo notes']],
     ['p.*', []],
-    ['', ['Plan: ledger skill', 'Third', 'Win', 'Demo notes']],
+    ['', ['Plan: band skill', 'Third', 'Win', 'Demo notes']],
   ]
   for (const [text, titles] of cases) {
     await typeText(ui, text)
@@ -212,7 +212,7 @@ test('C34: each open of the menu starts with no text', async ($, on) => {
   await press(ui, OPEN_DOC)
   await press(ui, 'pick')
   expect(await fieldOf(ui)).toMatchObject({ value: '' })
-  expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win', 'Demo notes'])
+  expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
   // Enter on "+" opens it again too.
   await ring($, 'search')
   await typeText(ui, 'zzz')
@@ -232,7 +232,7 @@ test('C34: an open of the menu after an Enter that showed the text again starts 
   await press(ui, OPEN_DOC)
   await press(ui, 'pick')
   expect(await fieldOf(ui)).toMatchObject({ value: '' })
-  expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win', 'Demo notes'])
+  expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
   await ui.unmount()
 })
 
@@ -254,7 +254,7 @@ test('C33: /clear with no tab, /sidecar with no tab, and open_pane open the menu
     expect([name, await titlesOf(ui)]).toEqual([name, []])
     await open()
     expect([name, await fieldOf(ui)]).toMatchObject([name, { value: '' }])
-    expect([name, await titlesOf(ui)]).toEqual([name, ['Open', 'Plan: ledger skill', 'Third', 'Win', 'Demo notes']])
+    expect([name, await titlesOf(ui)]).toEqual([name, ['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes']])
   }
   await ui.unmount()
 })
@@ -263,11 +263,11 @@ test('C37: Down and Tab from the field go to the first row, Up on the first row 
   const { ui } = await menu($, on, fullPane(100))
   await ring($, 'search')
   await typeText(ui, 'e')
-  expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Demo notes'])
+  expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Demo notes'])
   // Down or Tab in the field: Claude Code moves the ring to the stop of the rows. The first row is chosen.
   await ring($, 'keys-rows')
   const chosen = async () => (await rowsOf(ui)).filter(row => row.background === '#3d3558').map(row => row.cells[0])
-  expect(await chosen()).toEqual(['Plan: ledger skill'])
+  expect(await chosen()).toEqual(['Plan: band skill'])
   await stopKey(ui, 'down', 'keys-rows')
   await stopKey(ui, 'down', 'keys-rows')
   expect(await chosen()).toEqual(['Demo notes'])
@@ -276,10 +276,10 @@ test('C37: Down and Tab from the field go to the first row, Up on the first row 
   expect(await chosen()).toEqual(['Demo notes'])
   await stopKey(ui, 'up', 'keys-rows')
   await stopKey(ui, 'up', 'keys-rows')
-  expect(await chosen()).toEqual(['Plan: ledger skill'])
+  expect(await chosen()).toEqual(['Plan: band skill'])
   // Up on the first row: the mod asks for the field, and Claude Code moves the ring there. No row is chosen.
   await stopKey(ui, 'up', 'keys-rows')
-  expect(await chosen()).toEqual(['Plan: ledger skill'])
+  expect(await chosen()).toEqual(['Plan: band skill'])
   await ring($, 'search')
   expect(await chosen()).toEqual([])
   // Enter on a row opens the row that shows there: the third row that shows is "Demo notes".

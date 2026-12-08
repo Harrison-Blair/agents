@@ -1,4 +1,4 @@
-// The task-line rules of the ledger, the plan that a list file names, the `## Tasks` section of a plan, the columns
+// The task-line rules of the band, the plan that a list file names, the `## Tasks` section of a plan, the columns
 // of the band, and the count of the tasks of a plan. This module has no Claude Code part.
 // The module of the show handler of the sidecar part imports the count.
 

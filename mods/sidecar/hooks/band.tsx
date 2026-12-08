@@ -6,21 +6,21 @@ import type { List, Row } from './list'
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
 const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 
-// The ledger folder, the folder `ledger` in the scratchpad directory of the session, and the separator of the paths
+// The band folder, the folder `band` in the scratchpad directory of the session, and the separator of the paths
 // of the session: a backslash on Windows.
-function ledgerOf(scratchpadDir: string) {
+function bandOf(scratchpadDir: string) {
   const separator = scratchpadDir.includes('\\') ? '\\' : '/'
-  return { folder: `${scratchpadDir}${separator}ledger`, separator }
+  return { folder: `${scratchpadDir}${separator}band`, separator }
 }
 
-// The lists of the last read, the ledger folder of these lists ('' with no scratchpad), and whether a person is at the prompt (`session.start`).
+// The lists of the last read, the band folder of these lists ('' with no scratchpad), and whether a person is at the prompt (`session.start`).
 let lists: List[] = []
 let listsFolder = ''
 let isInteractive = false
 // Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
 let isCollapsed = false
 
-// Read each list file of the ledger folder. A file that cannot be read is skipped.
+// Read each list file of the band folder. A file that cannot be read is skipped.
 // A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
 async function readLists($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
   const entries = await $.fs.list(folder).catch(() => [])
@@ -42,10 +42,10 @@ async function readLists($: EngineInterface, { folder, separator }: { folder: st
 
 // Read the lists and keep the view. The first list comes in view. When the list in view goes away,
 // the next list in the sequence comes in view, else the list before it.
-// The ledger folder of the session changes at /clear and /resume: then the old lists go away before the read.
-async function readLedger($: EngineInterface) {
+// The band folder of the session changes at /clear and /resume: then the old lists go away before the read.
+async function readBand($: EngineInterface) {
   const { scratchpadDir } = await $.session.info()
-  const { folder, separator } = scratchpadDir ? ledgerOf(scratchpadDir) : { folder: '', separator: '' }
+  const { folder, separator } = scratchpadDir ? bandOf(scratchpadDir) : { folder: '', separator: '' }
   if (folder !== listsFolder) {
     listsFolder = folder
     lists = []
@@ -199,23 +199,23 @@ function bodyOf(parts: Parts, list: List, lines: number, columns: number) {
   return body
 }
 
-// The ledger step of `session.start`. The entry module calls it after `next`.
-export async function startLedger($: EngineInterface, e: SessionStartInput) {
+// The band step of `session.start`. The entry module calls it after `next`.
+export async function startBand($: EngineInterface, e: SessionStartInput) {
   isInteractive = e.isInteractive
   if (isInteractive) {
-    $.clock.every(1000, () => readLedger($))
-    await readLedger($)
+    $.clock.every(1000, () => readBand($))
+    await readBand($)
   }
 }
 
-// The ledger step of `session.load`. The entry module calls it after `next`.
-// /clear and /resume can bind a conversation with a different ledger folder. The read after the load finds it.
-export async function loadLedger($: EngineInterface) {
-  if (isInteractive) await readLedger($)
+// The band step of `session.load`. The entry module calls it after `next`.
+// /clear and /resume can bind a conversation with a different band folder. The read after the load finds it.
+export async function loadBand($: EngineInterface) {
+  if (isInteractive) await readBand($)
 }
 
-// The handlers of the ledger for the events that only the ledger uses.
-export function registerLedger(on: On) {
+// The handlers of the band for the events that only the band uses.
+export function registerBand(on: On) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     isCollapsed = e.props.isCollapsed
     // The frame and its bottom border take 2 lines. The rest is the body.

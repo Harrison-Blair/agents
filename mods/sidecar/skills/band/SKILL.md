@@ -1,11 +1,11 @@
 ---
-name: ledger
+name: band
 description: Show task lists above the prompt of the user. Use before work of 3 or more steps, or when the user or a skill asks for a task list.
 ---
 
-# Ledger
+# Band
 
-The mod `sidecar` shows task lists above the prompt of the user. Each list is a Markdown file in the folder `ledger` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
+The mod `sidecar` shows task lists above the prompt of the user. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
 
 - When the session has no scratchpad directory, make no list.
 - Make a list when the user or a skill tells you to. Also make a list for work of 3 or more steps.
