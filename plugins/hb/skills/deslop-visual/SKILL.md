@@ -34,19 +34,22 @@ For the words of the text in a visual, use the skill [deslop-writing](../deslop-
 ## Procedure
 
 1. Find the area of each input file. Read the list of each area.
-2. Find the design source of the project. A design source is a color file, a theme file, a token file, brand colors, a template, or other pages of the project. Read it. Do not change it.
+2. Find the design source of the project. A design source is a file, a page, or an instruction, other than the input file, that the project or the user prescribes. Examples are a color file, a theme file, a token file, brand colors, a template, and other pages of the project. The values that the input file has now, such as its own CSS variables, are not a design source. Read the design source. Do not change it.
 3. Find each sign with the column "How to find it".
    - When the column gives a limit, a count at or above the limit is a sign. A count below the limit is not a sign.
    - When the column says "Only in the rendered result", render the file and look at the result.
-   - When you cannot render the file, report each such row as not checked.
+   - When you cannot render the file, give one line "Not checked:" for each such row. Do not ask the user about it.
 4. Compare each sign with the column "Leave it when" and with the design source.
    - Leave a sign when its case matches "Leave it when".
    - Leave a value that the design source prescribes. That value is not a sign.
    - Give one line "Left:" for each sign that you leave.
 5. Fix each other sign, also when it is the only sign in the input.
    - Take each new value from the design source: a color, a font, a radius, a spacing, or a layout of other pages.
+   - Do not take a new value from the input file.
    - Do not add a name, a number, or another fact that you did not read in this session. When a fix needs such a fact, keep the item and mark it.
-6. When the project has no design source, make two directions from the subject of the input. Each direction gives the colors and the type.
+6. A fix can need a value that the design source does not give. An example is a font in a project that has only a color file. When the project has no design source, each new value is such a value.
+   - Keep each value that the design source gives.
+   - Make two directions from the subject of the input. Each direction gives only the missing values, such as the colors, the type, or the radii.
    - Ask the user one time which direction to use.
    - Before the answer, fix only the signs that need no new value.
    - After the answer, apply the selected direction.
@@ -59,7 +62,7 @@ For the words of the text in a visual, use the skill [deslop-writing](../deslop-
 3. When you did not read enough to know, keep the item. Give it one line "Marked:" with one question.
 4. Take each new label from the code or the document.
 5. In a diagram of text characters, count the width of each line in display columns. A wide character, such as an emoji, takes 2 display columns. Each border of a box must be in the same display column on each line.
-6. When the renderer of the diagram source is available, render the source.
+6. When the renderer of the diagram source is available, render the source. When it is not available, give one line "Not checked:" for each row that needs the render.
 
 ## Files that you cannot edit
 
@@ -68,11 +71,14 @@ Report each sign, its place, and its fix.
 
 ## Output
 
-- Edit each input file in place. Give the list of the changed files.
+- Edit each input file in place.
+- Give the names of the changed files. Do not list the edits in each file.
+- Give the list of the edits only when the user asks for it.
 - Give one line for each marked item: `Marked: <the item>. <what you did not read>. <the one question>`
-- Give one line for each sign that you left: `Left: <the sign and its place>. <the reason>`
+- Give one line for each sign that you found and left: `Left: <the sign and its place>. <the reason>`
+- A sign is an item that matches a row of a list. Do not give a line "Left:" for an item that matches no row, or for a count below the limit of its row.
+- Give one line for each row that you could not check: `Not checked: <the row and its place>. <the reason>`
 - When the input has no sign, do not change it. Say so in one line.
-- Give the full list of the changes only when the user asks for it.
 
 ## Samples
 
