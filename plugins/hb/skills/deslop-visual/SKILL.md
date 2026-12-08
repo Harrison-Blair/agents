@@ -28,8 +28,8 @@ Do not say who or what made the input. Do not try to pass a detector tool.
 Use the list of each area of the input. One input can have more than one area. For example, a dashboard page uses the lists for interfaces and for charts.
 
 This skill owns the layout, the colors, the type, the shapes, and the images.
-For a document, and for the formatting of text in each area, use `deslop-writing/references/formatting.md`.
-For the words of the text in a visual, use the skill `deslop-writing`.
+For a document, and for the formatting of text in each area, use [deslop-writing/references/formatting.md](../deslop-writing/references/formatting.md).
+For the words of the text in a visual, use the skill [deslop-writing](../deslop-writing/SKILL.md).
 
 ## Procedure
 
