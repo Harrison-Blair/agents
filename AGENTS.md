@@ -117,17 +117,19 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `actions.ts`: the tab actions.
 - `focus.ts`: the keyboard focus of the pane.
 - `tool.ts`: the tools `show` and `tabs`.
-- `pane.tsx`: the drawing of the pane and the posts of its `Client` elements.
+- `pane.tsx`: the drawing of the pane, the plan table, and the posts of its `Client` elements.
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
 
 A module imports only the modules that are before it in this sequence:
 `helpers.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `register.tsx`.
-`tool.ts` and `pane.tsx` do not import each other.
+`tool.ts` and `pane.tsx` do not import each other. `pane.tsx` also imports `./list`.
 Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
 The ledger part of `sidecar` is in `mods/sidecar/hooks/ledger.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the ledger and the count of the tasks of a plan.
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
-The band and the count of the tool `show` use the one task-line rule and the one section rule of `list.ts`.
+It also contains the mark and the style of each row state.
+The band, the plan table of the pane, and the count of the tool `show` use the one task-line rule of `list.ts`.
+They also use the one section rule of `list.ts`.
 `list.ts` imports nothing. `ledger.tsx` imports only `claude-code` and `./list`.
 Only `register.tsx` imports `ledger.tsx`.
 The module of the show handler imports the count of the tasks of a plan from `./list`.

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, columnsOf, dialogOf, isListFile, labelOf, moreTexts, namesOf, nextHidden, parse, partOf, planOf } from './list'
-import type { List, Mark, Row } from './list'
+import { byFile, columnsOf, dialogOf, isListFile, labelOf, MARKS, moreTexts, namesOf, nextHidden, parse, partOf, planOf } from './list'
+import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
 const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
@@ -63,14 +63,6 @@ async function readLedger($: EngineInterface) {
   if (JSON.stringify(found) === JSON.stringify(lists)) return
   lists = found
   $.ui.invalidate('ui.render')
-}
-
-// The mark of each state, and the style of its row. The whole row of a task in progress is yellow and bold. The whole
-// row of a done task is green; its text, agent, and model are struck through, and its mark is not.
-const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }> = {
-  done: { glyph: '✔', color: 'success', bold: false, strikethrough: true },
-  doing: { glyph: '●', color: 'warning', bold: true, strikethrough: false },
-  open: { glyph: '□', bold: false, strikethrough: false },
 }
 
 // The Texts of the frame above a dialog, or undefined with no list or a collapsed band.

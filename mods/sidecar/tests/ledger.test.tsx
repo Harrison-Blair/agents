@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { DIR, LEDGER, normal, standIn } from './helpers'
+import { DIR, LEDGER, normal, pane, scroll, show, standIn, topOf } from './helpers'
 import { columnsOf, cellsOf, cutTo, parse, planOf, planRows, sectionOf } from '../hooks/list.ts'
 import type { Entry } from './helpers'
 
@@ -2123,4 +2123,251 @@ test('T1 fix 1: the strikethrough of a done row is only on its values; each blan
     expect(row.slice(row.indexOf('S'), row.lastIndexOf('S') + 1)).toMatch(/^S[Ss]*SccS[Ss]*S$/)
     await frame.unmount()
   }
+})
+
+// Task T3: the plan table of the pane. A tab whose title starts with "Plan: " draws the task lines of its `## Tasks`
+// section as a table with no borders, in the columns and styles of the band, below the heading `## Tasks`.
+
+// The Boxes of a drawn tree whose key matches `keys`, in the order of the tree.
+function boxesOf(node: unknown, keys: RegExp): Node[] {
+  if (!node || typeof node !== 'object') return []
+  const { type, props = {}, children = [] } = node as Node
+  const own = type === 'Box' && typeof props.key === 'string' && keys.test(props.key) ? [node as Node] : []
+  return [...own, ...children.flatMap(child => boxesOf(child, keys))]
+}
+
+// The lines of the plan table of a pane, laid in `width` columns: the text, and the paint map (see paintOf).
+async function tableOf(ui: { drawn: () => Promise<unknown> }, width: number) {
+  const lines = boxesOf(await ui.drawn(), /^(header|task \d+)$/)
+  return { text: lines.map(line => lay(line, width)), paint: lines.map(line => lay(paintOf(line), width)) }
+}
+
+// The row lines of a band, laid in `columns` columns, with no borders: the text and the paint map.
+async function bandRowsOf(ui: Band, columns: number) {
+  const lines = (((await ui.drawn()) as Node).children ?? []).slice(1, -1)
+  return { text: lines.map(line => lay(line, columns).slice(2, -2)), paint: lines.map(line => lay(paintOf(line), columns).slice(2, -2)) }
+}
+
+// The Box of a drawn tree that holds the Box with the key `key`.
+function parentOf(node: unknown, key: string): Node | undefined {
+  if (!node || typeof node !== 'object') return undefined
+  const children = (node as Node).children ?? []
+  if (children.some(child => (child as Node | null)?.props?.key === key)) return node as Node
+  for (const child of children) {
+    const found = parentOf(child, key)
+    if (found) return found
+  }
+  return undefined
+}
+
+// The texts of the Markdown parts of a pane, in their order.
+async function markdownsOf(ui: { findAll: (query: { type: 'Markdown' }) => Promise<{ props: Record<string, unknown> }[]> }) {
+  return (await ui.findAll({ type: 'Markdown' })).map(one => one.props.text)
+}
+
+type PaneUi = Mounted<'terminal', 'Pane'>
+
+// A pane with the plan in a tab "Plan: Demo", and a band whose list file names the plan. The table has `width` columns,
+// and the band the same inner width: its borders take 4 more columns.
+async function tableAndBand($: Engine, on: On, plan: string, width: number, title = 'Plan: Demo') {
+  const { seen, clock } = engine(on, { [PLAN_PATH]: plan, [`${LEDGER}/list.md`]: `# Plan list\nplan: ${PLAN_PATH}\n` })
+  await started($)
+  return { ...(await drawPlan($, seen, plan, width, title)), seen, clock }
+}
+
+// A show of the plan with a new text or title, then the pane and the band of `tableAndBand`.
+async function drawPlan($: Engine, seen: { files: Record<string, Entry> }, plan: string, width: number, title = 'Plan: Demo') {
+  seen.files[PLAN_PATH] = plan
+  await show($, PLAN_PATH, title)
+  const ui = (await $.ui.mount(pane(width + 3))) as PaneUi
+  const bandUi = await $.ui.mount(band(40, width + 4))
+  const rows = await bandRowsOf(bandUi, width + 4)
+  await bandUi.unmount()
+  return { ui, rows }
+}
+
+// A line of a table of `width` columns, with an agent column of `agent` cells and a model column of `model` cells.
+// 1 cell is before each of the two columns.
+function tableLine(width: number, agent: number, model: number, values: [string, string?, string?]) {
+  const [task, agentText = '', modelText = ''] = values
+  return task.padEnd(width - agent - model - 2) + ' ' + agentText.padEnd(agent) + ' ' + modelText.padEnd(model)
+}
+
+const DEMO = [
+  '# Plan: demo', '', '## Overview', '', 'Text.', '',
+  '## Tasks', '',
+  '- [x] T1 Band :: builder-band (opus-5-5)',
+  '  - [x] Review round 1 :: review-band-1 (gpt-6.1-sol)',
+  '- [~] T2 Pane :: builder-pane (opus-5-5)',
+  '- [ ] T3 Table :: builder-pane (opus-5-5)',
+  '', '## Delivery', '', 'More text.', '',
+].join('\n')
+
+test('T3 R14: a plan tab draws a dim header row and one row for each task line, in the columns of the band', async ($, on) => {
+  const { ui, rows } = await tableAndBand($, on, DEMO, 60)
+  const table = await tableOf(ui, 60)
+  // 60 columns: the cap of the agent and model columns is 30. "builder-band" and "review-band-1" (13) and the model
+  // "gpt-6.1-sol" (11) fit.
+  const line = (task: string, agent?: string, model?: string) => tableLine(60, 13, 11, [task, agent, model])
+  expect(table.text).toEqual([
+    line('  Task', 'Agent', 'Model'),
+    line('✔ T1 Band', 'builder-band', 'opus-5-5'),
+    line('  ✔ Review round 1', 'review-band-1', 'gpt-6.1-sol'),
+    line('● T2 Pane', 'builder-pane', 'opus-5-5'),
+    line('□ T3 Table', 'builder-pane', 'opus-5-5'),
+  ])
+  // The rows are the rows of the band, with the same styles, and the header is dim.
+  expect(table.text.slice(1)).toEqual(rows.text)
+  expect(table.paint.slice(1)).toEqual(rows.paint)
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(['Task', 'Agent', 'Model'].map(text => texts.find(one => one.text === text)?.props.dimColor)).toEqual([true, true, true])
+  // The text up to the heading `## Tasks` and the text after the section draw as Markdown.
+  // The section has only blank lines besides its task lines: no Markdown is between the table and the text after it.
+  expect(await markdownsOf(ui)).toEqual(['# Plan: demo\n\n## Overview\n\nText.\n\n## Tasks', '## Delivery\n\nMore text.\n'])
+  await ui.unmount()
+})
+
+test('T3 C19: a tab "Plan: x" with "## Tasks" draws the table; a tab with another title draws the plain Markdown', async ($, on) => {
+  const { ui: first, seen } = await tableAndBand($, on, DEMO, 60, 'Plan: x')
+  expect((await tableOf(first, 60)).text.length).toBe(5)
+  await first.unmount()
+  for (const title of ['Notes', 'plan: x', 'Plan x', 'Plan:x', ' Plan: x']) {
+    const { ui } = await drawPlan($, seen, DEMO, 60, title)
+    expect([title, (await tableOf(ui, 60)).text]).toEqual([title, []])
+    expect([title, await markdownsOf(ui)]).toEqual([title, [DEMO]])
+    await ui.unmount()
+  }
+})
+
+test('T3 R14: a plan with no section "## Tasks" draws as today; a section at the end draws no empty Markdown after the table', async ($, on) => {
+  const plain = await tableAndBand($, on, '# Plan\n\n## Overview\n- [ ] Not a row\n', 60)
+  expect([(await tableOf(plain.ui, 60)).text, await markdownsOf(plain.ui)]).toEqual([[], ['# Plan\n\n## Overview\n- [ ] Not a row\n']])
+  await plain.ui.unmount()
+  const { ui } = await drawPlan($, plain.seen, '## Tasks\n- [ ] T1 :: a\n', 60)
+  expect([(await tableOf(ui, 60)).text.length, await markdownsOf(ui)]).toEqual([2, ['## Tasks']])
+  await ui.unmount()
+})
+
+test('T3 C20: the lines of the section that are not task lines draw as Markdown below the table, in their order', async ($, on) => {
+  const plan = [
+    '## Tasks', '- [ ] T1 First :: builder-1 (opus-5-5)', 'Text between.', '- [ ]  ', '- [ ] T2 Second', '',
+    '| A | B |', '| - | - |', '| a | b |', '', '## After', 'End.',
+  ].join('\n')
+  const { ui } = await tableAndBand($, on, plan, 60)
+  const line = (task: string, agent?: string, model?: string) => tableLine(60, 9, 8, [task, agent, model])
+  expect((await tableOf(ui, 60)).text).toEqual([line('  Task', 'Agent', 'Model'), line('□ T1 First', 'builder-1', 'opus-5-5'), line('□ T2 Second')])
+  // A task line with blank text is no row: it draws as Markdown too.
+  expect(await markdownsOf(ui)).toEqual(['## Tasks', 'Text between.\n- [ ]  \n\n| A | B |\n| - | - |\n| a | b |\n', '## After\nEnd.'])
+  // The Markdown of the section is below the table, and the text after the section is below it.
+  const body = parentOf(await ui.drawn(), 'header') as Node
+  expect((body.children ?? []).map(child => ((child as Node).type === 'Box' ? String((child as Node).props?.key) : (child as Node).type))).toEqual([
+    'Markdown', 'header', 'task 0', 'task 1', 'Markdown', 'Markdown',
+  ])
+  await ui.unmount()
+})
+
+test('T3 C1, C2: the rows of the table have the styles of the band: in progress yellow and bold, done green and struck through with the mark not struck, open plain, no dim', async ($, on) => {
+  const plan = '## Tasks\n- [~] T1 Build :: builder-1 (opus-5-5)\n- [x] T2 Check :: review-1 (gpt-6.1-sol)\n- [ ] T3 Wait :: builder-2 (opus-5-5)\n'
+  const { ui, rows } = await tableAndBand($, on, plan, 70)
+  const table = await tableOf(ui, 70)
+  expect(table.text.slice(1)).toEqual(rows.text)
+  expect(table.paint.slice(1)).toEqual(rows.paint)
+  const texts = await ui.findAll({ type: 'Text' })
+  const props = (text: string) => texts.filter(one => one.text === text).map(one => one.props)
+  for (const one of [props('●')[0], props('T1 Build')[0], props('builder-1')[0], props('opus-5-5')[0]]) expect(one).toMatchObject({ color: 'warning', bold: true })
+  expect(props('✔')[0]).toMatchObject({ color: 'success' })
+  expect(props('✔')[0]?.strikethrough).not.toBe(true)
+  for (const one of [props('T2 Check')[0], props('review-1')[0], props('gpt-6.1-sol')[0]]) expect(one).toMatchObject({ color: 'success', strikethrough: true, bold: false })
+  for (const one of [props('□')[0], props('T3 Wait')[0], props('builder-2')[0]]) expect([one?.color, one?.strikethrough === true, one?.bold === true]).toEqual([undefined, false, false])
+  // Only the header is dim.
+  const dim = boxesOf(await ui.drawn(), /^task \d+$/).flatMap(line => JSON.stringify(line).match(/"dimColor":true/g) ?? [])
+  expect(dim).toEqual([])
+  // The strikethrough of a done row is only on its values: the blank cells between them are spaces with a color.
+  const done = table.paint[2] as string
+  expect(done.slice(done.indexOf('S'), done.lastIndexOf('S') + 1).split(/c+/).length).toBe(3)
+  expect(done.slice(done.indexOf('S'))).not.toContain(' ')
+  await ui.unmount()
+})
+
+test('T3 C4: agents of 10 and 13 cells and a row with no note: each column starts at the same cell in each row, also after a scroll', async ($, on) => {
+  on('ui.scroll', () => ({}))
+  const lines = ['## Tasks']
+  for (let n = 1; n <= 30; n++) lines.push(`- [ ] Task ${n}${n === 1 ? ' :: review-band-1 (gpt-6.1-sol)' : n === 2 ? '' : ' :: builder-12 (opus-5-5)'}`)
+  const { ui, rows } = await tableAndBand($, on, lines.join('\n'), 60)
+  const before = await tableOf(ui, 60)
+  expect(before.text.slice(1)).toEqual(rows.text)
+  const line = (task: string, agent?: string, model?: string) => tableLine(60, 13, 11, [task, agent, model])
+  expect(before.text.slice(0, 4)).toEqual([
+    line('  Task', 'Agent', 'Model'), line('□ Task 1', 'review-band-1', 'gpt-6.1-sol'), line('□ Task 2'), line('□ Task 3', 'builder-12', 'opus-5-5'),
+  ])
+  // The rows in view after a scroll have only agents of 10 cells: the columns keep their cells.
+  await ui.post({ rows: 40 }, { in: 'pane-ruler' })
+  await scroll($, 20)
+  expect(await topOf(ui)).toBe(20)
+  expect(await tableOf(ui, 60)).toEqual(before)
+  await ui.unmount()
+})
+
+test('T3 C6, R7: the note split and the cap of the band: half of the width of the table', async ($, on) => {
+  const plan = ['## Tasks', '- [ ] a :: builder-1 (opus-5-5)', '- [ ] b :: builder-1', '- [ ] c :: a (b) (c)', '- [ ] d :: a ()', '- [ ] e :: an-agent-with-a-long-name (a-long-model-name)'].join('\n')
+  const { ui, seen } = await tableAndBand($, on, plan, 60)
+  // 60 columns: the cap is 30. The agent column keeps 15 cells (half of the cap); the model column gets 14.
+  const line = (task: string, agent?: string, model?: string) => tableLine(60, 15, 14, [task, agent, model])
+  expect((await tableOf(ui, 60)).text).toEqual([
+    line('  Task', 'Agent', 'Model'),
+    line('□ a', 'builder-1', 'opus-5-5'),
+    line('□ b', 'builder-1'),
+    line('□ c', 'a (b)', 'c'),
+    line('□ d', 'a ()'),
+    line('□ e', 'an-agent-with-…', 'a-long-model-…'),
+  ])
+  await ui.unmount()
+  for (const width of [60, 30]) {
+    const drawn = await drawPlan($, seen, plan, width)
+    const table = await tableOf(drawn.ui, width)
+    expect([width, table.text.slice(1)]).toEqual([width, drawn.rows.text])
+    expect([width, table.paint.slice(1)]).toEqual([width, drawn.rows.paint])
+    await drawn.ui.unmount()
+  }
+})
+
+test('T3 C11, D5: a "## Tasks" in a code example does not count; the real section counts, and "### T1" in it stays in it', async ($, on) => {
+  const plan = [
+    '# Plan', '', '````markdown', '```', '## Tasks', '- [ ] Example row', '```', '````', '',
+    // A line of both fence characters does not close a fence, as in mermaid-render (C23).
+    '```text', '```~~~', '## Tasks', '- [ ] Code row', '```', '',
+    '## Tasks', '', '### T1', '- [ ] Real row :: builder-1 (opus-5-5)', '```', '- [ ] Row in code', '```', '', '## Next', '',
+  ].join('\n')
+  const { ui, rows } = await tableAndBand($, on, plan, 60)
+  const table = await tableOf(ui, 60)
+  const line = (task: string, agent?: string, model?: string) => tableLine(60, 9, 8, [task, agent, model])
+  expect(table.text).toEqual([line('  Task', 'Agent', 'Model'), line('□ Real row', 'builder-1', 'opus-5-5')])
+  expect(table.text.slice(1)).toEqual(rows.text)
+  const markdowns = await markdownsOf(ui)
+  expect(markdowns[0]).toBe(plan.slice(0, plan.indexOf('\n\n### T1')))
+  expect(markdowns.slice(1)).toEqual(['\n### T1\n```\n- [ ] Row in code\n```\n', '## Next\n'])
+  await ui.unmount()
+})
+
+test('T3 C15: a plan with CRLF line ends draws the same table and Markdown as with LF', async ($, on) => {
+  const lf = await tableAndBand($, on, DEMO, 60)
+  const expected = [await tableOf(lf.ui, 60), await markdownsOf(lf.ui)]
+  await lf.ui.unmount()
+  const crlf = await drawPlan($, lf.seen, DEMO.replaceAll('\n', '\r\n'), 60)
+  expect([await tableOf(crlf.ui, 60), await markdownsOf(crlf.ui)]).toEqual(expected)
+  expect((await tableOf(crlf.ui, 60)).text.slice(1)).toEqual(crlf.rows.text)
+  await crlf.ui.unmount()
+})
+
+test('T3 C21: a different program changes a row of the plan in view: the table shows it within 1 second', async ($, on) => {
+  const { ui, seen, clock } = await tableAndBand($, on, DEMO, 60)
+  seen.files[PLAN_PATH] = DEMO.replace('- [ ] T3 Table', '- [~] T3 Table')
+  await clock.advance(999)
+  const line = (task: string) => tableLine(60, 13, 11, [task, 'builder-pane', 'opus-5-5'])
+  expect((await tableOf(ui, 60)).text[4]).toBe(line('□ T3 Table'))
+  await clock.advance(1)
+  expect((await tableOf(ui, 60)).text[4]).toBe(line('● T3 Table'))
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts.find(one => one.text === 'T3 Table')?.props).toMatchObject({ color: 'warning', bold: true })
+  await ui.unmount()
 })
