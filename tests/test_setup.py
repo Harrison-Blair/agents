@@ -134,7 +134,6 @@ esac
 PLUGIN_SKILLS = (
     "agnostic-skill", "asd-ste100", "elicit", "gh-summarize-pr", "guru-patterns",
     "guru-refactor", "herdr-use", "interrogate", "mermaid", "orchestrate",
-    "sketchboard",
 )
 
 
