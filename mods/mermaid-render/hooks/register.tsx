@@ -51,8 +51,8 @@ async function displayAt($: EngineInterface, text: string, columns: number) {
   return text
 }
 
-// A fence is 3 or more backticks or tildes after any indent. It closes only at a fence of the same character that is
-// at least as long, after any indent, with nothing after it but spaces.
+// A fence is 3 or more backticks or tildes after any indent. It closes only at a line of any indent, then only the
+// character of the fence, at least as many as the fence has, then only blank characters.
 const fence = /^\s*(`{3,}|~{3,})/
 // A heading: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line.
 const heading = /^ {0,3}(#{1,6})(?: (.*))?$/
@@ -232,7 +232,8 @@ function partsOf(text: string, columns: number) {
     const line = lines[i] ?? ''
     const mark = fence.exec(line)?.[1]
     if (open) {
-      if (mark && mark[0] === open[0] && mark.length >= open.length && /^\s*[`~]+ *$/.test(line)) open = ''
+      const close = /^\s*(`+|~+)\s*$/.exec(line)?.[1]
+      if (close && close[0] === open[0] && close.length >= open.length) open = ''
       out.push(line)
       continue
     }

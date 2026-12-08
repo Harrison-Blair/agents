@@ -554,11 +554,24 @@ test('C23: a fence after any indent, as under a list item, is a fence: a "#" lin
   expect(await partsOfDocument($, on, listed + '\n# After')).toEqual([listed, heading('After', 'BUA', -1)])
   // A close after a different indent, and with spaces after it, closes the fence.
   expect(await partsOfDocument($, on, '```\n# in\n      ```   \n# After')).toEqual(['```\n# in\n      ```   ', heading('After', 'BUA', -1)])
-  // Backticks after text open no fence. A tab after a close is not a space, so the fence stays open.
+  // Backticks after text open no fence. A tab after a close is a blank character, so the fence closes.
   expect(await partsOfDocument($, on, 'Text ```\n# After')).toEqual(['Text ```', heading('After', 'BUA', -1)])
-  expect(await partsOfDocument($, on, '```\n# in\n```\t\n# x')).toEqual(['```\n# in\n```\t\n# x'])
+  expect(await partsOfDocument($, on, '```\n# in\n```\t\n# x')).toEqual(['```\n# in\n```\t', heading('x', 'BUA', -1)])
   // Two backticks do not open a fence.
   expect(await partsOfDocument($, on, '``\n# After')).toEqual(['``', heading('After', 'BUA', -1)])
+})
+
+test('C23: a line of both fence characters does not close a fence, so a "#" line after it stays code', { plugins: [HOST] }, async ($, on) => {
+  const backticks = '```text\n```~~~\n# This stays in code\n```'
+  expect(await partsOfDocument($, on, backticks + '\n# After')).toEqual([backticks, heading('After', 'BUA', -1)])
+  const tildes = '~~~\n~~~```\n# This stays in code\n~~~'
+  expect(await partsOfDocument($, on, tildes + '\n# After')).toEqual([tildes, heading('After', 'BUA', -1)])
+  // A fence run after other text does not close the fence.
+  const after = '```\nx ```\n# in\n```'
+  expect(await partsOfDocument($, on, after + '\n# After')).toEqual([after, heading('After', 'BUA', -1)])
+  // A close of the fence character and then the other character is text too.
+  const mixed = '```\n````~\n# in\n```'
+  expect(await partsOfDocument($, on, mixed + '\n# After')).toEqual([mixed, heading('After', 'BUA', -1)])
 })
 
 test('C24: a heading shows its text with no inline marks, in the style of its level', { plugins: [HOST] }, async ($, on) => {
