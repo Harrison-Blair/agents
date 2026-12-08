@@ -103,6 +103,24 @@ function urlAt(cell: string, at: number) {
   return url ? { shown: url, target: url.startsWith('www.') ? `http://${url}` : url, length: url.length } : undefined
 }
 
+// The text of a heading with no marks: emphasis (`*x*`, `_x_`, `**x**`, `__x__`), strikethrough (`~~x~~`), code, and
+// links. The text in code stays as it is. An `_` inside a word is text.
+function headingTextOf(title: string) {
+  return title
+    .split(/(`[^`]+`)/)
+    .map((part, at) => {
+      if (at % 2 === 1) return part.slice(1, -1)
+      return part
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\*\*(?=\S)(.*?\S)\*\*/g, '$1')
+        .replace(/(^|\W)__(?=\S)(.*?\S)__(?!\w)/g, '$1$2')
+        .replace(/~~(?=\S)(.*?\S)~~/g, '$1')
+        .replace(/\*(?=\S)([^*]*?\S)\*/g, '$1')
+        .replace(/(^|\W)_(?=\S)([^_]*?\S)_(?!\w)/g, '$1$2')
+    })
+    .join('')
+}
+
 // The characters that show, with no marks.
 function shownOf(cell: string) {
   return tokensOf(cell).flatMap(token => ('char' in token ? [token.char] : []))
@@ -366,7 +384,7 @@ export const register: Register = on => {
         return (
           <Box key={String(at)} marginTop={part.isTight ? -1 : 0}>
             <Text bold underline={part.level === 1} color={part.level <= 2 ? 'suggestion' : undefined} dimColor={part.level >= 4}>
-              {shownOf(part.title).join('')}
+              {headingTextOf(part.title)}
             </Text>
           </Box>
         )
