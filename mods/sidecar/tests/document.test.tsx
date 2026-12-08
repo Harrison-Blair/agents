@@ -3,9 +3,9 @@ import type { On } from 'claude-code'
 import { FOLDER, PLAN, NOTES, pane, show, command, engine, partsOf, topOf, textOf, labelsOf, press, measured, scroll, START, standIn, nameOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
 
-// The ledger part of the mod at the start of an interactive session. The session has no scratchpad, so no list file:
-// the folder is empty. A test moves no time, so the timer of the ledger never comes due.
-function ledgerAtRest(on: On) {
+// The band part of the mod at the start of an interactive session. The session has no scratchpad, so no list file:
+// the folder is empty. A test moves no time, so the timer of the band never comes due.
+function bandAtRest(on: On) {
   on('clock.every', () => ({ deny: 'the test moves no time' }))
   on('fs.list', () => ({ value: [] }))
 }
@@ -367,7 +367,7 @@ test('the engine runs the command at once during a turn', async ($, on) => {
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
   on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/-home-u-app/s1.jsonl' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  ledgerAtRest(on)
+  bandAtRest(on)
   await $.session.start(START)
   expect(commands).toEqual([{ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true }])
 })
@@ -379,7 +379,7 @@ test('the tool description gives the procedure and the document folder of the pr
     // A subagent has its transcript below the session folder.
     '/home/u/projects/.claude/projects/-home-u-app/s1/subagents/a1.jsonl',
   ]
-  // Each start is a session of the next path. The sidecar part asks for the path before the start, the ledger part after it.
+  // Each start is a session of the next path. The sidecar part asks for the path before the start, the band part after it.
   let started = 0
   const descriptions: string[] = []
   on('session.info', () => ({ value: { transcriptPath: paths[started] } }))
@@ -392,7 +392,7 @@ test('the tool description gives the procedure and the document folder of the pr
     started += 1
     return { cwd: e.cwd }
   })
-  ledgerAtRest(on)
+  bandAtRest(on)
   for (const _ of paths) await $.session.start(START)
 
   expect(descriptions[0]).toContain('Procedure:')
