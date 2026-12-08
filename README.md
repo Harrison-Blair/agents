@@ -117,6 +117,13 @@ cell. A table that does not fit in the width with its least widths shows as
 one list for each row. The widths count
 characters, so a wide character, such as a Chinese character or an emoji,
 counts as one column.
+The component also gives each heading level its own style: level 1 is bold and
+underlined in the accent color of the theme, level 2 is bold in the accent
+color, level 3 is bold, and levels 4 to 6 are bold and dim. A heading shows its
+text with no inline marks, and the empty rows around it stay as Claude Code
+draws them. A heading has 1 to 6 `#` after at most 3 spaces, then a space or
+the end of the line. A `#` line in a code block is not a heading. Headings in
+the chat do not change.
 
 The plugin bundles Termaid 0.14.1 and its MIT license. It needs Python 3.9 or
 later (`python3` or `python` on PATH). On Windows the streaming hook also
