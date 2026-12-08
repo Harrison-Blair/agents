@@ -501,3 +501,86 @@ test('a wide table does not change on a surface that is not the terminal', { plu
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe(TABLE)
   await ui.unmount()
 })
+
+// The parts of a drawn document, from the top: a heading as its text, its style, and its top margin; each other part as
+// its Markdown text, or its type. The style is B bold, U underlined, A the accent of the theme, D dim.
+async function partsOfDocument($: Engine, on: On, text: string) {
+  const ui = await drawn($, on, 'terminal', text, 60)
+  const parts = elementsOf(await ui.drawn()).find(element => element.props?.rowGap === 1)?.children as Drawn[]
+  await ui.unmount()
+  return parts.map(part => {
+    // Claude Code draws no empty line at the start or the end of a Markdown.
+    if (part.type === 'Markdown') return (part.props?.text as string).replace(/^\n+|\n+$/g, '')
+    const title = part.children?.[0] as Drawn | undefined
+    // A heading part has a top margin. A table is a Box with no margin.
+    if (typeof part.props?.marginTop !== 'number' || title?.type !== 'Text') return part.type
+    const style = title.props ?? {}
+    const marks = `${style.bold ? 'B' : ''}${style.underline ? 'U' : ''}${style.color === 'suggestion' ? 'A' : ''}${style.dimColor ? 'D' : ''}`
+    return { heading: (title.children ?? []).join(''), style: marks, marginTop: part.props?.marginTop }
+  })
+}
+
+const heading = (text: string, style: string, marginTop = 0) => ({ heading: text, style, marginTop })
+
+test('C22: each heading level has its style: 1 bold, underlined, accent; 2 bold, accent; 3 bold; 4 to 6 bold and dim', { plugins: [HOST] }, async ($, on) => {
+  expect(await partsOfDocument($, on, '# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six')).toEqual([
+    heading('One', 'BUA'), heading('Two', 'BA'), heading('Three', 'B'), heading('Four', 'BD'), heading('Five', 'BD'), heading('Six', 'BD'),
+  ])
+})
+
+test('C22: "# T", "   ## T" and "## T ##" are headings; "#T", "####### T" and "    # T" are text', { plugins: [HOST] }, async ($, on) => {
+  expect(await partsOfDocument($, on, '# T1\n\n   ## T2\n\n## T3 ##\n\n## T4#\n\n#\n\n#T5\n\n####### T6\n\n    # T7')).toEqual([
+    heading('T1', 'BUA'), heading('T2', 'BA'), heading('T3', 'BA'), heading('T4#', 'BA'), heading('', 'BUA'),
+    '#T5\n\n####### T6\n\n    # T7',
+  ])
+})
+
+test('C23: a "#" line in a backtick or tilde fence is not a heading; a fence closes only at a fence of its character that is at least as long', { plugins: [HOST] }, async ($, on) => {
+  const text = [
+    '```', '# a', '```',
+    '~~~', '# b', '```', '# c', '~~~',
+    '````', '```', '# d', '````',
+    '```', '``` x', '# e', '```',
+    '   ~~~', '# f', '   ~~~',
+    '# g',
+  ].join('\n')
+  const parts = await partsOfDocument($, on, text)
+  expect(parts.slice(1)).toEqual([heading('g', 'BUA', -1)])
+  expect(parts[0]).toBe(text.slice(0, text.lastIndexOf('\n# g')))
+})
+
+test('C23: a line of 4 spaces and three backticks, or of two backticks, does not open a fence, so a heading below it has its style', { plugins: [HOST] }, async ($, on) => {
+  expect(await partsOfDocument($, on, 'Text.\n\n    ```\n\n# After')).toEqual(['Text.\n\n    ```', heading('After', 'BUA')])
+  // Two backticks do not open a fence either.
+  expect(await partsOfDocument($, on, '``\n# After')).toEqual(['``', heading('After', 'BUA', -1)])
+})
+
+test('C24: a heading shows its text with no inline marks, in the style of its level', { plugins: [HOST] }, async ($, on) => {
+  expect(await partsOfDocument($, on, '## Use `code` and **bold**\n\n#### A [link](https://x.y) here')).toEqual([
+    heading('Use code and bold', 'BA'), heading('A link here', 'BD'),
+  ])
+})
+
+test('C25: one empty row below each heading; none above a heading directly below text, a list or a code block; one below a quote or a table', { plugins: [HOST] }, async ($, on) => {
+  // The column has one empty row between its parts. A margin of -1 takes that row away.
+  expect(await partsOfDocument($, on, '# H\nText below.\n## H2\n### H3')).toEqual([
+    heading('H', 'BUA'), 'Text below.', heading('H2', 'BA', -1), heading('H3', 'B'),
+  ])
+  expect(await partsOfDocument($, on, 'Text.\n\n## H')).toEqual(['Text.', heading('H', 'BA')])
+  expect(await partsOfDocument($, on, '- item\n## H')).toEqual(['- item', heading('H', 'BA', -1)])
+  expect(await partsOfDocument($, on, '```\ncode\n```\n## H')).toEqual(['```\ncode\n```', heading('H', 'BA', -1)])
+  expect(await partsOfDocument($, on, '> quote\nmore\n## H')).toEqual(['> quote\nmore', heading('H', 'BA')])
+  expect(await partsOfDocument($, on, '| A |\n| - |\n| a |\n## H')).toEqual(['Box', heading('H', 'BA')])
+})
+
+test('C22: a document with CRLF line ends gives the same parts as with LF', { plugins: [HOST] }, async ($, on) => {
+  expect(await partsOfDocument($, on, '# T\r\nText.\r\n\r\n## U\r\n')).toEqual([heading('T', 'BUA'), 'Text.', heading('U', 'BA')])
+})
+
+test('C26: a heading in a chat message does not change', async ($, on) => {
+  engine(on)
+  on('process.run', () => ({ deny: 'unexpected process' }))
+  const ui = await $.ui.mount(message('# T\n\nText.'))
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('# T\n\nText.')
+  await ui.unmount()
+})

@@ -105,6 +105,7 @@ A test must not run the real `claude` command against the installed configuratio
 The CI job `mods` runs `scripts/setup.sh` with the real `claude` command in a temporary home directory.
 The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of setup.
 The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.
+The component `document` also gives each heading level its style.
 Do not add a Mermaid renderer to `sidecar`.
 The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 

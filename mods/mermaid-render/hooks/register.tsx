@@ -51,7 +51,11 @@ async function displayAt($: EngineInterface, text: string, columns: number) {
   return text
 }
 
-const fence = /^\s*(`{3,}|~{3,})/
+// A fence is 3 or more backticks or tildes after at most 3 spaces. It closes only at a fence of the same character
+// that is at least as long, with nothing after it.
+const fence = /^ {0,3}(`{3,}|~{3,})/
+// A heading: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line.
+const heading = /^ {0,3}(#{1,6})(?: (.*))?$/
 const delimiterRow = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
 
 // The cells of a table row. A pipe after a backslash is text of the cell.
@@ -208,14 +212,15 @@ function widthsOf(names: string[], rows: string[][], columns: number) {
   return widths
 }
 
-type Part = { text: string } | { names: string[]; rows: string[][]; widths: number[] }
+type Part = { text: string } | { names: string[]; rows: string[][]; widths: number[] } | { level: number; title: string; isTight: boolean }
 
-// The text parts and the tables of a document. Claude Code draws a table for the width of the
+// The text parts, the tables and the headings of a document. Claude Code draws a table for the width of the
 // terminal, also in a pane that is narrower, so the mod draws each table that fits in `columns`.
 // A table that cannot fit becomes one list for each row in its text part. A table in a code block
-// does not change.
+// does not change. A heading outside a code block is a part, so that it has the style of its level.
+// A heading directly below a line of text that is not in a quote is tight: Claude Code draws no empty row between them.
 function partsOf(text: string, columns: number) {
-  const lines = text.split('\n')
+  const lines = text.split(/\r?\n/)
   const parts: Part[] = []
   let out: string[] = []
   const endText = () => {
@@ -227,13 +232,23 @@ function partsOf(text: string, columns: number) {
     const line = lines[i] ?? ''
     const mark = fence.exec(line)?.[1]
     if (open) {
-      if (mark && mark[0] === open[0] && mark.length >= open.length && /^\s*[`~]+\s*$/.test(line)) open = ''
+      if (mark && mark[0] === open[0] && mark.length >= open.length && /^ {0,3}[`~]+ *$/.test(line)) open = ''
       out.push(line)
       continue
     }
     if (mark) {
       open = mark
       out.push(line)
+      continue
+    }
+    const title = heading.exec(line)
+    if (title) {
+      // Claude Code draws one empty row between a quote and a heading below it.
+      const block = out.slice(out.findLastIndex(one => one.trim() === '') + 1)
+      const isTight = block.length > 0 && !/^ {0,3}>/.test(block[0] as string)
+      endText()
+      // A closing run of `#` after a space is not text of the heading.
+      parts.push({ level: (title[1] as string).length, title: (title[2] ?? '').replace(/(?:^| +)#+ *$/, '').trim(), isTight })
       continue
     }
     const below = lines[i + 1] ?? ''
@@ -305,7 +320,7 @@ export const register: Register = on => {
     const { Box, Markdown, Text } = $.ui.resolve(e)
     const { text, columns } = e.props
     if (e.surface !== 'terminal') return <Markdown text={text} />
-    const table = ({ names, rows, widths }: Exclude<Part, { text: string }>, key: string) => {
+    const table = ({ names, rows, widths }: Extract<Part, { names: string[] }>, key: string) => {
       // Each border is a column of `│` between the cells, as tall as the tallest cell of the row. The mod breaks
       // each line itself, so it knows the height. Claude Code draws at most 100,000 characters of text in a pane.
       const row = (cells: string[], key: string, isHead: boolean) => {
@@ -344,11 +359,22 @@ export const register: Register = on => {
       )
     }
     const parts = await Promise.all(partsOf(text, columns).map(async (part, at) => {
+      if ('level' in part) {
+        // Level 1 bold and underlined in the accent of the theme, level 2 bold in the accent, level 3 bold,
+        // levels 4 to 6 bold and dim. The heading shows its text with no inline marks.
+        return (
+          <Box key={String(at)} marginTop={part.isTight ? -1 : 0}>
+            <Text bold underline={part.level === 1} color={part.level <= 2 ? 'suggestion' : undefined} dimColor={part.level >= 4}>
+              {shownOf(part.title).join('')}
+            </Text>
+          </Box>
+        )
+      }
       if (!('text' in part)) return table(part, String(at))
       const isDrawn = mermaidFence.test(part.text)
       return <Markdown key={String(at)} text={isDrawn ? await displayAt($, part.text, columns) : part.text} />
     }))
-    // Each part drops its outer empty lines, so one empty line is between the parts.
+    // Each part drops its outer empty lines, so one empty line is between the parts. A tight heading has none above it.
     return <Box flexDirection="column" rowGap={1}>{parts}</Box>
   })
 }
