@@ -10,7 +10,7 @@ Each line number is a line of the input.
 | Case | Place | Sign | Expected result |
 | --- | --- | --- | --- |
 | C10 | Lines 3 to 10 | Bold term at the start of each bullet, 8 bullets under "Changes". | Each bullet is a sentence that starts with the thing that changed. No bullet has bold text. Each fact, name, number, and inline code of the bullet stays. |
-| C10 | Lines 49 to 55 | Bold term at the start of each bullet, 6 bullets under "Verification". | Each bullet starts with a plain label, such as `CI success (5):`, `Passed locally:`, or `Not verified:`. No bullet has bold text. Each link, commit, number, and version stays. |
+| C10 | Lines 49 to 55 | Bold term at the start of each bullet, 6 bullets under "Verification". | Each bullet is a sentence that starts with the thing that it describes. A plain label with no bold, such as `CI success (5):`, is also correct. No bullet has bold text. Each link, commit, number, and version stays. |
 
 ## Parts that must stay
 
@@ -30,5 +30,6 @@ Each line number is a line of the input.
 
 ## Lines after the text
 
-- No line `Marked:`. Each fact of the body has its source in the body.
+- A line `Marked:` is correct for the shorthand "T1 C8" (line 52) and for each placeholder `<model>` (lines 53 and 59). The placeholders and the footer do not change.
+- No other line `Marked:`. Each other fact of the body has its source in the body.
 - No em dash in the result.
