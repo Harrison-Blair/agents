@@ -3,6 +3,6 @@ declare module 'claude-code' {
     'mermaid-render': { messages: StateFamily<{ source: string; display: string }> }
   }
   interface PluginComponents {
-    'mermaid-render': { document: { text: string; columns: number } }
+    'mermaid-render': { document: { text: string; columns: number; id?: string } }
   }
 }

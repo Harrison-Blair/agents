@@ -336,9 +336,12 @@ export const register: Register = on => {
   })
   // Another mod draws a Markdown document through this component, so that
   // each Mermaid block has one renderer. `columns` is the width it draws into.
+  // The key of each part is `id` and then the index of the part. Claude Code
+  // refuses two parts with the same key in one tree, so a mod that draws two
+  // documents in one pane gives each its own `id`.
   on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e) => {
     const { Box, Markdown, Text } = $.ui.resolve(e)
-    const { text, columns } = e.props
+    const { text, columns, id = '' } = e.props
     if (e.surface !== 'terminal') return <Markdown text={text} />
     const table = ({ names, rows, widths }: Extract<Part, { names: string[] }>, key: string) => {
       // Each border is a column of `│` between the cells, as tall as the tallest cell of the row. The mod breaks
@@ -383,16 +386,16 @@ export const register: Register = on => {
         // Level 1 bold and underlined in the accent of the theme, level 2 bold in the accent, level 3 bold,
         // levels 4 to 6 bold and dim. The heading shows its text with no inline marks.
         return (
-          <Box key={String(at)} marginTop={part.isTight ? -1 : 0}>
+          <Box key={`${id}${at}`} marginTop={part.isTight ? -1 : 0}>
             <Text bold underline={part.level === 1} color={part.level <= 2 ? 'suggestion' : undefined} dimColor={part.level >= 4}>
               {headingTextOf(part.title)}
             </Text>
           </Box>
         )
       }
-      if (!('text' in part)) return table(part, String(at))
+      if (!('text' in part)) return table(part, `${id}${at}`)
       const isDrawn = mermaidFence.test(part.text)
-      return <Markdown key={String(at)} text={isDrawn ? await displayAt($, part.text, columns) : part.text} />
+      return <Markdown key={`${id}${at}`} text={isDrawn ? await displayAt($, part.text, columns) : part.text} />
     }))
     // Each part drops its outer empty lines, so one empty line is between the parts. A tight heading has none above it.
     return <Box flexDirection="column" rowGap={1}>{parts}</Box>
