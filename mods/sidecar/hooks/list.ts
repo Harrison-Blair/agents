@@ -84,7 +84,7 @@ function rowOf(line: string): Row | undefined {
 }
 
 // For each line, whether it is a fence or a line in a code block. A code block with no closing fence goes to the end.
-function codeLinesOf(lines: string[]) {
+export function codeLinesOf(lines: string[]) {
   let open: { char: string; length: number } | undefined
   return lines.map(line => {
     const fence = FENCE.exec(line)

@@ -43,6 +43,7 @@ test('list gives the tabs in the order of the row, the tab in view, and whether 
     `1. "Doc 0", ${paths[0]}`,
     `2. "Doc 1", ${paths[1]}`,
     `3. "Doc 2", ${paths[2]} (in view)`,
+    'The part of the document on the screen is not known: the pane did not measure it.',
   ].join('\n'))
   const ui = await $.ui.mount(pane(100))
   await press(ui, 'pick')
@@ -523,7 +524,7 @@ test('a path names the tab that show opened with that path; a second form of the
   expect((await tabsCall($, { action: 'view', path: other })).deny).toBe(`sidecar: no open tab has the path ${other}. Call the action \`list\` for the paths of the open tabs.`)
   await show($, other, 'Again')
   await tabsCall($, { action: 'close', path })
-  expect((await tabsCall($, { action: 'list' })).result).toBe(`The pane is open. The open tabs, in the order of the row:\n1. "Again", ${other} (in view)`)
+  expect((await tabsCall($, { action: 'list' })).result).toBe(`The pane is open. The open tabs, in the order of the row:\n1. "Again", ${other} (in view)\nThe part of the document on the screen is not known: the pane did not measure it.`)
 })
 
 test('a show by Claude while the pane draws: the next draw has the new tab in the row', async ($, on) => {

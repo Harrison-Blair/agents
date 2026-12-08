@@ -59,7 +59,8 @@ test('the tab area stays at the first rows of the pane, and the document moves b
     expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 4 })
     // The document shows in the 15 rows below the tab area, from the row `top`.
     expect(cut?.props).toMatchObject({ overflow: 'hidden', height: 15 })
-    expect(document?.children?.[0]?.type).toBe('Markdown')
+    // The document is one section: one part, with mermaid-render's drawing and the ruler of the part.
+    expect(document?.children?.[0]?.children?.[0]?.children?.[0]?.type).toBe('Markdown')
     expect(await topOf(ui)).toBe(top)
     // One more row than the window: Claude Code then sends an arrow key as a scroll step.
     expect(rest[0]).toEqual({ type: 'Box', props: { height: 1 } })
@@ -213,7 +214,7 @@ test('the reply for a plan says when each task is done or when the plan has no t
   const outside = '# Plan: Demo\n\n- [ ] Before\n\n## Tasks\n\nNo task line.\n\n## Next\n\n- [ ] After\n'
   for (const text of ['# Plan: Demo\n\nStep one.\n', '- [x]text\nWrite each step as - [ ] <step> in the list.\n', '- [ ] No section\n', outside]) {
     files[PLAN] = text
-    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. Add a section `## Tasks` with one line `- [ ] <step>` for each step of the work.')
+    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. The skill `sidecar:band` gives the form of a task list.')
   }
 })
 
@@ -375,7 +376,7 @@ test('the engine runs the command at once during a turn', async ($, on) => {
   ])
 })
 
-test('the tool description gives the procedure and the document folder of the project', async ($, on) => {
+test('R16: the tool description says what the tool does, gives the document folder of the project and the inputs, and names the skill sidecar:pane', async ($, on) => {
   const paths = [
     '/home/u/.claude/projects/-home-u-app/s1.jsonl',
     'C:\\Users\\u\\.claude\\projects\\C--Users-u-app\\s1.jsonl',
@@ -398,13 +399,19 @@ test('the tool description gives the procedure and the document folder of the pr
   bandAtRest(on)
   for (const _ of paths) await $.session.start(START)
 
-  expect(descriptions[0]).toContain('Procedure:')
-  expect(descriptions[0]).toContain(`Put a new document in ${FOLDER}.`)
+  expect(descriptions[0]).toBe([
+    'Show a Markdown file in the display area beside the chat, in a tab. A Mermaid block in the file shows as a diagram.',
+    `Put a new document in ${FOLDER}. To show a Markdown file that exists, use its path.`,
+    'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
+    'Before your first call of this tool, load the skill `sidecar:pane` and follow it.',
+  ].join('\n'))
   expect(descriptions[1]).toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
   expect(descriptions[2]).toContain('Put a new document in /home/u/projects/.claude/sidecar/-home-u-app.')
-  // The title rule and the task list of a plan.
-  expect(descriptions[0]).toContain('A plan gets the title `Plan: <plan name>`. A plan has a section `## Tasks` with one line `- [ ] <step>` for each step of the work. To show who does a step, add ` :: <agent> (<model>)` at the end of its line. When a step starts, change its line to `- [~] <step>`. When a step is done, change its line to `- [x] <step>`.')
+  // No procedure and no plan form: the skills give them.
+  expect(descriptions[0]).not.toContain('Procedure')
+  expect(descriptions[0]).not.toContain('## Tasks')
 })
+
 
 test('with no session started, the mod adds no section to the system prompt', async ($, on) => {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'Intro.', scope: 'shared' }] }))
@@ -509,5 +516,5 @@ test('T1 F1: a task line with blank text does not count: a plan whose only real 
     expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". Each task of the plan is done.')
   }
   files[PLAN] = '## Tasks\n- [ ]  \n'
-  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. Add a section `## Tasks` with one line `- [ ] <step>` for each step of the work.')
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. The skill `sidecar:band` gives the form of a task list.')
 })

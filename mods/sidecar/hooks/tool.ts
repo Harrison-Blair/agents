@@ -1,29 +1,26 @@
 import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { isDocument, isOneLine } from './helpers'
-import { drawn, keys, PANE, readDocs, readPicking, readShown, updateDocs } from './state'
+import { isDocument, isOneLine, sectionsOf, startsOf, targetOf } from './helpers'
+import { drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, target, tops, updateDocs } from './state'
 import { changeList } from './store'
 import { close, moveTab, openPane, putInView, select } from './actions'
 import { placeNow } from './focus'
+import { codeLinesOf } from './list'
 
 // The tools of the sidecar part: their descriptions, the input checks, and the actions of the tool `tabs`.
 
 // A drawing shows the first 100,000 characters of its text.
 const MAX_CHARACTERS = 100_000
 
-// The description of the tool gives the procedure and the document folder of the project.
-// The rule for when to use the tool is in the instruction file of the person.
-// The mod adds no text to the system prompt. The skill `band` gives the rules of the band (skills/band/SKILL.md).
-function procedure(folder: string) {
+// The description of the tool says what the tool does, and gives the document folder of the project and the inputs.
+// The skill `pane` gives the procedure and the rules of the tabs. The skill `band` gives the form of a task list.
+// The mod adds no text to the system prompt.
+function descriptionOf(folder: string) {
   return [
-    'Show a Markdown file in the display area beside the chat. Procedure:',
-    `1. Write the document as a Markdown file. Put a new document in ${folder}. To show a Markdown file that exists, use its path.`,
-    '2. Call this tool with the absolute `path` of the file and a short `title`.',
-    '3. In the chat, write one line that names the document. Do not repeat its content.',
-    '',
-    'To change a document that is shown, edit its file. The display area then shows the new text. A Mermaid block in the document shows as a diagram.',
-    '',
-    'A plan gets the title `Plan: <plan name>`. A plan has a section `## Tasks` with one line `- [ ] <step>` for each step of the work. To show who does a step, add ` :: <agent> (<model>)` at the end of its line. When a step starts, change its line to `- [~] <step>`. When a step is done, change its line to `- [x] <step>`.',
+    'Show a Markdown file in the display area beside the chat, in a tab. A Mermaid block in the file shows as a diagram.',
+    `Put a new document in ${folder}. To show a Markdown file that exists, use its path.`,
+    'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
+    'Before your first call of this tool, load the skill `sidecar:pane` and follow it.',
   ].join('\n')
 }
 
@@ -54,11 +51,11 @@ const TABS_DESCRIPTION = [
   'Tab, close, rename, order, pane: control the tabs and the pane of the Sidecar display area. One change for each call.',
   'A tab is named by the `path` of its file, as `show` was given it. The "+" tab opens the list of closed documents: it is not a tab of this tool.',
   'Actions and their fields:',
-  '- `list`: the open tabs in the order of the row, with path and title, the tab in view, and what the person sees of the pane.',
+  '- `list`: the open tabs in the order of the row, with path and title, the tab in view, what the person sees of the pane, and the headings on the screen.',
   '- `close`, `path`: close the tab. The file stays on disk. The close of the last tab closes the pane.',
   '- `rename`, `path`, `title`: give the tab a new title. The list of closed documents shows it too.',
   '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
-  '- `view`, `path`: show the document of the tab.',
+  '- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as `list` or the error gives it.',
   '`move` and `view` do not open a closed pane.',
   '- `open_pane`: open the pane. When only the person can bring it on the screen, the reply says what to tell the person.',
   '- `close_pane`: close the pane. The tabs stay.',
@@ -68,7 +65,52 @@ const TABS_DESCRIPTION = [
 // The keys of the call that Claude Code puts beside the input of the tool.
 export const RESERVED = ['tool', 'tool_use_id', 'agentId', 'requestMeta']
 
-export type Input = { action: string; path: string; title: string; position: number }
+export type Input = { action: string; path: string; title: string; position: number; heading?: string; line?: number }
+
+// The place of a call: `heading` or `line`, or none.
+export function placeIn(input: { heading?: unknown; line?: unknown }) {
+  if (input.heading !== undefined) return { heading: input.heading as string }
+  if (input.line !== undefined) return { line: input.line as number }
+  return undefined
+}
+
+function sectionsOfText(text: string) {
+  const lines = text.split(/\r?\n/)
+  return { lines, sections: sectionsOf(lines, codeLinesOf(lines)) }
+}
+
+// The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
+// The input comes from a model: say what is wrong and what to send.
+export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
+  const { heading, line } = input
+  if (heading !== undefined && line !== undefined) return 'give `heading` or `line`, not the two.'
+  const { lines, sections } = sectionsOfText(text)
+  if (heading !== undefined) {
+    if (typeof heading !== 'string') return 'give `heading` as text.'
+    if (heading !== '' && targetOf(sections, { heading }) >= 0) return ''
+    const names = [...new Set(sections.flatMap(one => (one.heading ? [JSON.stringify(one.heading)] : [])))]
+    const known = names.length === 0 ? 'The document has no headings.' : `The headings of the document: ${names.join(', ')}.`
+    return `the document has no heading ${JSON.stringify(heading)}. Give \`heading\` as the text of a heading, with no \`#\` marks and no spaces at its ends. ${known}`
+  }
+  if (line !== undefined && (!Number.isInteger(line) || (line as number) < 1 || (line as number) > lines.length)) {
+    return `give \`line\` as a whole number from 1 to ${lines.length}, a line of the document.`
+  }
+  return ''
+}
+
+// Keep the target of the place of a call for the tab `path` with the text `text`, and give the words of the reply for the
+// place. With no place, a target of that tab ends, and the reply has no words for it.
+export function keepTarget(path: string, text: string, place: { heading: string } | { line: number } | undefined) {
+  if (!place) {
+    if (target.path === path) target.path = ''
+    return ''
+  }
+  const { sections } = sectionsOfText(text)
+  // The check of the place gives '' only for a place that the text has.
+  const one = sections[targetOf(sections, place)] as { start: number; heading?: string }
+  Object.assign(target, { path, line: one.start, text })
+  return one.heading === undefined ? ' at the top of the document' : ` at the heading ${JSON.stringify(one.heading)}`
+}
 
 // One action of the tool. Each action uses the code of the person's action, and takes no keyboard.
 
@@ -94,13 +136,15 @@ async function moveByTool($: EngineInterface, { path, position }: Input) {
   return [`The tab ${path} is at position ${position}.`, await paneNote($)].join(' ').trim()
 }
 
-async function viewByTool($: EngineInterface, { path }: Input) {
+async function viewByTool($: EngineInterface, input: Input) {
+  const { path } = input
   await select($, path)
+  const at = keepTarget(path, (await readTexts($))[path] as string, placeIn(input))
   putInView($, path)
   // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
   if ((await placeNow($)) === 'tabs') keys.mark = path
   const note = await paneNote($)
-  return note === '' ? `The tab ${path} is in view.` : `The tab ${path} is the tab that the pane shows. ${note}`
+  return note === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the pane shows${at}. ${note}`
 }
 
 // `open_pane`: an open of a pane that Claude Code holds neither places it nor brings it to the front, nor gives the one
@@ -120,12 +164,14 @@ async function closePaneByTool($: EngineInterface) {
 }
 
 // The actions of the tool and the fields of each action. Each field that is not in the list of the action is an error.
-const ACTIONS: Record<string, { fields: string[] }> = {
+// `view` also takes a place: one of the fields `heading` and `line`.
+const PLACE = ['heading', 'line']
+const ACTIONS: Record<string, { fields: string[]; hasPlace?: true }> = {
   list: { fields: [] },
   close: { fields: ['path'] },
   rename: { fields: ['path', 'title'] },
   move: { fields: ['path', 'position'] },
-  view: { fields: ['path'] },
+  view: { fields: ['path'], hasPlace: true },
   open_pane: { fields: [] },
   close_pane: { fields: [] },
 }
@@ -148,10 +194,11 @@ export function runAction($: EngineInterface, input: Input) {
 export async function wrongInput($: EngineInterface, input: Record<string, unknown>) {
   const names = Object.keys(ACTIONS).map(one => `\`${one}\``).join(', ')
   if (typeof input.action !== 'string' || !(input.action in ACTIONS)) return `give \`action\` as one of ${names}.`
-  const fields = (ACTIONS[input.action] as { fields: string[] }).fields
+  const { fields, hasPlace } = ACTIONS[input.action] as { fields: string[]; hasPlace?: true }
   const send = fields.length === 0 ? 'no other field' : fields.map(one => `\`${one}\``).join(' and ')
-  const extra = Object.keys(input).filter(one => one !== 'action' && !fields.includes(one))
-  if (extra.length > 0) return `the action \`${input.action}\` takes ${send}, not ${extra.map(one => `\`${one}\``).join(', ')}.`
+  const takes = hasPlace ? `${send}, and as an option \`heading\` or \`line\`` : send
+  const extra = Object.keys(input).filter(one => one !== 'action' && !fields.includes(one) && !(hasPlace && PLACE.includes(one)))
+  if (extra.length > 0) return `the action \`${input.action}\` takes ${takes}, not ${extra.map(one => `\`${one}\``).join(', ')}.`
   for (const one of fields) if (input[one] === undefined) return `the action \`${input.action}\` needs ${send}.`
   if (fields.includes('path')) {
     if (typeof input.path !== 'string') return 'give `path` as text.'
@@ -160,6 +207,12 @@ export async function wrongInput($: EngineInterface, input: Record<string, unkno
     const position = input.position
     if (fields.includes('position') && (typeof position !== 'number' || !Number.isInteger(position) || position < 1 || position > list.length)) {
       return `give \`position\` as a whole number from 1 to ${list.length}, the number of open tabs.`
+    }
+    // The place is checked on the file as it is now. A file that cannot be read shows the text that the tab has.
+    if (hasPlace && placeIn(input)) {
+      const text = (await $.fs.read(input.path).catch(() => undefined)) ?? ((await readTexts($))[input.path] as string)
+      const wrong = placeError(text, input)
+      if (wrong) return wrong
     }
   }
   if (fields.includes('title') && (typeof input.title !== 'string' || input.title.trim() === '')) return 'give `title` as text that is not empty.'
@@ -172,25 +225,49 @@ async function listOf($: EngineInterface) {
   const list = await readDocs($)
   const path = await readShown($)
   const isPicking = await readPicking($)
-  const pane = (await paneNote($)) || 'The pane is open.'
+  const note = await paneNote($)
+  const pane = note || 'The pane is open.'
   if (list.length === 0) return `${pane} No tab is open.`
   return [
     `${pane} The open tabs, in the order of the row:`,
     ...list.map((one, index) => `${index + 1}. "${one.title}", ${one.path}${!isPicking && one.path === path ? ' (in view)' : ''}`),
-    ...(isPicking ? ['The list of closed documents ("+") is in view.'] : []),
+    ...(isPicking ? ['The list of closed documents ("+") is in view.'] : [screenNote(path, note === '')]),
   ].join('\n')
 }
+
+// The headings of the tab in view whose first row is on the screen, and whether the view cuts a section at the top or
+// at the bottom. The pane knows them only when it is on the screen and measured each part of the document.
+function screenNote(path: string, isOnScreen: boolean) {
+  const unknown = 'The part of the document on the screen is not known: the pane did not measure it.'
+  const starts = startsOf(drawn.parts.map(one => one.gap), drawn.parts.map(one => partRows.get(one.key)))
+  if (!isOnScreen || drawn.view !== path || !starts) return unknown
+  const top = Math.min(tops.get(path) ?? 0, Math.max(0, drawn.contentRows - drawn.rows))
+  const bottom = top + drawn.rows
+  const ends = drawn.parts.map((one, at) => (starts[at] as number) + (partRows.get(one.key) as number))
+  const names = drawn.parts.filter((one, at) => one.heading && (starts[at] as number) >= top && (starts[at] as number) < bottom)
+  return [
+    `On the screen: ${names.length === 0 ? 'no heading' : names.map(one => JSON.stringify(one.heading)).join(', ')}.`,
+    ...(starts.some((start, at) => start < top && (ends[at] as number) > top) ? ['Cut at the top: the view starts inside a section.'] : []),
+    ...(starts.some((start, at) => start < bottom && (ends[at] as number) > bottom) ? ['Cut at the bottom: a section continues below the view.'] : []),
+  ].join(' ')
+}
+
+// The place of `show` and `view`. The check of the mod gives the range of a line, so the schema has no minimum.
+const HEADING_FIELD = { type: 'string', description: 'A place: the text of a heading of the file, with no # marks. Do not give it with `line`.' }
+const LINE_FIELD = { type: 'integer', description: 'A place: a line number of the file, from 1. Do not give it with `heading`.' }
 
 // The tools of the mod: `show`, whose description gives the document folder of the project, and `tabs`.
 export async function registerTools($: EngineInterface, folder: string) {
   await $.tool.register({
     name: 'show',
-    description: procedure(folder),
+    description: descriptionOf(folder),
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'The absolute path of a .md file.' },
         title: { type: 'string', description: 'A short name for the tab of the document.' },
+        heading: HEADING_FIELD,
+        line: LINE_FIELD,
       },
       required: ['path', 'title'],
     },
@@ -209,6 +286,8 @@ export async function registerTools($: EngineInterface, folder: string) {
         path: { type: 'string', description: 'The path of an open tab, as the action `list` gives it.' },
         title: { type: 'string', description: 'The new title of the tab.' },
         position: { type: 'integer', minimum: 1, description: 'The new place of the tab in the order that `list` gives. 1 is the first tab of `list`.' },
+        heading: HEADING_FIELD,
+        line: LINE_FIELD,
       },
       required: ['action'],
       additionalProperties: false,
