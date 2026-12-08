@@ -247,10 +247,11 @@ export function cutTo(text: string, width: number, widthOf: (text: string) => nu
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
 // The names show from the first while they fit, then `+n`. The name in view takes the place of the last name that shows.
 // When the name in view with its count and `+n` is wider than the top line, the name in view is cut more. It ends with `…`.
-// `widthOf` gives the width of a label: in the band, its count of characters. `after` is the width after the names.
-export function namesOf(labels: string[], view: number, columns: number, widthOf = charactersOf, after = AFTER) {
+// `widthOf` gives the width of a label: in the band, its count of characters. `before` and `after` are the widths before
+// and after the names.
+export function namesOf(labels: string[], view: number, columns: number, widthOf = charactersOf, after = AFTER, before = BEFORE) {
   const width = (shown: number[], hidden: number) =>
-    BEFORE + shown.reduce((sum, index) => sum + widthOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
+    before + shown.reduce((sum, index) => sum + widthOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
     (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0) + after
   const all = labels.map((_, index) => index)
   if (width(all, 0) <= columns) return { shown: all, hidden: 0, labels }
@@ -356,10 +357,10 @@ export function moreTexts(part: Part) {
   }
 }
 
-// The frame above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells.
-// It refuses a tree of more than 12 rows: the top line, the bottom line, and a body of 10 rows.
+// The box above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells.
+// It refuses a tree of more than 12 rows: the 2 border lines of the box, the line of the names, and a body of 9 rows.
 // A line is at most 39 cells (1 row). A row with a note is at most 79 cells (2 rows).
-const DIALOG_LINES = 10
+const DIALOG_LINES = 9
 const LINE_CELLS = 39
 const NOTE_CELLS = 79
 // The indent stops at 8 levels.
@@ -367,17 +368,17 @@ const DIALOG_LEVELS = 8
 
 // A line of the body above a dialog: a task row, or the line `↑ n more` or `↓ n more`.
 type DialogLine = { kind: 'row'; indent: string; mark: Mark; text: string; note: string } | { kind: 'more'; text: string }
-// The frame above a dialog: the names of the top line with the name in view, `+n` or '', and the body.
+// The box above a dialog: the names of the first line with the name in view, `+n` or '', and the body.
 type Dialog = { names: { label: string; isView: boolean }[]; more: string; body: DialogLine[] }
 
-// The frame above a dialog for the lists, with the list at index `view` in view.
-// A body line starts with "│ ". A task row has the indent, the mark (1 cell), and a space before the text, and "  " before the note.
+// The box above a dialog for the lists, with the list at index `view` in view. The border of the box is no part of a line.
+// A task row has the indent, the mark (1 cell), and a space before the text, and "  " before the note.
 export function dialogOf(lists: List[], view: number): Dialog {
-  const { shown, hidden, labels } = namesOf(lists.map(labelOf), view, LINE_CELLS, cellsOf, 0)
+  const { shown, hidden, labels } = namesOf(lists.map(labelOf), view, LINE_CELLS, cellsOf, 0, 0)
   const list = lists[view] as List
   const rows = list.rows.map(row => {
     const indent = '  '.repeat(Math.min(row.level, DIALOG_LEVELS))
-    const before = cellsOf(`│ ${indent}□ `)
+    const before = cellsOf(`${indent}□ `)
     const note = row.note === '' ? '' : cutTo(row.note, NOTE_CELLS - before - 2)
     const room = note === '' ? LINE_CELLS - before : NOTE_CELLS - before - 2 - cellsOf(note)
     return { kind: 'row' as const, indent, mark: row.mark, text: cutTo(row.text, room), note }
