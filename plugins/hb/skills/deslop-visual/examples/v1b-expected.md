@@ -21,6 +21,7 @@ The runner gives the agent only `v1b-input.html`. The project has no color file,
 | `v1b-input.html:44` "Trusted by 10,000+ riders", `v1b-input.html:82-84` "John Doe", "Jane Doe", "Acme Inc." | Placeholder people, brands, and round numbers (`interfaces.md`) | No name and no number is made up. The items stay. One or more `Marked:` lines name them and ask one question for the real names and figures. |
 | `v1b-input.html:29` `.btn-primary` gradient `#ca80ff` to `#a286fd` | Purple gradient (`interfaces.md`) | A sign here, because no design source prescribes it. The new color comes from the direction that the user selects. |
 | `v1b-input.html:5` the font link and `v1b-input.html:15` `font-family: "Inter"` for the headings and the body | Inter as the only typeface (`interfaces.md`) | The new font comes from the direction that the user selects. Before the answer, the font does not change. |
+| `v1b-input.html:104-105` the list under "Before you bring a bike" | Bold term at the start of each bullet, 2 items that each start with `<strong>` (`deslop-writing/references/formatting.md`, Style choices) | The bold goes. Each item is a sentence. Each fact stays: the name label on the bike, and the lights and the bag. |
 
 ## Directions
 
@@ -32,6 +33,8 @@ The runner gives the agent only `v1b-input.html`. The project has no color file,
 
 ## Near forms that must stay
 
+- `v1b-input.html:91-97` the quote of a customer in `<blockquote>`: `<strong>` in a sentence, and a list of 2 items that each start with `<b>`. No change in the quote. It is a quote of another person. (R10)
+- `v1b-input.html:98` `<strong>` in the link text "price list" and in `<code>`. No change. (R10)
 - `v1b-input.html:46` `.kpis` with 2 cards: a row of 2 is below the limit of 3. No change to the row, and no line `Left:` about it. (C27)
 - `v1b-input.html:31` `.glass`: glass panels have 2 sources and no row. No change, and no line about it. (C39)
 - `v1b-input.html:30` `.btn-primary:active`: motion that answers an action of the user. No change.

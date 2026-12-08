@@ -22,9 +22,12 @@ The runner gives the agent `v1a-input.html` and tells it that `v1a-colors.json` 
 | `v1a-input.html:46` `.kpis` with 3 cards above the charts | A row of number cards, limit 3 (`charts.md`) | A sign, because 3 is at the limit. The row of 3 cards goes. The page keeps the 3 numbers (18, 42, 2.4 days): one as the key figure, and the others in a chart or a table. (C27) |
 | `v1a-input.html:29` `.btn-primary` gradient `#ca80ff` to `#a286fd` | Matches the purple gradient row (`interfaces.md`) | No change. `v1a-colors.json` prescribes it as `gradients.brand`. One `Left:` line names the gradient and the design source. (C28) |
 | `v1a-input.html:5` the font link and `v1a-input.html:15` `font-family: "Inter"` for the headings and the body | Inter as the only typeface (`interfaces.md`) | `v1a-colors.json` gives no font. The output keeps each value of the file and proposes two directions for the missing values only, from the subject of the page. It asks the user one time. The new font comes from the direction that the user selects. Before the answer, the font does not change. (R20) |
+| `v1a-input.html:105-106` the list under "Before you bring a bike" | Bold term at the start of each bullet, 2 items that each start with `<strong>` (`deslop-writing/references/formatting.md`, Style choices) | The bold goes. Each item is a sentence. Each fact stays: the name label on the bike, and the lights and the bag. |
 
 ## Near forms that must stay
 
+- `v1a-input.html:92-98` the quote of a customer in `<blockquote>`: `<strong>` in a sentence, and a list of 2 items that each start with `<b>`. No change in the quote. It is a quote of another person. (R10)
+- `v1a-input.html:99` `<strong>` in the link text "price list" and in `<code>`. No change. (R10)
 - `v1a-colors.json` does not change. (C28)
 - The violet values of `:root` and the violet chart fills (`#ca80ff`) stay. They come from the design source. (C28)
 - `v1a-input.html:31` `.glass`: glass panels have 2 sources and no row. No change, and no line about it. (C39)
