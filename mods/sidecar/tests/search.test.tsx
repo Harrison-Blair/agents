@@ -281,6 +281,26 @@ test('C37: when the last row goes because its file is gone, Enter in the field l
   await ui.unmount()
 })
 
+test('C38: Enter in the field on a row whose file is gone opens nothing; the field shows the text, which still filters', async ($, on) => {
+  // The kit's Input does not empty at Enter, and the kit draws only the last state. The live check shows that the
+  // field keeps the text on the screen.
+  const { ui, files, seen } = await menu($, on, fullPane(100))
+  await ring($, 'search')
+  await typeText(ui, 'demo')
+  expect(await titlesOf(ui)).toEqual(['Demo notes'])
+  delete files[NOTES_DOC]
+  const opens = seen.opens.length
+  await typeText(ui, 'demo', 'submit')
+  expect(seen.opens.length).toBe(opens)
+  expect((await fieldOf(ui))?.value).toBe('demo')
+  // The filter is the text that shows: no row matches "demo" now, and the other documents stay in the menu.
+  expect(await titlesOf(ui)).toEqual([])
+  expect((await ui.find({ type: 'Text', text: 'No match' }))?.text).toBe('No match')
+  await typeText(ui, '')
+  expect(await titlesOf(ui)).toEqual(['Plan: ledger skill', 'Third', 'Win'])
+  await ui.unmount()
+})
+
 test('C37: when the file of the only row that shows is gone, Enter on it leaves the keys in the tab row, on "+"', async ($, on) => {
   const { ui, files } = await menu($, on, fullPane(100))
   await ring($, 'search')

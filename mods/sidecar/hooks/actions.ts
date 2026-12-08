@@ -59,10 +59,11 @@ export async function choose($: EngineInterface, path: string) {
     await changeList($, all => all.filter(each => each.path !== path))
     await updateChoices($, all => all.filter(each => each.path !== path))
     $.ui.toast(`Sidecar: the file of "${one.title}" is gone.`, { place: 'bar', key: 'gone', timeoutMs: 10000 })
-    return
+    return false
   }
   tops.delete(path)
   await openTab($, path, one.title, text, list => [...list.filter(each => each.path !== path), { path, title: one.title }])
+  return true
 }
 
 // The rows of the selector that the search text keeps, each with the texts that it shows: the title, the path, and the date.
