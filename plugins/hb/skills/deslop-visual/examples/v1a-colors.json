@@ -1,0 +1,20 @@
+{
+  "name": "Spokewise Workshop",
+  "colors": {
+    "background": "#1f1b2e",
+    "surface": "#2a2440",
+    "text": "#efebff",
+    "muted": "#aea6c9",
+    "accent": "#ca80ff",
+    "accentSoft": "#a286fd",
+    "border": "#4b3a7a",
+    "success": "#31dbc0",
+    "error": "#ff6e41"
+  },
+  "gradients": {
+    "brand": [
+      "#ca80ff",
+      "#a286fd"
+    ]
+  }
+}
