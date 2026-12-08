@@ -2,6 +2,8 @@
 
 This list covers the signs of AI writing in the Markdown formatting of a text: headings, bullets, bold text, emoji, and special characters.
 
+Before a row applies, leave out each part that [deslop-writing](../SKILL.md#parts-that-do-not-change) names in "Parts that do not change". In HTML, these parts include the text in `<code>`, `<pre>`, `<blockquote>`, `<q>`, and `<a>`.
+
 | Sign | Example | How to find it | Leave it when | Fix | Sources |
 | --- | --- | --- | --- | --- | --- |
 | Markdown in a target that does not show Markdown | "One very important enzyme in your body is **amylase**" in plain text (Pangram: Markdown 12 times the human rate). "using --- or ---- to denote section dividers" (Wikipedia) | Search a target that shows plain text, such as a commit message, an email, a Word file, or a PDF file. Search for `^#{1,6} `, `\*\*[^*]+\*\*`, `^---+$`, and three backticks. | The target shows Markdown, such as a page on GitHub or a README. Human writers use Markdown there (Pangram, Wikipedia). | Remove the Markdown marks. In a Word file, use the heading styles of the file. | [9 Signs of AI Writing, Backed by Data (Pangram), 2026](https://www.pangram.com/signs-of-ai-writing)<br>[Wikipedia:Signs of AI writing, 2026](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)<br>[AI Slop Detector (FeedHive), 2026](https://github.com/FeedHive/ai-slop-detector)<br>[Unmarkdown blog post on Word formatting of AI text, 2026](https://unmarkdown.com/blog/word-document-formatting-ai)<br>[The Last Fingerprint: How Markdown Training Shapes LLM Prose, 2026](https://arxiv.org/abs/2603.27006) |
