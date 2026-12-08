@@ -27,6 +27,10 @@ The checker runs on Linux, macOS, and Windows. It prints a 🎉 when each fence 
 - 🚀 Faster start: the checker starts in 40 ms.
 - The checker reads the file docs/fence—notes.md first.
 
+## Support
+
+Report a bug in the issue tracker of the project.
+
 ## Known Limits
 
 - The checker skips fences inside HTML blocks.

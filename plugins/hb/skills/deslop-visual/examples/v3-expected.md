@@ -14,6 +14,7 @@ Cases: C30 (invented component), C31 (box of text characters), C39 (a sign with 
 
 ## Near forms that must stay
 
+- `v3-input.md:1` the title "Checkout design", and the headings "Flow" (`v3-input.md:5`), "Cart summary" (`v3-input.md:15`), and "Order result" (`v3-input.md:24`). Each heading is the label of the diagram below it. No change, and no line `Left:` about them.
 - `v3-input.md:27-30` the box of ASCII characters: each border is in the same display column on each line. No change. (C31)
 - The arrows `total` and `charge` match the calls in `v3-code.py`, from the caller to the callee. No change.
 - `v3-input.md:8` the Mermaid diagram has no theme and no `classDef`. The default look of a diagram has 2 sources and no row. No change, and no line about it. (C39)
