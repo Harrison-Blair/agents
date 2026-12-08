@@ -1846,14 +1846,16 @@ const PLAN_TEXT = [
 ].join('\n')
 
 // T1 C8: the probe stands for the file system of Windows: it answers a read of the two Windows forms of a plan path.
-// The kit runs on the system of the test: it gives a path that is not absolute there after the folder of the mod.
+// The kit runs on the system of the test. On Linux and macOS it gives a path that is not absolute there after the folder
+// of the mod. On Windows it gives the path in the form of the system, with backslashes. So the probe accepts each
+// separator, and the two forms name two different files: p.md with backslashes and q.md with slashes.
 const WINDOWS_PLANS = {
   name: 'probe',
   tier: 'prepend',
   register: (on: On) => {
     on('fs.read', async ($, e, next) => {
-      if (e.path.endsWith('/C:\\U\\p.md')) return { value: '## Tasks\n- [ ] from the backslash path\n' }
-      if (e.path.endsWith('/C:/U/p.md')) return { value: '## Tasks\n- [ ] from the slash path\n' }
+      if (/(?:^|[\\/])C:[\\/]U[\\/]p\.md$/.test(e.path)) return { value: '## Tasks\n- [ ] from the backslash path\n' }
+      if (/(?:^|[\\/])C:[\\/]U[\\/]q\.md$/.test(e.path)) return { value: '## Tasks\n- [ ] from the slash path\n' }
       return next(e)
     })
   },
@@ -1864,7 +1866,7 @@ test('T1 C8: "plan: <path>" with an absolute path that ends with .md names a pla
   engine(on, {
     [`${LEDGER}/a.md`]: '# A\nplan: /home/u/My Plan.md\n',
     [`${LEDGER}/b.md`]: '# B\nplan: C:\\U\\p.md\n',
-    [`${LEDGER}/c.md`]: '# C\nPLAN: C:/U/p.md\nplan: /home/u/My Plan.md\n',
+    [`${LEDGER}/c.md`]: '# C\nPLAN: C:/U/q.md\nplan: /home/u/My Plan.md\n',
     [`${LEDGER}/d.md`]: '# D\nPlan: /home/u/Upper.MD\n',
     '/home/u/My Plan.md': plan('from my plan'),
     '/home/u/Upper.MD': plan('from upper'),
