@@ -5,6 +5,18 @@ import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
 const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
+// The hide of the band: while the band is hidden, the paths of the lists at the last read, else null.
+// Claude Code keeps it over a reload of the mod. A variable of the module does not stay over a reload.
+const hidden = atom({ plugin: 'sidecar', key: 'hidden' } as const, null)
+
+// The lines of the command /band. Only the person sees them.
+export const BAND_LINES = {
+  hidden: 'Sidecar: the band is hidden. A new list or /band shows it again.',
+  shown: 'Sidecar: the band is shown.',
+  none: 'Sidecar: there is no task list.',
+  argument: 'Sidecar: the command /band takes no argument.',
+  collapsed: 'Sidecar: Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
+}
 
 // The band folder, the folder `band` in the scratchpad directory of the session, and the separator of the paths
 // of the session: a backslash on Windows.
@@ -58,6 +70,15 @@ async function readBand($: EngineInterface) {
   const next = found.some(one => one.path === path) ? path : (found.find(one => one.path > path) ?? found.at(-1))?.path ?? ''
   // The view changes only when it still has the value that this read saw: the user can select a list during a wait.
   if (next !== stored) await update($, listInView, now => (now === stored ? next : now))
+  // While the band is hidden, the hide gets the paths of this read. A path that the last read did not have ends the hide.
+  const hide = await read($, hidden)
+  if (hide !== null) {
+    const paths = found.map(one => one.path)
+    const after = paths.some(path => !hide.includes(path)) ? null : paths
+    const same = (one: string[] | null, two: string[] | null) => JSON.stringify(one) === JSON.stringify(two)
+    // The hide changes only when it still has the value that this read saw: /band can change it during a wait.
+    if (!same(after, hide)) await update($, hidden, now => (same(now, hide) ? after : now))
+  }
   // A read of a folder that is no longer the folder of the session is dropped. This check is after the last wait.
   if (folder !== listsFolder) return
   if (JSON.stringify(found) === JSON.stringify(lists)) return
@@ -65,11 +86,12 @@ async function readBand($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
-// The Texts of the frame above a dialog, or undefined with no list or a collapsed band.
+// The Texts of the frame above a dialog, or undefined with no list, a hidden band, or a collapsed band.
 // A Text is one line: Claude Code counts each Text as 1 row and 1 more row for each 40 cells.
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
   const path = await read($, listInView)
-  if (isCollapsed || lists.length === 0) return undefined
+  const hide = await read($, hidden)
+  if (hide !== null || isCollapsed || lists.length === 0) return undefined
   const { Text } = $.ui.resolve(e)
   const index = Math.max(0, lists.findIndex(one => one.path === path))
   const { names, more, body } = dialogOf(lists, index)
@@ -201,6 +223,8 @@ function bodyOf(parts: Parts, list: List, lines: number, columns: number) {
 
 // The band step of `session.start`. The entry module calls it after `next`.
 export async function startBand($: EngineInterface, e: SessionStartInput) {
+  // The command runs at once, also during a turn. Its line is for the person alone.
+  await $.command.register({ name: 'band', description: 'Hide or show the task lists of Sidecar above the prompt', immediate: true })
   isInteractive = e.isInteractive
   if (isInteractive) {
     $.clock.every(1000, () => readBand($))
@@ -220,9 +244,10 @@ export function registerBand(on: On) {
     isCollapsed = e.props.isCollapsed
     // The frame and its bottom border take 2 lines. The rest is the body.
     const lines = e.props.maxRows - 2
-    // The draw reads the view first. After that wait, it looks at the lists: a read can change them during the wait.
+    // The draw reads the view and the hide first. After those waits, it looks at the lists: a read can change them during a wait.
     const path = await read($, listInView)
-    if (e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
+    const hide = await read($, hidden)
+    if (hide !== null || e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
     const parts = $.ui.resolve(e)
     const { Box, Text } = parts
     const columns = e.props.bodyColumns
@@ -246,4 +271,16 @@ export function registerBand(on: On) {
   // The frame above the question dialog and above a permission prompt.
   on('ui.render', { component: 'AskUserQuestion' }, withFrame)
   on('ui.render', { component: 'Ask' }, withFrame)
+
+  // /band hides the band and the frame above a dialog, or shows them again. With no list, with an argument, or while
+  // Ctrl+X Ctrl+A of Claude Code collapsed the band, it changes nothing. A mod cannot expand a collapsed band.
+  on('command.run', { command: 'band' }, async ($, e) => {
+    const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
+    if (e.args.trim() !== '') return say(BAND_LINES.argument)
+    if (lists.length === 0) return say(BAND_LINES.none)
+    if (isCollapsed) return say(BAND_LINES.collapsed)
+    const paths = lists.map(one => one.path)
+    const after = await update($, hidden, now => (now === null ? paths : null))
+    return say(after === null ? BAND_LINES.shown : BAND_LINES.hidden)
+  })
 }

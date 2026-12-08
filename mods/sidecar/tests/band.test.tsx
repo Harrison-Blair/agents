@@ -2435,3 +2435,246 @@ test('Band plan C3: the stored list in view has a path in the folder ledger: the
   expect(await inViewOf(ui)).toEqual(['A 0/1'])
   await ui.unmount()
 })
+
+
+// T2 of the band plan: the command /band and the hide of the band.
+
+// The person types /band, with `args` after the name.
+function bandCommand(args = '') {
+  return { command: 'band', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } } as const
+}
+// The line of /band as Claude Code gets it: the text, and whether only the person sees it.
+async function runBand($: Engine, args = '') {
+  const { text, isTextDisplayOnly } = await $.command.run(bandCommand(args))
+  return { text, isTextDisplayOnly }
+}
+const HIDDEN = { text: 'Sidecar: the band is hidden. A new list or /band shows it again.', isTextDisplayOnly: true }
+const SHOWN = { text: 'Sidecar: the band is shown.', isTextDisplayOnly: true }
+const NO_LIST = { text: 'Sidecar: there is no task list.', isTextDisplayOnly: true }
+const ARGUMENT = { text: 'Sidecar: the command /band takes no argument.', isTextDisplayOnly: true }
+const COLLAPSED = { text: 'Sidecar: Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.', isTextDisplayOnly: true }
+// Whether the band draws a frame, and whether each dialog has a frame above it.
+async function drawsOf($: Engine, ui: Band) {
+  const dialogs: boolean[] = []
+  for (const dialog of DIALOGS) dialogs.push((await linesOf(await $.ui.mount(dialog))).length > 0)
+  return { band: (await frameOf(ui, 60)).length > 0, dialogs }
+}
+// Each value that the mod writes to the hide.
+function hideWrites(on: On) {
+  const writes: unknown[] = []
+  on('state.set', { plugin: 'sidecar', key: 'hidden' }, ($, e, next) => {
+    writes.push(e.value)
+    return next(e)
+  })
+  return writes
+}
+const ALL = { band: true, dialogs: [true, true] }
+const NONE = { band: false, dialogs: [false, false] }
+
+test('Band plan C4, C14: /band with one list hides the band and the frame above each dialog; the line says "hidden" and only the person sees it', async ($, on) => {
+  engine(on, { [`${BAND}/tasks.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  expect(await runBand($)).toEqual(HIDDEN)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  expect(await runBand($)).toEqual(SHOWN)
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  await ui.unmount()
+})
+
+test('Band plan C5: hidden, and a row of that list changes: the band stays hidden', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  seen.files[`${BAND}/tasks.md`] = REVIEW.replace('- [ ] Check the names', '- [x] Check the names') + '- [ ] A new row\n'
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  await ui.unmount()
+})
+
+test('Band plan C6: hidden, and a new list file appears: the band shows each list', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  seen.files[`${BAND}/b.md`] = '# B\n- [ ] b\n'
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  expect(await namesOf(ui)).toEqual(['A 0/1', 'B 0/1'])
+  await ui.unmount()
+})
+
+test('Band plan C7: hidden, and a file with only its title gets its first task line: the band shows', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  seen.files[`${BAND}/b.md`] = '# B\n- [ ] b\n'
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['A 0/1', 'B 0/1'])
+  await ui.unmount()
+})
+
+test('Band plan C8: hidden with tasks.md; the file is emptied, then gets rows again: the band shows', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: REVIEW })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  seen.files[`${BAND}/tasks.md`] = ''
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  seen.files[`${BAND}/tasks.md`] = REVIEW
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  await ui.unmount()
+})
+
+test('Band plan C9: hidden with list X; list Y appears, then Y is emptied: the band shows X and Y, then X', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/x.md`]: '# X\n- [ ] x\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  seen.files[`${BAND}/y.md`] = '# Y\n- [ ] y\n'
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['X 0/1', 'Y 0/1'])
+  seen.files[`${BAND}/y.md`] = ''
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['X 0/1'])
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  await ui.unmount()
+})
+
+test('Band plan C10: the hide is a value that Claude Code keeps over a reload of the mod; after a reload (session.start again) the band stays hidden', async ($, on) => {
+  const { clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n' })
+  const writes = hideWrites(on)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  expect(writes).toEqual([[`${BAND}/a.md`, `${BAND}/b.md`]])
+  await started($)
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  await ui.unmount()
+})
+
+test('Band plan C11: hidden, then /clear and a new list: the band shows', async ($, on) => {
+  const second = '/tmp/claude-1000/s/444444444444/scratchpad'
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  seen.folders.add(`${second}/band`)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  await runBand($)
+  seen.scratchpad = second
+  await $.session.load({ messages: [] })
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  seen.files[`${second}/band/a.md`] = '# New\n- [ ] a\n'
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['New 0/1'])
+  await ui.unmount()
+})
+
+test('Band plan C12: /band with no list, or with no scratchpad, says that there is no task list and changes nothing', async ($, on) => {
+  const { seen, clock } = engine(on, {})
+  const writes = hideWrites(on)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await runBand($)).toEqual(NO_LIST)
+  seen.scratchpad = undefined
+  await clock.advance(1000)
+  expect(await runBand($)).toEqual(NO_LIST)
+  expect(writes).toEqual([])
+  seen.scratchpad = DIR
+  seen.files[`${BAND}/a.md`] = '# A\n- [ ] a\n'
+  await clock.advance(1000)
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  await ui.unmount()
+})
+
+test('Band plan C13: /band with an argument says that the command takes no argument and changes nothing', async ($, on) => {
+  engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await runBand($, 'off')).toEqual(ARGUMENT)
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  await runBand($)
+  expect(await runBand($, 'on')).toEqual(ARGUMENT)
+  expect(await drawsOf($, ui)).toEqual(NONE)
+  // Blank characters alone are no argument.
+  expect(await runBand($, ' ')).toEqual(SHOWN)
+  await ui.unmount()
+})
+
+test('Band plan C15, C21: while Ctrl+X Ctrl+A collapsed the band, /band names the key and changes nothing; no frame shows above a dialog', async ($, on) => {
+  engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  await started($)
+  const collapsed = band(15, 60)
+  let ui = await $.ui.mount({ ...collapsed, props: { ...collapsed.props, isCollapsed: true } })
+  expect(await runBand($)).toEqual(COLLAPSED)
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+  await ui.unmount()
+  ui = await $.ui.mount(band(15, 60))
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  await ui.unmount()
+})
+
+test('Band plan C21: while the band is hidden, no frame shows above a dialog, also after a read', async ($, on) => {
+  const { clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  await started($)
+  await runBand($)
+  await clock.advance(1000)
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+})
+
+test('Band plan C16: /band is registered to run at once, also during a turn', async ($, on) => {
+  const specs: unknown[] = []
+  on('command.register', { name: 'band' }, (_, e) => {
+    specs.push(e)
+    return { value: { command: e.name } }
+  })
+  engine(on, {})
+  await started($)
+  expect(specs).toEqual([{ name: 'band', description: 'Hide or show the task lists of Sidecar above the prompt', immediate: true }])
+})
+
+test('Band plan R5: /band during a read of the folder wins over the hide that the read writes', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n' })
+  // The next read of the hide gets its value at once, and its reply waits until the test lets it go.
+  let release = () => {}
+  let reached = () => {}
+  let holding = false
+  on('state.get', { plugin: 'sidecar', key: 'hidden' }, async ($, e, next) => {
+    const value = await next(e)
+    if (holding) {
+      holding = false
+      reached()
+      await new Promise<void>(resolve => (release = resolve))
+    }
+    return value
+  })
+  const writes = hideWrites(on)
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await runBand($)).toEqual(HIDDEN)
+  expect(await frameOf(ui, 60)).toEqual([])
+  // The read sees the hide with a and b, and b goes empty: the read has a new hide to write.
+  seen.files[`${BAND}/b.md`] = ''
+  holding = true
+  const there = new Promise<void>(resolve => (reached = resolve))
+  const tick = clock.advance(1000)
+  await there
+  expect(await runBand($)).toEqual(SHOWN)
+  release()
+  await tick
+  await clock.settle()
+  expect(await drawsOf($, ui)).toEqual(ALL)
+  // The read wrote no hide of its own: each write after the one of /band is null.
+  expect(writes.filter(one => one !== null)).toEqual([[`${BAND}/a.md`, `${BAND}/b.md`]])
+  expect(writes.at(-1)).toBe(null)
+  await ui.unmount()
+})

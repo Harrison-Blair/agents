@@ -3,6 +3,8 @@ export type Tab = { path: string; title: string }
 export type Entry = { path: string; title: string; shown: number }
 // The path of the file of the list in view, or empty before the first list.
 export type ViewPath = string
+// While the band is hidden: the paths of the lists at the last read. While the band shows: null.
+export type HiddenPaths = string[] | null
 
 declare module 'claude-code' {
   interface PluginState {
@@ -14,6 +16,7 @@ declare module 'claude-code' {
       picking: boolean
       choices: Shaped<Entry[]>
       view: ViewPath
+      hidden: HiddenPaths
     }
   }
 }
