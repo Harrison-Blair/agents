@@ -369,7 +369,10 @@ test('the engine runs the command at once during a turn', async ($, on) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   bandAtRest(on)
   await $.session.start(START)
-  expect(commands).toEqual([{ name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true }])
+  expect(commands).toEqual([
+    { name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true },
+    { name: 'band', description: 'Hide or show the task lists of Sidecar above the prompt', immediate: true },
+  ])
 })
 
 test('the tool description gives the procedure and the document folder of the project', async ($, on) => {
