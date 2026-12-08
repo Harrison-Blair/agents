@@ -189,7 +189,21 @@ project and tells Claude to load `sidecar:pane`. The mod adds no text to the
 system prompt. The skills `interrogate` and `orchestrate` also show their
 plans and background documents there.
 
-TODO(T6): the place
+The tool `show` and the action `view` of the tool `tabs` take a place as an
+option. The place is `heading`, the text of a heading of the file with no `#`
+marks, or `line`, a line number of the file. The view then starts at that
+heading, or at the heading of the section that has the line. A line above the
+first heading gives the top of the document. Of two equal headings, the first
+heading is the target. The tool refuses a heading that the document does not
+have, and a line outside the document. The error names the headings, or the
+range of the lines. The pane keeps the target until you scroll, select a
+different tab, or open the list of closed documents. A new call for that tab
+and a change of the text of the file also end it. So a place also works when
+the pane draws the document later, for example after `/sidecar`. For the tab in
+view, the action `list` names the headings on the screen, for example
+`On the screen: "Section 10", "Section 11". Cut at the bottom: a section
+continues below the view.` To find the row of each heading, the pane draws each
+heading section as its own part and measures it.
 
 A plan gets the title `Plan: <plan name>` and a section `## Tasks` with one
 task line for each step of the work, in the row form of the skill
