@@ -40,8 +40,8 @@ it for Claude Code and for Codex.
 
 | Harness | What the plugin gives |
 | --- | --- |
-| Claude Code | The 10 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar) and [task lists](#band) above the prompt. |
-| Codex | The skills. Codex shows 6 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
+| Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar) and [task lists](#band) above the prompt. |
+| Codex | The skills. Codex shows 7 of them to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`, `hb:guru-refactor`, and `hb:elicit`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
 Codex gives the same prefix to a skill that it reads from a link in
@@ -54,9 +54,9 @@ name. The skill names in Cursor and Pi are not measured.
 On a machine with a clone, `scripts/setup.sh` installs the plugin for Claude
 Code from the clone; see [Setup and updating](#setup-and-updating). Codex,
 Cursor, and Pi read the skill links in `~/.agents/skills` there, and setup does
-not install the Codex plugin. Codex shows the same 6 skills from the links. If
+not install the Codex plugin. Codex shows the same 7 skills from the links. If
 the Codex plugin is also installed on such a machine, codex-cli 0.170.0 lists
-each of the 6 skills two times, with the same name.
+each of the 7 skills two times, with the same name.
 
 On a machine with no clone, install the plugin from GitHub. That gives the
 skills and, in Claude Code, the mods and the theme. The global instructions, the
@@ -91,7 +91,7 @@ Limits:
   Windows, and whether a Codex install gets a later commit.
   The install from a local path is tested, with Claude Code 2.1.311 and 2.1.328
   and with codex-cli 0.170.0.
-- Codex shows 6 skills to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`,
+- Codex shows 7 skills to the model. It does not show `hb:orchestrate`, `hb:guru-patterns`,
   `hb:guru-refactor`, and `hb:elicit`.
 - Claude Code loads a plugin in place when its catalog is a local path, so a
   pull of the clone updates the plugin. Codex copies the plugin to its cache.
