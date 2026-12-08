@@ -177,12 +177,12 @@ document. You can also ask Claude to show a document there.
 
 The mod has one skill for each part. The skill `sidecar:pane` gives the rules
 of the pane: when to use it, the procedure, the edit rule, the title of a plan,
-the place of a document, and the rules for the tabs. The skill `sidecar:band`
+the place of a document, and the rules for the tabs. The skill `sidecar:tasks`
 gives the rules of the [band](#band) and the form of a task line. The section
 "Sidecar" of `global/AGENTS.md` tells Claude to load `sidecar:pane` before an
 answer that is a document, such as a plan, a review, or a comparison, or other
 text that is longer than about 15 lines. It also tells Claude to load
-`sidecar:band` before work of 3 or more steps. The description of each skill
+`sidecar:tasks` before work of 3 or more steps. The description of each skill
 also says when to load it, so Claude can find the skills without the global
 instructions. The description of the tool gives the document folder of the
 project and tells Claude to load `sidecar:pane`. The mod adds no text to the
@@ -207,9 +207,9 @@ heading section as its own part and measures it.
 
 A plan gets the title `Plan: <plan name>` and a section `## Tasks` with one
 task line for each step of the work, in the row form of the skill
-`sidecar:band`. When a title starts with `Plan: `, the reply of the tool tells
+`sidecar:tasks`. When a title starts with `Plan: `, the reply of the tool tells
 Claude the number of open tasks, or that each task is done. For a plan with no
-task list, the reply names the skill `sidecar:band`. The count uses the task
+task list, the reply names the skill `sidecar:tasks`. The count uses the task
 lines of the section `## Tasks`, with the row form of the [band](#band). A
 row in progress counts as open. A task line in a fenced code block does not
 count, and the tool refuses no document because of these rules.
@@ -492,7 +492,7 @@ task is done, which task is in progress, and which agent and model does it.
   at the first line `## Tasks` outside a code block, and ends at the next
   heading of level 1 or 2 outside a code block. A plan that cannot be read, or
   that has no task line in that section, gives no list.
-- The mod has the skill `band`. Claude Code lists it as `sidecar:band`.
+- The mod has the skill `tasks`. Claude Code lists it as `sidecar:tasks`.
   The description of the skill tells the agent to load it before work of 3 or
   more steps, or when you or a skill asks for a task list. The skill gives the
   folder and the form of a file, and tells the agent when to make a list: when

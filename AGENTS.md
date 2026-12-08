@@ -136,7 +136,8 @@ They also use the one section rule of `list.ts`.
 Only `register.tsx` imports `band.tsx`.
 The module of the show handler imports the count of the tasks of a plan from `./list`.
 The band part of `sidecar` only reads files: the list files and the plans that they name. It does not write or delete a file.
-The skill `band` of `sidecar` is in `mods/sidecar/skills/band/SKILL.md`. It gives the agent the rules of the band.
+The skill `tasks` of `sidecar` is in `mods/sidecar/skills/tasks/SKILL.md`. It gives the agent the rules of the band.
+The skill has the name `tasks`, not `band`. Claude Code refuses a command of a mod that has the name of a skill of the same mod. The test kit does not show that refusal.
 The skill `pane` of `sidecar` is in `mods/sidecar/skills/pane/SKILL.md`. It gives the agent the rules of the pane.
 Change the form of a list file or of a plan row in the skill and in `list.ts` together.
 Do not add a `prompt.compose` hook to `sidecar`. Managed settings can make Claude Code skip that hook of a plugin.
