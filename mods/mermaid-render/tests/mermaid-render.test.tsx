@@ -574,6 +574,17 @@ test('C23: a line of both fence characters does not close a fence, so a "#" line
   expect(await partsOfDocument($, on, mixed + '\n# After')).toEqual([mixed, heading('After', 'BUA', -1)])
 })
 
+test('C24: a heading shows no marks of emphasis, strikethrough, code, or links; the text in code and an "_" in a word stay', { plugins: [HOST] }, async ($, on) => {
+  const cases: [string, string][] = [
+    ['## Use *italic* and __bold__ and ~~gone~~', 'Use italic and bold and gone'],
+    ['## An _a_ and **b** and `c` and [d](https://x.y)', 'An a and b and c and d'],
+    ['## Code `*a* __b__` stays', 'Code *a* __b__ stays'],
+    ['## The snake_case_name and 2 * 3 * 4', 'The snake_case_name and 2 * 3 * 4'],
+    ['## A my__var__x name', 'A my__var__x name'],
+  ]
+  for (const [text, shown] of cases) expect([text, await partsOfDocument($, on, text)]).toEqual([text, [heading(shown, 'BA')]])
+})
+
 test('C24: a heading shows its text with no inline marks, in the style of its level', { plugins: [HOST] }, async ($, on) => {
   expect(await partsOfDocument($, on, '## Use `code` and **bold**\n\n#### A [link](https://x.y) here')).toEqual([
     heading('Use code and bold', 'BA'), heading('A link here', 'BD'),
