@@ -585,6 +585,22 @@ test('C24: a heading shows no marks of emphasis, strikethrough, code, or links; 
   for (const [text, shown] of cases) expect([text, await partsOfDocument($, on, text)]).toEqual([text, [heading(shown, 'BA')]])
 })
 
+test('C24: a mark around code, a link around code, nested marks, longer code spans and escaped marks show no marks', { plugins: [HOST] }, async ($, on) => {
+  const cases: [string, string][] = [
+    ['## Use **the `Input` field**', 'Use the Input field'],
+    ['## Read [the `Input` guide](https://example.test/guide)', 'Read the Input guide'],
+    ['## A *`x`* and ~~`y`~~ and __`z`__', 'A x and y and z'],
+    ['## A ***x*** here', 'A x here'],
+    ['## The **a _b_ c** part', 'The a b c part'],
+    ['## A _b **c** d_ e', 'A b c d e'],
+    ['## The ``a`b`` mark', 'The a`b mark'],
+    ['## The `` `x` `` mark', 'The `x` mark'],
+    ['## A \\*star\\* and \\_under\\_', 'A *star* and _under_'],
+    ['## Code `**a**` in **b**', 'Code **a** in b'],
+  ]
+  for (const [text, shown] of cases) expect([text, await partsOfDocument($, on, text)]).toEqual([text, [heading(shown, 'BA')]])
+})
+
 test('C24: a heading shows its text with no inline marks, in the style of its level', { plugins: [HOST] }, async ($, on) => {
   expect(await partsOfDocument($, on, '## Use `code` and **bold**\n\n#### A [link](https://x.y) here')).toEqual([
     heading('Use code and bold', 'BA'), heading('A link here', 'BD'),
