@@ -285,18 +285,20 @@ function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
 
 // The body of a document tab. The mod `mermaid-render` draws the text, so that Mermaid has one renderer. A tab whose title
 // starts with "Plan: " draws the `## Tasks` section of its plan as a table: the text up to the heading `## Tasks`,
-// the table, the other lines of the section, then the text after the section.
+// the table, the other lines of the section, then the text after the section. Claude Code refuses two parts with the
+// same key in one tree, so each of these texts has its own `id`: mermaid-render starts the key of each part with it.
 async function documentOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
-  const draw = (part: string) => $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width } })
+  const draw = (part: string, id?: string) =>
+    $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width, ...(id === undefined ? {} : { id }) } })
   const parts = title.startsWith('Plan: ') ? planParts(text) : undefined
   if (!parts) return draw(text)
   const { Box } = els
-  const texts = [parts.rest, parts.after].filter(part => part.trim() !== '')
+  const texts = ([['rest', parts.rest], ['after', parts.after]] as const).filter(([, part]) => part.trim() !== '')
   return (
     <Box flexDirection="column">
-      {await draw(parts.before)}
+      {await draw(parts.before, 'before')}
       {tableOf(els, parts.rows, width)}
-      {await Promise.all(texts.map(draw))}
+      {await Promise.all(texts.map(([id, part]) => draw(part, id)))}
     </Box>
   )
 }

@@ -2371,3 +2371,35 @@ test('T3 C21: a different program changes a row of the plan in view: the table s
   expect(texts.find(one => one.text === 'T3 Table')?.props).toMatchObject({ color: 'warning', bold: true })
   await ui.unmount()
 })
+
+// The component `document` of mermaid-render draws a text as one Box of parts. The key of each part is the prop `id`
+// and then the index of the part. Claude Code refuses a tree in which two parts have the same key.
+const KEYED_DOCUMENT = {
+  name: 'keyed-document',
+  tier: 'prepend',
+  register: (on: On) => {
+    on('ui.render', { plugin: 'mermaid-render', component: 'document' }, ($, e) => {
+      const { Box, Markdown } = $.ui.resolve(e)
+      const parts = e.props.text.split(/\n\n+/).filter(part => part.trim() !== '')
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          {parts.map((part, at) => <Markdown key={`${e.props.id ?? ''}${at}`} text={part} />)}
+        </Box>
+      )
+    })
+  },
+} as const
+
+test('T3 fix 1: a plan whose text before, in, and after the section has 2 or more parts each draws, with each part once', { plugins: [KEYED_DOCUMENT] }, async ($, on) => {
+  const plan = [
+    '# Plan: keys', '', 'Intro.', '', '## Overview', '', 'Text.', '',
+    '## Tasks', '', '- [ ] T1 :: builder-1 (opus-5-5)', '', 'Between.', '', 'More.', '',
+    '## Checks', '', 'Run them.', '', '| A |', '| - |', '| a |', '',
+  ].join('\n')
+  const { ui } = await tableAndBand($, on, plan, 60)
+  expect(await markdownsOf(ui)).toEqual([
+    '# Plan: keys', 'Intro.', '## Overview', 'Text.', '## Tasks', 'Between.', 'More.\n', '## Checks', 'Run them.', '| A |\n| - |\n| a |\n',
+  ])
+  expect((await tableOf(ui, 60)).text.length).toBe(2)
+  await ui.unmount()
+})
