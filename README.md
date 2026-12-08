@@ -258,7 +258,8 @@ refuses no document because of these rules.
   shown contains the text, with no difference between upper and lower case.
   Spaces count, and the text is not a pattern. With no row that matches, "No
   match" is in the center below the field. Enter in the field opens the first
-  row that shows. With no row, Enter does nothing and the text stays.
+  row that shows. With no row, or when the file of that row is gone, Enter opens
+  nothing and the text stays.
 - The Path column shows `~` for a file below the home folder (`HOME`, or
   `USERPROFILE` for a path with a drive), and else the complete path, with its
   own separators. A long path continues on the next lines of its row.
