@@ -175,23 +175,27 @@ The `sidecar` plugin gives Claude Code a display area: a pane beside the chat
 that shows a Markdown document. The chat keeps a short note that names the
 document. You can also ask Claude to show a document there.
 
-The rule for when Claude uses the pane is the section "Display area" of
-`global/AGENTS.md`. Claude puts there each answer that is a document, such as
-a plan, a review, or a comparison, and other text that is longer than about 15
-lines. The description of the tool gives Claude the procedure and the document
-folder of the project. The mod adds no text to the system prompt. The skill
-`sidecar:band` gives the rules of the [band](#band). Without the global
-instructions, Claude uses the pane when you ask for it. The skills
-`interrogate` and `orchestrate` also show their plans and background
-documents there.
+The mod has one skill for each part. The skill `sidecar:pane` gives the rules
+of the pane: when to use it, the procedure, the edit rule, the title of a plan,
+the place of a document, and the rules for the tabs. The skill `sidecar:band`
+gives the rules of the [band](#band) and the form of a task line. The section
+"Sidecar" of `global/AGENTS.md` tells Claude to load `sidecar:pane` before an
+answer that is a document, such as a plan, a review, or a comparison, or other
+text that is longer than about 15 lines. It also tells Claude to load
+`sidecar:band` before work of 3 or more steps. The description of each skill
+also says when to load it, so Claude can find the skills without the global
+instructions. The description of the tool gives the document folder of the
+project and tells Claude to load `sidecar:pane`. The mod adds no text to the
+system prompt. The skills `interrogate` and `orchestrate` also show their
+plans and background documents there.
+
+TODO(T6): the place
 
 A plan gets the title `Plan: <plan name>` and a section `## Tasks` with one
-line `- [ ] <step>` for each step of the work. The description of the tool
-gives Claude this rule. It also tells Claude to add ` :: <agent> (<model>)` to
-show who does a step, to change a line to `- [~] <step>` when its step starts,
-and to `- [x] <step>` when its step is done. When a title starts with
-`Plan: `, the reply of the tool tells Claude the number of open tasks, that
-each task is done, or that the plan has no task list. The count uses the task
+task line for each step of the work, in the row form of the skill
+`sidecar:band`. When a title starts with `Plan: `, the reply of the tool tells
+Claude the number of open tasks, or that each task is done. For a plan with no
+task list, the reply names the skill `sidecar:band`. The count uses the task
 lines of the section `## Tasks`, with the row form of the [band](#band). A
 row in progress counts as open. A task line in a fenced code block does not
 count, and the tool refuses no document because of these rules.
@@ -199,8 +203,7 @@ count, and the tool refuses no document because of these rules.
 In the pane, a tab whose title starts with `Plan: ` shows the section
 `## Tasks` as a table with no borders, below its heading. The table has a dim
 header row (Task, Agent, Model) and one row for each task line, with the marks,
-indents, columns, colors, and strikethrough of the band of the
-[band](#band). The widths of the columns come from all task lines of the
+indents, columns, colors, and strikethrough of the [band](#band). The widths of the columns come from all task lines of the
 section. The other lines of the section show as Markdown below the table, in
 their order. A tab with another title shows its document as Markdown.
 
@@ -488,6 +491,17 @@ task is done, which task is in progress, and which agent and model does it.
   review round and each fix round is a subrow of its task in the plan. A
   builder changes its task row to `[~]` when its work starts. Only the
   coordinator changes a task row to `[x]`, after its last subrow is done.
+- The command `/band` hides the band and the box above a dialog. It runs at
+  once, also during a turn. Only you see its line: the agent does not get it.
+  `/band` again shows the band. A list that the last read of the folder did not
+  have also shows the band again: a new file, a file that gets its first task
+  line, or a file that was emptied and gets rows again. A new or changed row in
+  a list does not show it. The hide stays over a reload of the mod. After
+  `/clear` and in a new session, each list is new, so the band shows. With no
+  task list, or with an argument, `/band` changes nothing.
+- `Ctrl+X Ctrl+A` of Claude Code collapses the band of each mod. A mod cannot
+  expand it. While the band is collapsed in that way, `/band` changes nothing,
+  and its line names the key.
 - The top line has the name of each list and its count: the done rows and all
   rows of the first level. The list in view has a bold name. A click on a name,
   or `Ctrl+X Tab`, an arrow key, and Enter, puts that list in view. Escape gives
@@ -510,29 +524,30 @@ task is done, which task is in progress, and which agent and model does it.
 - When Sidecar shows a document, the frame is in the chat column beside the
   pane, or below the box of Sidecar above the prompt.
 - While a question dialog (the tool `AskUserQuestion`) or a permission prompt
-  is open, the frame above the prompt is not on screen. Then the band draws an
-  open frame of the list in view above the dialog. It has no right edge and no
-  buttons, and it uses at most 12 rows: the top line, 10 rows for the body, and
-  the bottom line `╰─`. The rows have the colors and styles of the band. A row
-  shows its text, two spaces, and its whole note, in place of the columns. A
-  line is at most 39 cells. A row with a note is at most 79 cells and uses 2
-  rows. The note shows whole, and the task text is cut
-  with `…`. Only a note that is too long for the row is cut. The indent stops
-  at 8 levels. The window of the rows follows the same rule as in the band. While
-  you have collapsed the band, no frame shows above a dialog.
+  is open, the frame above the prompt is not on screen. Then the band draws a
+  closed box of the list in view above the dialog. Claude Code draws the round
+  border of the box and gives it the width of the dialog. The box has no
+  buttons, and it uses at most 12 rows: the 2 lines of the border, the line of
+  the names, and 9 lines for the body. The rows have the colors and styles of
+  the band. A row shows its text, two spaces, and its whole note, in place of
+  the columns. A line is at most 39 cells. A row with a note is at most 79
+  cells and uses 2 lines. The note shows whole, and the task text is cut with
+  `…`. Only a note that is too long for the row is cut. The indent stops at 8
+  levels. The window of the rows follows the same rule as in the band. While
+  the band is hidden or collapsed, no box shows above a dialog.
 
 ```text
-╭─ Tasks 9/30 ── Review notes 0/2
-│ ↑ 7 more
-│ ✔ Task 8
-│ ✔ Task 9
-│ ● Draw the task list and its  builder-1 (sonnet-5-5)
-│ □ Task 11
-│ □ Task 12
-│ □ Task 13
-│ □ Task 14
-│ ↓ 16 more
-╰─
+╭──────────────────────────────────────────────────────────╮
+│ Tasks 9/30 ── Review notes 0/2                           │
+│ ↑ 7 more                                                 │
+│ ✔ Task 8                                                 │
+│ ✔ Task 9                                                 │
+│ ● Draw the task list and its  builder-1 (sonnet-5-5)     │
+│ □ Task 11                                                │
+│ □ Task 12                                                │
+│ □ Task 13                                                │
+│ ↓ 17 more                                                │
+╰──────────────────────────────────────────────────────────╯
 ```
 
 Limits:
@@ -546,28 +561,29 @@ Limits:
 - A run with `-p` shows no frame. The skill is also available in that run, so
   an agent can write a list that no frame shows. The file stays in the
   scratchpad directory.
-- The band is tested on Linux with Claude Code 2.1.334 and 2.1.337. The
-  tests of the mod also run on Windows in CI.
+- The band is tested on Linux with Claude Code 2.1.334 and 2.1.337. The box
+  above a dialog is tested on Linux with Claude Code 2.1.339. The tests of the
+  mod also run on Windows in CI.
 - An emptied file stays in the scratchpad directory. The operating system can
   clear that directory after a restart.
 - Above a permission prompt on the normal screen, Claude Code keeps the first
-  frame: it does not change while the prompt is open, and it stays in the
+  box: it does not change while the prompt is open, and it stays in the
   scroll history after you answer. A list that an agent wrote less than 1 second
   before the prompt is not in it.
-- In fullscreen, a permission prompt shows the frame only in the rows that the
-  view leaves blank. With no blank row, no frame shows.
-- A terminal that is shorter than the frame and the dialog, or narrower than 39
-  columns, can cut the frame. In a narrow terminal the note can be cut at the
+- In fullscreen, a permission prompt shows the box only in the rows that the
+  view leaves blank. With no blank row, no box shows.
+- A terminal that is shorter than the box and the dialog, or narrower than 39
+  columns, can cut the box. In a narrow terminal the note can be cut at the
   edge.
 - Plan approval and the other dialogs of Claude Code, for example trust and MCP
   approval, are not tested. A confirmation that Claude Code draws as a question
-  dialog shows the frame too.
+  dialog shows the box too.
 - When another plugin also draws above the same dialog, Claude Code refuses
-  both trees, and no frame shows.
+  both trees, and no box shows.
 - Not handled: the desktop app, VS Code, and mobile; a symbolic link as a list
   file; a list file larger than 4 MiB; a task text or a list name that starts
-  with a combining mark: Claude Code refuses the frame, in the band and above a
-  dialog.
+  with a combining mark: Claude Code refuses the frame of the band and the box
+  above a dialog.
 
 In older versions of this repository, the ledger was a separate plugin
 `ledger`. A machine that installed it, from a clone or from GitHub, keeps that

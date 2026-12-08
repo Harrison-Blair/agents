@@ -16,16 +16,14 @@
 - Ask clarifying questions when an unresolved choice would materially change the result. State assumptions and surface meaningful tradeoffs.
 - Complete each authorized step yourself when you have the tools and access to do it. Before asking me to do a step, check whether you can complete it another way within the same permissions.
 - As soon as you know a step requires my involvement, tell me why and ask for the smallest action you need. Continue any independent work. Once I complete my part, finish and verify the task yourself.
-- When I ask for an explanation or a clarification, or ask what something does, answer with the full explanation. Write it as chat text before you open a question tool again. If the section "Display area" applies to the explanation, write it in the display area. A reworded question is not an answer. Do not put the explanation inside the question text.
+- When I ask for an explanation or a clarification, or ask what something does, answer with the full explanation. Write it as chat text before you open a question tool again. If the section "Sidecar" applies to the explanation, write it in the display area. A reworded question is not an answer. Do not put the explanation inside the question text.
 - Avoid the telltale-AI contrast phrasing — "it's not X, it's Y" or "it's a X, not a Y". Say what something is plainly, without the rhetorical flip.
 
-## Display area
+## Sidecar
 
-- In Claude Code in the terminal, the tool `mcp__sidecar__show` shows a Markdown document in a pane beside the chat. This section applies only when that tool is available.
-- Use the tool for each answer that is a document. Examples are a plan, a design, a report, a review, a comparison, a reference, and the summary of completed work.
-- Use the tool also for other text that is longer than about 15 lines. This includes an explanation that I asked for.
-- Keep these in the chat: a short answer, a question, a decision card, and a progress note.
-- The description of the tool gives the procedure.
+- This section applies only when the skills `sidecar:pane` and `sidecar:band` are in your skill list.
+- Before an answer that is a document, or other text that is longer than about 15 lines, load `sidecar:pane` and follow it.
+- Before work of 3 or more steps, load `sidecar:band` and follow it.
 
 ## Time Estimates
 

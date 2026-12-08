@@ -4,9 +4,8 @@ In Claude Code, the pane of the mod `sidecar` shows a document beside the chat. 
 
 ## Tools
 
-- `mcp__sidecar__show` puts a Markdown file in a tab of the pane. Give it the absolute `path` of the file and a short `title`. Its description gives the folder for new documents.
-- `mcp__sidecar__tabs` controls the tabs. The action `list` gives the open tabs. The action `close` with a `path` closes one tab. The file stays on disk.
-- When you edit the file of a tab, the tab gets the new text.
+- Before the first call of `mcp__sidecar__show` or `mcp__sidecar__tabs`, load the skill `sidecar:pane` and follow it. It gives the procedure, the edit rule, the place, and the rules for the tabs.
+- `mcp__sidecar__show` puts a Markdown file in a tab of the pane. `mcp__sidecar__tabs` controls the tabs.
 
 ## Replace the document of a round
 
@@ -24,8 +23,8 @@ The tab row uses 5 rows at the top of the pane. In a pane of 92 columns and 45 r
 
 ## Plans
 
-- A plan gets the title `Plan: <plan name>`.
-- A plan has the section `## Tasks` with one line `- [ ] <task> :: <agent> (<model>)` for each task. When a task starts, change its line to `- [~] <task>`. When you mark a task as done, change its line to `- [x] <task>`.
+- The skill `sidecar:pane` gives the title of a plan.
+- A plan has the section `## Tasks` with one task line for each task. The skill `sidecar:band` gives the form of a task line and its marks. Load that skill before you write the section.
 - For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the state of the task list. It gives the number of open tasks, or it says that no task is open, or that the plan has no task list. It counts only the task lines of the section `## Tasks`. A task line in progress (`[~]`) counts as open.
 - After you mark a task, call `mcp__sidecar__show` again with the same path and title. Its reply gives the new number of open tasks.
 - A task line in a fenced code block does not count.

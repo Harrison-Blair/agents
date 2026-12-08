@@ -1,0 +1,59 @@
+---
+name: pane
+description: Show documents in the pane beside the chat. Load this skill before an answer that is a document, or other text that is longer than about 15 lines. Also load it before a call of mcp__sidecar__show or mcp__sidecar__tabs.
+---
+
+# Pane
+
+The mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab.
+
+## When to use the pane
+
+- Show each answer that is a document in the pane. Examples are a plan, a design, a report, a review, a comparison, a reference, and the summary of completed work.
+- Also show other text that is longer than about 15 lines in the pane. This includes an explanation that the user asked for.
+- Keep these in the chat: a short answer, a question, a decision card, and a progress note.
+
+## Documents
+
+- Write each document as a Markdown file. You can also show a Markdown file that exists.
+- In the chat, write one line that names the document. Do not repeat its content.
+- To change a document that the pane shows, edit its file. The pane then shows the new text.
+- A Mermaid block in a document shows as a diagram.
+- A plan gets the title `Plan: <plan name>`. The skill `band` gives the form of the section `## Tasks` of a plan.
+
+## Tabs
+
+- When a newer document replaces a document, close the tab of the old document.
+- After the completion report of a piece of work, close the tabs of that work. Do not close the tab of the report. Do not close the tab of the plan.
+- Do not close a tab that you did not open in this conversation.
+
+## Claude Code: procedure
+
+1. Write the document as a Markdown file. The description of `mcp__sidecar__show` gives the folder for a new document.
+2. Call `mcp__sidecar__show` with the absolute `path` of the file and a short `title`.
+3. In the chat, write one line that names the document.
+
+## Claude Code: the place
+
+A place opens a document at a section. `mcp__sidecar__show` and the action `view` of `mcp__sidecar__tabs` take a place.
+
+- Give `heading` or `line`. Do not give the two in one call.
+- `heading` is the text of a heading line in the file, with no `#` marks and no spaces at its ends. For the line `## Checks`, give `Checks`.
+- A heading line has at most 3 spaces, 1 to 6 `#` marks, a space, and text. A line in a code block is not a heading.
+- When two headings have the same text, the first heading is the target.
+- `line` is a line number of the file, from 1 to the last line. The target is the heading of the section that has the line. For a line above the first heading, the target is the top of the document.
+- The target heading is the first row of the view. When the document is too short below the heading, the view is at the end of the document.
+- The tool refuses a heading that the document does not have, and a line outside the document. The error gives the headings, or the range of the lines.
+- A call with no place keeps the position of the user in an open tab.
+- The pane keeps the target until one of these events:
+  - The user scrolls.
+  - The user selects a different tab.
+  - A new call names that tab.
+  - The text of the file changes.
+- For the tab in view, the action `list` gives the headings on the screen. It also says when the view cuts a section at the top or at the bottom. Give one of these headings to `heading`.
+
+## Claude Code: tabs
+
+- `mcp__sidecar__tabs` controls the tabs. Its description gives each action.
+- The action `list` gives the open tabs.
+- The action `close` with a `path` closes one tab. The file stays on disk.
