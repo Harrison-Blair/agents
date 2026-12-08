@@ -1267,8 +1267,8 @@ const DIALOGS = [QUESTION, PERMISSION] as const
 type Dialog = Mounted<'terminal', 'AskUserQuestion'> | Mounted<'terminal', 'Ask'>
 
 // The lines in the box above a dialog, or none when the hook drew the dialog alone.
-// The wrapper has two children: the box, then the dialog. The box has a round border in the color "subtle" and no
-// width: Claude Code sizes it. Each child of the box is one Text, one line.
+// The wrapper has two children: the box, then the dialog. The box has a round border in the color "subtle", 1 empty
+// column inside each side border, and no width: Claude Code sizes it. Each child of the box is one Text, one line.
 async function linesOf(ui: Dialog) {
   const root = (await ui.drawn()) as Node
   if (root.type === 'engine') return []
@@ -1277,7 +1277,7 @@ async function linesOf(ui: Dialog) {
   const children = (root.children ?? []) as Node[]
   expect(children.map(child => child.type)).toEqual(['Box', 'engine'])
   const box = children[0] as Node
-  expect(box.props).toEqual({ key: 'box', borderStyle: 'round', borderColor: 'subtle', flexDirection: 'column' })
+  expect(box.props).toEqual({ key: 'box', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, flexDirection: 'column' })
   const lines = (box.children ?? []) as Node[]
   for (const line of lines) expect(line.type).toBe('Text')
   return lines.map(textOf)

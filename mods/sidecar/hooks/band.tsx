@@ -115,7 +115,7 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' 
     )
   })
   return (
-    <Box key="box" borderStyle="round" borderColor="subtle" flexDirection="column">
+    <Box key="box" borderStyle="round" borderColor="subtle" paddingX={1} flexDirection="column">
       <Text key="top">{top}</Text>
       {lines}
     </Box>
