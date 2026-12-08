@@ -198,7 +198,7 @@ def report(snapshot, categories):
         lines += ["No verification evidence available for the reviewed commit."]
     for (sha, status), names in groups.items():
         coverage = "CI" if sha == snapshot["head"] else f"CI at `{sha}` (outside reviewed commit)"
-        lines += [f"- **{coverage} {markdown_text(status)} ({len(names)}):** {', '.join(names)}."]
+        lines += [f"- {coverage} {markdown_text(status)} ({len(names)}): {', '.join(names)}."]
     if groups and not any(sha == snapshot["head"] for sha, _ in groups):
         lines += ["", "No verification evidence available for the reviewed commit."]
     lines += ["", "</details>", ""]
