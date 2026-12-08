@@ -197,8 +197,9 @@ first heading gives the top of the document. Of two equal headings, the first
 heading is the target. The tool refuses a heading that the document does not
 have, and a line outside the document. The error names the headings, or the
 range of the lines. The pane keeps the target until you scroll, select a
-different tab, or open the list of closed documents. A new call for that tab
-and a change of the text of the file also end it. So a place also works when
+different tab, or open the list of closed documents. A new `show` or `view`
+of that tab and a change of the text of the file also end it. A rename or a
+move of the tab keeps it. So a place also works when
 the pane draws the document later, for example after `/sidecar`. For the tab in
 view, the action `list` names the headings on the screen, for example
 `On the screen: "Section 10", "Section 11". Cut at the bottom: a section

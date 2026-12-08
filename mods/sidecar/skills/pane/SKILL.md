@@ -52,7 +52,7 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
   - The user scrolls.
   - The user selects a different tab.
   - The user opens the list of closed documents.
-  - A new call names that tab.
+  - A new call of `mcp__sidecar__show`, or of the action `view`, names that tab. A rename or a move of the tab keeps the target.
   - The text of the file changes.
 - For the tab in view, the action `list` gives the headings on the screen, in quotes. It also says when the view cuts a section at the top or at the bottom. Give the text in the quotes to `heading`.
 - When the pane did not measure the document, `list` says that the part on the screen is not known.
