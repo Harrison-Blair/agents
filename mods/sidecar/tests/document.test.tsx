@@ -461,10 +461,13 @@ test('C27: a press on the one line opens the pane in the full window, as /sideca
   const seen = engine(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const
-  const ui = await $.ui.mount(inline)
-  expect((await ui.find({ type: 'Button', key: 'line' }))?.text).toBe('1 tab open in /sidecar')
-  const before = seen.opens.length
-  await (ui as never as { press: (target: object) => Promise<unknown> }).press({ key: 'line' })
-  expect(seen.opens.slice(before)).toEqual([{ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true }])
-  await ui.unmount()
+  // The second mount has a dialog open: Claude Code sets isPromptCovered.
+  for (const props of [inline.props, { ...inline.props, isPromptCovered: true }]) {
+    const ui = await $.ui.mount({ ...inline, props } as typeof inline)
+    expect((await ui.find({ type: 'Button', key: 'line' }))?.text).toBe('1 tab open in /sidecar')
+    const before = seen.opens.length
+    await (ui as never as { press: (target: object) => Promise<unknown> }).press({ key: 'line' })
+    expect(seen.opens.slice(before)).toEqual([{ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true }])
+    await ui.unmount()
+  }
 })
