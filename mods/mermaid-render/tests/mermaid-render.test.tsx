@@ -549,9 +549,15 @@ test('C23: a "#" line in a backtick or tilde fence is not a heading; a fence clo
   expect(parts[0]).toBe(text.slice(0, text.lastIndexOf('\n# g')))
 })
 
-test('C23: a line of 4 spaces and three backticks, or of two backticks, does not open a fence, so a heading below it has its style', { plugins: [HOST] }, async ($, on) => {
-  expect(await partsOfDocument($, on, 'Text.\n\n    ```\n\n# After')).toEqual(['Text.\n\n    ```', heading('After', 'BUA')])
-  // Two backticks do not open a fence either.
+test('C23: a fence after any indent, as under a list item, is a fence: a "#" line or a table in it is text; two backticks open no fence', { plugins: [HOST] }, async ($, on) => {
+  const listed = '- item\n\n    ```\n    # in\n    | A |\n    | - |\n    | a |\n    ```'
+  expect(await partsOfDocument($, on, listed + '\n# After')).toEqual([listed, heading('After', 'BUA', -1)])
+  // A close after a different indent, and with spaces after it, closes the fence.
+  expect(await partsOfDocument($, on, '```\n# in\n      ```   \n# After')).toEqual(['```\n# in\n      ```   ', heading('After', 'BUA', -1)])
+  // Backticks after text open no fence. A tab after a close is not a space, so the fence stays open.
+  expect(await partsOfDocument($, on, 'Text ```\n# After')).toEqual(['Text ```', heading('After', 'BUA', -1)])
+  expect(await partsOfDocument($, on, '```\n# in\n```\t\n# x')).toEqual(['```\n# in\n```\t\n# x'])
+  // Two backticks do not open a fence.
   expect(await partsOfDocument($, on, '``\n# After')).toEqual(['``', heading('After', 'BUA', -1)])
 })
 
