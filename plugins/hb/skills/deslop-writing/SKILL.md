@@ -16,6 +16,8 @@ Each sign has one row in one list. A row gives an example, a search, the case wh
 - [Agent text](references/agent-text.md): pull request bodies, issues, comments, READMEs, and reports.
 - [Markdown formatting](references/formatting.md): headings, bullets, bold text, emoji, and special characters.
 
+The skill [deslop-visual](../deslop-visual/SKILL.md) owns the layout, the colors, the images, the charts, and the diagrams.
+
 The section "Style choices" at the end of a list gives the decided signs. It also gives the items that are not signs. Do not change an item that is not a sign.
 
 ## When to run

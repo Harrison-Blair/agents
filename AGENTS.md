@@ -63,6 +63,10 @@ It passes with two accepted warnings: no `version` and no icon.
 Do not use `--strict` with these commands.
 There is no separate build command.
 
+A change to a list or to the procedure of `deslop-writing` or `deslop-visual` also needs a sample run.
+Start a new agent that loads only the changed skill. It runs the skill on each sample in the `examples/` folder of the skill.
+Compare each result with the expected file of the sample.
+
 ## Plugin Manifests and Catalogs
 
 `scripts/validate_repo.py` checks these rules. `tests/test_validate_repo.py` tests them.
