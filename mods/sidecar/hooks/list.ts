@@ -1,8 +1,10 @@
-// The task-line rules of the ledger, and the count of the tasks of a plan. This module has no Claude Code part.
+// The task-line rules of the ledger, the plan that a list file names, the `## Tasks` section of a plan, the columns
+// of the band, and the count of the tasks of a plan. This module has no Claude Code part.
 // The module of the show handler of the sidecar part imports the count.
 
 export type Mark = 'open' | 'doing' | 'done'
-export type Row = { level: number; mark: Mark; text: string; note: string }
+// `note` is the whole note. `agent` and `model` are the note split for the columns of the band.
+export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string }
 export type List = { path: string; file: string; name: string; rows: Row[] }
 
 // A task line: 2 spaces for each level, then `- [M] text`. M is a space, x, X, or ~.
@@ -16,6 +18,18 @@ const LIST_FILE = /^[^.].*\.md$/is
 const NOTE = ' :: '
 // The longest name in the top line, in characters.
 const NAME_CHARACTERS = 24
+// A note that ends with a group "(model)": the text before the last group is the agent.
+const MODEL = /^(.*)\(([^()]*)\)$/s
+// The line of a list file that names a plan: "plan: " in any case, then an absolute path that ends with .md.
+const PLAN_LINE = /^plan: (.+)$/i
+const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/])/
+const MARKDOWN = /\.md$/i
+// The first line of the task section of a plan, and a heading of level 1 or 2 that ends the section.
+const TASKS_HEADING = '## Tasks'
+const SECTION_END = /^ {0,3}#{1,2}(?:[ \t]|$)/
+// A fence: 3 or more backticks or tildes after up to 3 spaces. A fence closes only at a fence of the same character
+// that is at least as long, with nothing after it but spaces.
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/s
 
 // Each control character draws as one space. A tab is a control character.
 function clean(text: string) {
@@ -26,47 +40,120 @@ export function isListFile(name: string) {
   return LIST_FILE.test(name)
 }
 
-// The list of the file, or undefined when the file has no task line.
-export function parse(path: string, file: string, text: string): List | undefined {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+// The lines of a text, with no byte order mark. A line ends at LF or CRLF.
+function linesOf(text: string) {
+  return text.replace(/^\uFEFF/, '').split(/\r?\n/)
+}
+
+// The agent and the model of a note. A note that ends with a group "(model)" with text in it gives the text before
+// the last group as the agent. Each other note is the agent.
+function splitNote(note: string) {
+  const group = MODEL.exec(note)
+  const model = group?.[2]?.trim() ?? ''
+  if (!group || model === '') return { agent: note, model: '' }
+  return { agent: (group[1] as string).trim(), model }
+}
+
+// The row of a task line, or undefined for each other line.
+function rowOf(line: string): Row | undefined {
+  const task = TASK.exec(line)
+  if (!task) return undefined
+  const [, indent, box, body] = task as unknown as [string, string, string, string]
+  const at = body.lastIndexOf(NOTE)
+  const note = clean(at < 0 ? '' : body.slice(at + NOTE.length))
+  return {
+    level: indent.length / 2,
+    mark: box === ' ' ? 'open' : box === '~' ? 'doing' : 'done',
+    text: clean(at < 0 ? body : body.slice(0, at)),
+    note,
+    ...splitNote(note),
+  }
+}
+
+// For each line, whether it is a fence or a line in a code block. A code block with no closing fence goes to the end.
+function codeLinesOf(lines: string[]) {
+  let open: { char: string; length: number } | undefined
+  return lines.map(line => {
+    const fence = FENCE.exec(line)
+    if (open === undefined) {
+      if (fence) open = { char: (fence[1] as string)[0] as string, length: (fence[1] as string).length }
+      return fence !== null
+    }
+    const run = fence?.[1] as string | undefined
+    if (run !== undefined && run[0] === open.char && run.length >= open.length && /^ *$/.test(fence?.[2] as string)) open = undefined
+    return true
+  })
+}
+
+// The path of the plan that a list file names: the first line "plan: <path>" with an absolute path that ends with .md.
+export function planOf(text: string) {
+  for (const line of linesOf(text)) {
+    const path = PLAN_LINE.exec(line)?.[1]
+    if (path !== undefined && ABSOLUTE.test(path) && MARKDOWN.test(path)) return path
+  }
+  return undefined
+}
+
+// The `## Tasks` section of a plan, by line index: `start` is the line `## Tasks`, `end` the line after the section.
+// The section starts at the first line `## Tasks` outside a code block. It ends at the next heading of level 1 or 2
+// outside a code block, else at the end of the text.
+export function sectionOf(text: string): { start: number; end: number } | undefined {
+  const lines = linesOf(text)
+  const isCode = codeLinesOf(lines)
+  const start = lines.findIndex((line, at) => !isCode[at] && line === TASKS_HEADING)
+  if (start < 0) return undefined
+  const end = lines.findIndex((line, at) => at > start && !isCode[at] && SECTION_END.test(line))
+  return { start, end: end < 0 ? lines.length : end }
+}
+
+// The rows of the task lines of the `## Tasks` section of a plan. A task line in a code block is no row.
+export function planRows(text: string): Row[] {
+  const section = sectionOf(text)
+  if (!section) return []
+  const lines = linesOf(text)
+  const isCode = codeLinesOf(lines)
+  const rows: Row[] = []
+  for (let at = section.start + 1; at < section.end; at++) {
+    const row = isCode[at] ? undefined : rowOf(lines[at] as string)
+    if (row) rows.push(row)
+  }
+  return rows
+}
+
+// The list of the file, or undefined when it has no task line. `plan` is the text of the plan that the file names:
+// then the rows come from the plan, and the task lines of the file do not count. The name comes from the file.
+export function parse(path: string, file: string, text: string, plan?: string): List | undefined {
   const rows: Row[] = []
   let name: string | undefined
-  for (const line of lines) {
+  for (const line of linesOf(text)) {
     const heading = HEADING.exec(line)
     if (heading && name === undefined) name = heading[1]
-    const task = TASK.exec(line)
-    if (!task) continue
-    const [, indent, box, body] = task as unknown as [string, string, string, string]
-    const at = body.lastIndexOf(NOTE)
-    rows.push({
-      level: indent.length / 2,
-      mark: box === ' ' ? 'open' : box === '~' ? 'doing' : 'done',
-      text: clean(at < 0 ? body : body.slice(0, at)),
-      note: clean(at < 0 ? '' : body.slice(at + NOTE.length)),
-    })
+    const row = plan === undefined ? rowOf(line) : undefined
+    if (row) rows.push(row)
   }
+  if (plan !== undefined) rows.push(...planRows(plan))
   if (rows.length === 0) return undefined
   return { path, file, name: clean(name ?? file.replace(/\.md$/i, '')), rows }
 }
 
-// A task line of a plan: optional spaces, a list mark, one space, a box, and a space or the end of the line.
-// A line that starts a fence of three backticks or tildes opens or closes a code block. A task line in a code block does not count.
-const PLAN_TASK = /^ *[-*+] \[([ xX])\]( |$)/
-const FENCE = /^ *(```|~~~)/
-
-// The count of the task lines of a plan, and of its open task lines.
+// The count of the task lines of the `## Tasks` section of a plan, and of its open task lines. `[~]` is open.
 export function planTasks(text: string) {
-  let isCode = false
-  let tasks = 0
-  let open = 0
-  for (const line of text.split(/\r?\n/)) {
-    if (FENCE.test(line)) isCode = !isCode
-    const box = isCode ? undefined : PLAN_TASK.exec(line)?.[1]
-    if (box === undefined) continue
-    tasks += 1
-    if (box === ' ') open += 1
-  }
-  return { tasks, open }
+  const rows = planRows(text)
+  return { tasks: rows.length, open: rows.filter(row => row.mark !== 'done').length }
+}
+
+// The widths in cells of the agent column and of the model column of the band, from all rows of a list.
+// `inner` is the width between the borders. The two columns and the 1 cell between them use at most half of it.
+// The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
+// The model column gets the rest. A list with no model has no model column and no cell between the columns.
+export function columnsOf(rows: Row[], inner: number) {
+  const cap = Math.floor(inner / 2)
+  const longest = (values: string[]) => Math.max(0, ...values.map(cellsOf))
+  const agents = longest(rows.map(row => row.agent))
+  const models = longest(rows.map(row => row.model))
+  const agent = Math.min(agents, Math.max(Math.floor(cap / 2), cap - (models > 0 ? models + 1 : 0)))
+  const model = models > 0 ? Math.min(models, Math.max(0, cap - agent - 1)) : 0
+  return { agent, model }
 }
 
 // The lists in the sequence of their file names, by character code.
@@ -104,7 +191,7 @@ const WIDE =
   /[\u1100-\u115F\u17A4\u17D8\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E3A\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{1B2FF}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{1F93B}\u{1F946}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\p{Emoji_Modifier_Base}\p{Regional_Indicator}]/u
 const INVISIBLE = /[[\p{Cc}\p{Default_Ignorable_Code_Point}]--[\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
 const JOINED = /[[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Mn}\p{Me}\u1160-\u11FF\uD7B0-\uD7FF]--[\u115F\u20E3\u3164\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
-function cellsOf(text: string) {
+export function cellsOf(text: string) {
   let count = 0
   for (const { segment } of CLUSTERS.segment(text)) {
     if (EMOJI.test(segment)) {
@@ -121,7 +208,7 @@ function cellsOf(text: string) {
 }
 
 // The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits.
-function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
   if (widthOf(text) <= width) return text
   const chars = [...text]
   let count = 0

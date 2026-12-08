@@ -121,7 +121,7 @@ Use this form:
 - **Now:** what runs, with its ETA.
 - **You:** what the user must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for the user as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
-A task is done when each action of its line ended and you checked its result. For a build task, its report must also pass the gate. Do not mark a task before that. Then mark the task in the plan: change its line to `- [x]`. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:ledger` is available, load it and also follow the [ledger rules](references/claude-code.md).
+A task is done when each action of its line ended and you checked its result. For a build task, its report must also pass the gate. Do not mark a task before that. Then mark the task in the plan: change its line to `- [x]`. Each review round and each fix round is a subrow of its task in the plan. A task line becomes `- [x]` after its last subrow is done. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:ledger` is available, load it and also follow the [ledger rules](references/claude-code.md).
 
 Hypothetical example:
 

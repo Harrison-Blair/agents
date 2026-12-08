@@ -25,7 +25,7 @@ The tab row uses 5 rows at the top of the pane. In a pane of 92 columns and 45 r
 ## Plans
 
 - A plan gets the title `Plan: <plan name>`.
-- A plan has the section `## Tasks` with one line `- [ ] <task>` for each task. When you mark a task as done, change its line to `- [x] <task>`.
-- For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the state of the task list. It gives the number of open tasks, or it says that no task is open, or that the plan has no task list.
+- A plan has the section `## Tasks` with one line `- [ ] <task> :: <agent> (<model>)` for each task. When a task starts, change its line to `- [~] <task>`. When you mark a task as done, change its line to `- [x] <task>`.
+- For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the state of the task list. It gives the number of open tasks, or it says that no task is open, or that the plan has no task list. It counts only the task lines of the section `## Tasks`. A task line in progress (`[~]`) counts as open.
 - After you mark a task, call `mcp__sidecar__show` again with the same path and title. Its reply gives the new number of open tasks.
 - A task line in a fenced code block does not count.

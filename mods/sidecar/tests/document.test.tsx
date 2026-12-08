@@ -196,8 +196,8 @@ test('the reply for a plan states the number of open tasks', async ($, on) => {
   engine(on, files)
   expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 3 open tasks.')
   expect((await show($, NOTES, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 1 open task.')
-  // A line in Windows form ends with \r\n. Each of its task lines counts, also a box at the end of the line.
-  files[NOTES] = '## Tasks\r\n\r\n- [ ] One\r\n- [ ]\r\n- [x] Two\r\n'
+  // A line in Windows form ends with \r\n. Each of its task lines counts. A box at the end of the line has no text: it is no task line.
+  files[NOTES] = '## Tasks\r\n\r\n- [ ] One\r\n- [ ]\r\n- [x] Two\r\n- [ ] Three\r\n'
   expect((await show($, NOTES, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 2 open tasks.')
 })
 
@@ -208,20 +208,23 @@ test('the reply for a plan says when each task is done or when the plan has no t
     files[PLAN] = text
     expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". Each task of the plan is done.')
   }
-  // A box with no space after it, and a box in a sentence, are not task lines.
-  for (const text of ['# Plan: Demo\n\nStep one.\n', '- [x]text\nWrite each step as - [ ] <step> in the list.\n']) {
+  // A box with no space after it, and a box in a sentence, are not task lines. A task line outside the section `## Tasks`
+  // does not count, and a section with no task line is no task list.
+  const outside = '# Plan: Demo\n\n- [ ] Before\n\n## Tasks\n\nNo task line.\n\n## Next\n\n- [ ] After\n'
+  for (const text of ['# Plan: Demo\n\nStep one.\n', '- [x]text\nWrite each step as - [ ] <step> in the list.\n', '- [ ] No section\n', outside]) {
     files[PLAN] = text
-    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. Add a section `Tasks` with one line `- [ ] <step>` for each step of the work.')
+    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. Add a section `## Tasks` with one line `- [ ] <step>` for each step of the work.')
   }
 })
 
-test('the count of a plan uses each task line outside a fenced code block', async ($, on) => {
+test('the count of a plan uses each task line of its section `## Tasks` outside a fenced code block', async ($, on) => {
+  // One task-line rule for the band and the count: a list mark other than "-" is no task line.
   const text = [
     '## Tasks', '',
     '- [x] Done',
     '  - [ ] Nested open',
-    '* [ ] Star open',
-    '+ [ ] Plus open',
+    '* [ ] Star: no task line',
+    '+ [ ] Plus: no task line',
     '    - [ ] Deep nested open',
     '~~Dropped step~~',
     '- [x] Wrap each example in a ``` fence',
@@ -237,7 +240,31 @@ test('the count of a plan uses each task line outside a fenced code block', asyn
     '- [ ] After the fences',
   ].join('\n')
   engine(on, { [PLAN]: text })
-  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 5 open tasks.')
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 3 open tasks.')
+})
+
+test('T1 C16: a task in progress counts as open: a plan with T1 done and T2 in progress has 1 open task', async ($, on) => {
+  const files: Record<string, string> = { [PLAN]: '# Plan: Demo\n\n## Tasks\n\n- [x] T1 Band :: builder-band (opus-5-5)\n- [~] T2 Pane :: builder-pane (opus-5-5)\n' }
+  engine(on, files)
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 1 open task.')
+  files[PLAN] = '## Tasks\n- [~] T1\n  - [~] Review round 1\n- [x] T2\n'
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has 2 open tasks.')
+})
+
+test('T1 C11, C14, C15: the count uses the section rule, the task-line rule, and CRLF as the band does', async ($, on) => {
+  const files: Record<string, string> = {}
+  engine(on, files)
+  const reply = async (text: string) => {
+    files[PLAN] = text
+    return (await show($, PLAN, 'Plan: Demo')).result.replace('The display area shows "Plan: Demo". ', '')
+  }
+  // C11: a "## Tasks" in a 4-backtick example with a 3-backtick line is not the section; "### T1" stays in the section.
+  const fenced = ['````md', '## Tasks', '```', '- [ ] Example', '````', '## Tasks', '- [x] T1', '### T1', '- [~] T2', '## Next', '- [ ] After'].join('\n')
+  expect(await reply(fenced)).toBe('The plan has 1 open task.')
+  // C14: "* [ ] x", "   - [ ] x", "- [-] x", and "- [ ]" with no text are no task lines.
+  expect(await reply('## Tasks\n* [ ] x\n   - [ ] x\n- [-] x\n- [ ]\n- [x] Real\n')).toBe('Each task of the plan is done.')
+  // C15: CRLF line ends give the same count as LF.
+  expect(await reply('# Plan\r\n\r\n## Tasks\r\n\r\n- [x] T1\r\n- [~] T2\r\n- [ ] T3\r\n## Next\r\n- [ ] After\r\n')).toBe('The plan has 2 open tasks.')
 })
 
 test('a call whose title does not start with "Plan: " gets the reply with no task text', async ($, on) => {
@@ -371,7 +398,7 @@ test('the tool description gives the procedure and the document folder of the pr
   expect(descriptions[1]).toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
   expect(descriptions[2]).toContain('Put a new document in /home/u/projects/.claude/sidecar/-home-u-app.')
   // The title rule and the task list of a plan.
-  expect(descriptions[0]).toContain('A plan gets the title `Plan: <plan name>`. A plan has a section `Tasks` with one line `- [ ] <step>` for each step of the work. When a step is done, change its line to `- [x] <step>`.')
+  expect(descriptions[0]).toContain('A plan gets the title `Plan: <plan name>`. A plan has a section `## Tasks` with one line `- [ ] <step>` for each step of the work. To show who does a step, add ` :: <agent> (<model>)` at the end of its line. When a step starts, change its line to `- [~] <step>`. When a step is done, change its line to `- [x] <step>`.')
 })
 
 test('with no session started, the mod adds no section to the system prompt', async ($, on) => {

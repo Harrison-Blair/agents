@@ -183,13 +183,16 @@ instructions, Claude uses the pane when you ask for it. The skills
 `interrogate` and `orchestrate` also show their plans and background
 documents there.
 
-A plan gets the title `Plan: <plan name>` and a section `Tasks` with one line
-`- [ ] <step>` for each step of the work. The description of the tool gives
-Claude this rule, and tells Claude to change a line to `- [x] <step>` when its
-step is done. When a title starts with `Plan: `, the reply of the tool tells
-Claude the number of open tasks, that each task is done, or that the plan has
-no task list. A task line in a fenced code block does not count, and the tool
-refuses no document because of these rules.
+A plan gets the title `Plan: <plan name>` and a section `## Tasks` with one
+line `- [ ] <step>` for each step of the work. The description of the tool
+gives Claude this rule. It also tells Claude to add ` :: <agent> (<model>)` to
+show who does a step, to change a line to `- [~] <step>` when its step starts,
+and to `- [x] <step>` when its step is done. When a title starts with
+`Plan: `, the reply of the tool tells Claude the number of open tasks, that
+each task is done, or that the plan has no task list. The count uses the task
+lines of the section `## Tasks`, with the row form of the [ledger](#ledger). A
+row in progress counts as open. A task line in a fenced code block does not
+count, and the tool refuses no document because of these rules.
 
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
@@ -414,11 +417,11 @@ task is done, which task is in progress, and which agent and model does it.
 
 ```text
 ╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮
-│ ✔ Read the band API                                         explorer-1 (haiku-5-5) │
-│   ✔ Find the row limits                                     explorer-1 (haiku-5-5) │
-│ ● Draw the task list                                        builder-1 (sonnet-5-5) │
-│   ✔ Frame with names                                        builder-1 (sonnet-5-5) │
-│   ● Indented rows                                           builder-1 (sonnet-5-5) │
+│ ✔ Read the band API                                          explorer-1 haiku-5-5  │
+│   ✔ Find the row limits                                      explorer-1 haiku-5-5  │
+│ ● Draw the task list                                         builder-1  sonnet-5-5 │
+│   ✔ Frame with names                                         builder-1  sonnet-5-5 │
+│   ● Indented rows                                            builder-1  sonnet-5-5 │
 │ □ Review the mod                                                                   │
 ╰────────────────────────────────────────────────────────────────────────────────────╯
 ```
@@ -431,18 +434,41 @@ task is done, which task is in progress, and which agent and model does it.
   the form `# <name>` in the file gives the name of the list. With no such line,
   the name is the file name without `.md`. Put that line first in the file. Each
   row is one line `- [ ] text`: `[~]` is in progress and `[x]` is done. Two
-  spaces before a row put it one level lower. ` :: name (model)` at the end of a
-  line gives the note at the right edge. The ledger ignores each other line. A
-  file with no row is no list, so an agent removes a list when it writes the
-  file with no content. The ledger part only reads: it writes and deletes no file.
+  spaces before a row put it one level lower. ` :: agent (model)` at the end of
+  a line gives the note. The ledger ignores each other line. A file with no row
+  is no list, so an agent removes a list when it writes the file with no
+  content. The ledger part only reads: it writes and deletes no file.
+- A row in progress is yellow (the theme color `warning`) and bold. A done row
+  is green (`success`, teal in Urple). Its text, agent, and model are struck
+  through, and its mark is not. An open row is plain.
+- The band draws three columns: the task, the agent, and the model. A note
+  that ends with a group `(model)` with text in it gives the agent (the text
+  before the last group) and the model. Each other note is the agent. Each
+  column starts at the same cell in each row of the list. The longest value of
+  the whole list sets the width of the agent column and of the model column, in
+  cells. The two columns use at most half of the frame. The agent column keeps
+  its width up to half of that part, and it also gets the cells that the model
+  column does not use. The model column gets the rest. A longer value ends with
+  `…`.
+- A list file can name a plan with a line `plan: <path>`. The path is absolute
+  (`/…`, `C:\…`, or `C:/…`) and ends with `.md`. The word `plan` can be in any
+  case, and only the first such line counts. Then the band draws the task lines
+  of the section `## Tasks` of the plan, and ignores the rows of the list file.
+  The name of the list is still the heading of the list file. The section starts
+  at the first line `## Tasks` outside a code block, and ends at the next
+  heading of level 1 or 2 outside a code block. A plan that cannot be read, or
+  that has no task line in that section, gives no list.
 - The mod has the skill `ledger`. Claude Code lists it as `sidecar:ledger`.
   The description of the skill tells the agent to load it before work of 3 or
   more steps, or when you or a skill asks for a task list. The skill gives the
   folder and the form of a file, and tells the agent when to make a list: when
   you or a skill tells it to, and for work of 3 or more steps, but not in plan
   mode. An agent that gets the path of a list file from another agent changes
-  its rows in that file. The skill `orchestrate` loads the skill and keeps the
-  tasks of each plan in its own list, for example `Tasks: ledger`.
+  its rows in that file, or in the plan that the file names. For work from an
+  approved plan, the list file has only its heading and the `plan:` line, and
+  each agent changes its rows in the plan. The skill `orchestrate` loads the
+  skill and gives each plan its own list, for example `Tasks: ledger`. Each
+  review round and each fix round is a subrow of its task in the plan.
 - The top line has the name of each list and its count: the done rows and all
   rows of the first level. The list in view has a bold name. A click on a name,
   or `Ctrl+X Tab`, an arrow key, and Enter, puts that list in view. Escape gives
@@ -468,8 +494,10 @@ task is done, which task is in progress, and which agent and model does it.
   is open, the frame above the prompt is not on screen. Then the ledger draws an
   open frame of the list in view above the dialog. It has no right edge and no
   buttons, and it uses at most 12 rows: the top line, 10 rows for the body, and
-  the bottom line `╰─`. A line is at most 39 cells. A row with a note is at
-  most 79 cells and uses 2 rows. The note shows whole, and the task text is cut
+  the bottom line `╰─`. The rows have the colors and styles of the band. A row
+  shows its text, two spaces, and its whole note, in place of the columns. A
+  line is at most 39 cells. A row with a note is at most 79 cells and uses 2
+  rows. The note shows whole, and the task text is cut
   with `…`. Only a note that is too long for the row is cut. The indent stops
   at 8 levels. The window of the rows follows the same rule as in the band. While
   you have collapsed the band, no frame shows above a dialog.

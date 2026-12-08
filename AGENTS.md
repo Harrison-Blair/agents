@@ -126,12 +126,14 @@ A module imports only the modules that are before it in this sequence:
 Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
 The ledger part of `sidecar` is in `mods/sidecar/hooks/ledger.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the ledger and the count of the tasks of a plan.
+It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
+The band and the count of the tool `show` use the one task-line rule and the one section rule of `list.ts`.
 `list.ts` imports nothing. `ledger.tsx` imports only `claude-code` and `./list`.
 Only `register.tsx` imports `ledger.tsx`.
 The module of the show handler imports the count of the tasks of a plan from `./list`.
-The ledger part of `sidecar` only reads files. It does not write or delete a file.
+The ledger part of `sidecar` only reads files: the list files and the plans that they name. It does not write or delete a file.
 The skill `ledger` of `sidecar` is in `mods/sidecar/skills/ledger/SKILL.md`. It gives the agent the rules of the ledger.
-Change the form of a list file in the skill and in `list.ts` together.
+Change the form of a list file or of a plan row in the skill and in `list.ts` together.
 Do not add a `prompt.compose` hook to `sidecar`. Managed settings can make Claude Code skip that hook of a plugin.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
