@@ -1,11 +1,11 @@
 ---
 name: band
-description: Show task lists above the prompt of the user. Use before work of 3 or more steps, or when the user or a skill asks for a task list.
+description: Show task lists above the prompt of the user. Load this skill before work of 3 or more steps, or when the user or a skill asks for a task list.
 ---
 
 # Band
 
-The mod `sidecar` shows task lists above the prompt of the user. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
+The mod `sidecar` shows task lists in the band above the prompt of the user. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
 
 - When the session has no scratchpad directory, make no list.
 - Make a list when the user or a skill tells you to. Also make a list for work of 3 or more steps.
@@ -21,4 +21,9 @@ The mod `sidecar` shows task lists above the prompt of the user. Each list is a 
 - A row with subrows becomes `[x]` only after its last subrow is `[x]`. Only the agent that made the list makes that change.
 - Change a row with an edit of that one line. Do not write the full file again.
 - Give the path of the list file to each agent that changes rows in it.
-- When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.
+- When the work is complete and reported, write the file with no content. Only the agent that made the list does this.
+
+## Claude Code
+
+- To write a list file with no content, use the Write tool. Do not use a shell command.
+- The user can hide the band with the command `/band`. A new list file shows the band again.
