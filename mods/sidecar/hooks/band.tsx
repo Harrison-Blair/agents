@@ -86,37 +86,43 @@ async function readBand($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
-// The Texts of the frame above a dialog, or undefined with no list, a hidden band, or a collapsed band.
-// A Text is one line: Claude Code counts each Text as 1 row and 1 more row for each 40 cells.
+// The box above a dialog, or undefined with no list, a hidden band, or a collapsed band. Claude Code draws its round
+// border and gives it the width of the dialog. In the box, a Text is one line: Claude Code counts each Text as 1 row and
+// 1 more row for each 40 cells.
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
   const path = await read($, listInView)
   const hide = await read($, hidden)
   if (hide !== null || isCollapsed || lists.length === 0) return undefined
-  const { Text } = $.ui.resolve(e)
+  const { Box, Text } = $.ui.resolve(e)
   const index = Math.max(0, lists.findIndex(one => one.path === path))
   const { names, more, body } = dialogOf(lists, index)
-  const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
+  const top: RenderChildren[] = []
   names.forEach(({ label, isView }, place) => {
     if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
     top.push(<Text key={`name ${place}`} bold={isView} dimColor={!isView}>{label}</Text>)
   })
   if (more !== '') top.push(<Text key="gap more" color="subtle"> ── </Text>, <Text key="more" dimColor>{more}</Text>)
   const lines = body.map((line, at) => {
-    if (line.kind === 'more') return <Text key={`line ${at}`}><Text color="subtle">│ </Text>{line.text}</Text>
+    if (line.kind === 'more') return <Text key={`line ${at}`}>{line.text}</Text>
     const { glyph, color, bold, strikethrough } = MARKS[line.mark]
     return (
       <Text key={`line ${at}`}>
-        <Text color="subtle">│ </Text>{line.indent}<Text color={color} bold={bold}>{glyph}</Text>{' '}
+        {line.indent}<Text color={color} bold={bold}>{glyph}</Text>{' '}
         <Text color={color} bold={bold} strikethrough={strikethrough}>{line.text}</Text>
         {line.note === '' ? null : <Text color={GAP}>{'  '}</Text>}
         {line.note === '' ? null : <Text color={color} bold={bold} strikethrough={strikethrough}>{line.note}</Text>}
       </Text>
     )
   })
-  return [<Text key="top">{top}</Text>, ...lines, <Text key="bottom" color="subtle">╰─</Text>]
+  return (
+    <Box key="box" borderStyle="round" borderColor="subtle" flexDirection="column">
+      <Text key="top">{top}</Text>
+      {lines}
+    </Box>
+  )
 }
 
-// The frame above the question dialog and above a permission prompt: the Texts of the frame, then the dialog.
+// The box above the question dialog and above a permission prompt, then the dialog.
 async function withFrame<C extends 'AskUserQuestion' | 'Ask'>($: EngineInterface, e: RenderInput<C>, next: Next<'ui.render', RenderInput<C>>) {
   const frame = await dialogFrame($, e)
   if (!frame) return next(e)
