@@ -66,6 +66,10 @@ There is no separate build command.
 A change to a list or to the procedure of `deslop-writing` or `deslop-visual` also needs a sample run.
 Start a new agent that loads only the changed skill. It runs the skill on each sample in the `examples/` folder of the skill.
 Compare each result with the expected file of the sample.
+A sign gets a row in a list of these skills only with 3 or more independent sources or with a study.
+A study is a paper or a benchmark that describes its sample and measures the sign.
+Two documents of one author or of one organization are one source.
+A source is independent, unless it says that it takes its list from the other source.
 
 ## Plugin Manifests and Catalogs
 
