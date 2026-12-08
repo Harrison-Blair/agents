@@ -18,6 +18,7 @@ The mod `sidecar` shows task lists above the prompt of the user. Each list is a 
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan. It ignores the rows of the list file.
 - In a plan, a row has the same form: `- [ ] text`, `[~]` for a row in progress, `[x]` for a done row, and ` :: agent (model)` at the end.
 - For work from an approved plan, the list file has only its first line and the `plan:` line. This rule applies also when this session builds the plan. Each agent changes its rows in the plan. Do not copy the rows of the plan into the list file.
+- A row with subrows becomes `[x]` only after its last subrow is `[x]`. Only the agent that made the list makes that change.
 - Change a row with an edit of that one line. Do not write the full file again.
 - Give the path of the list file to each agent that changes rows in it.
 - When the work is complete and reported, write the file with no content. Use the Write tool, not a shell command. Only the agent that made the list does this.

@@ -263,6 +263,8 @@ test('T1 C11, C14, C15: the count uses the section rule, the task-line rule, and
   expect(await reply(fenced)).toBe('The plan has 1 open task.')
   // C14: "* [ ] x", "   - [ ] x", "- [-] x", and "- [ ]" with no text are no task lines.
   expect(await reply('## Tasks\n* [ ] x\n   - [ ] x\n- [-] x\n- [ ]\n- [x] Real\n')).toBe('Each task of the plan is done.')
+  // A fence under a list item, with 4 or more spaces, is a fence: its task line does not count.
+  expect(await reply('## Tasks\n- [ ] T1\n    ```md\n    - [ ] In a fence of a list item\n    ```\n- [x] T2\n')).toBe('The plan has 1 open task.')
   // C15: CRLF line ends give the same count as LF.
   expect(await reply('# Plan\r\n\r\n## Tasks\r\n\r\n- [x] T1\r\n- [~] T2\r\n- [ ] T3\r\n## Next\r\n- [ ] After\r\n')).toBe('The plan has 2 open tasks.')
 })
@@ -494,4 +496,15 @@ test('C27: a press on the one line opens the pane in the full window, as /sideca
   await (ui as never as { press: (target: object) => Promise<unknown> }).press({ key: 'line' })
   expect(seen.opens.slice(before)).toEqual([{ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true }])
   await ui.unmount()
+})
+
+test('T1 F1: a task line with blank text does not count: a plan whose only real task is done has each task done', async ($, on) => {
+  const files: Record<string, string> = {}
+  engine(on, files)
+  for (const blank of ['- [ ]  ', '- [ ] \t', '- [ ]  :: builder-1 (opus-5-5)']) {
+    files[PLAN] = `## Tasks\n- [x] Finished work\n${blank}\n`
+    expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". Each task of the plan is done.')
+  }
+  files[PLAN] = '## Tasks\n- [ ]  \n'
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The display area shows "Plan: Demo". The plan has no task list. Add a section `## Tasks` with one line `- [ ] <step>` for each step of the work.')
 })

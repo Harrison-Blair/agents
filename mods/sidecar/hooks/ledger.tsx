@@ -94,7 +94,7 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' 
       <Text key={`line ${at}`}>
         <Text color="subtle">│ </Text>{line.indent}<Text color={color} bold={bold}>{glyph}</Text>{' '}
         <Text color={color} bold={bold} strikethrough={strikethrough}>{line.text}</Text>
-        {line.note === '' ? null : '  '}
+        {line.note === '' ? null : <Text color={GAP}>{'  '}</Text>}
         {line.note === '' ? null : <Text color={color} bold={bold} strikethrough={strikethrough}>{line.note}</Text>}
       </Text>
     )
@@ -149,17 +149,34 @@ function side({ Box, Text }: Parts, columns: number, key: string, child: RenderC
 // The widths in cells of the agent column and of the model column of a list.
 type Widths = { agent: number; model: number }
 
+// Blank cells between the values of a row: a Text of spaces with a color. Claude Code moves the cursor over blank cells
+// that no Text draws, and over spaces with no style. A terminal such as herdr then draws the strikethrough of the text
+// before them over those cells. A space with a color is drawn, and the strikethrough ends before it.
+const GAP = 'subtle'
+
+// The blank cells that a growing Box leaves after a value, at most `count`. The Box has 1 line: with no height, the
+// spaces that do not fit wrap, and the row gets more lines.
+function blankOf({ Box, Text }: Parts, count: number) {
+  return (
+    <Box key="blank" flexGrow={1} width={0} height={1} overflow="hidden">
+      <Text color={GAP}>{' '.repeat(count)}</Text>
+    </Box>
+  )
+}
+
 // A row of the list in the body, in three columns: the task, the agent, and the model. Each column starts at the same
 // cell in each row of the list. 1 cell is before the agent column and before the model column. A value that is too
-// long ends with ….
+// long ends with …. The style of the row is only on the values, not on the blank cells.
 function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widths) {
   const { Box, Text } = parts
   const { glyph, color, bold, strikethrough } = MARKS[row.mark]
   const style = { color, bold, strikethrough }
   const column = (key: string, value: string, width: number) =>
     width === 0 ? null : (
-      <Box key={key} flexShrink={0} paddingLeft={1} width={width + 1}>
+      <Box key={key} flexShrink={0} width={width + 1}>
+        <Text color={GAP}> </Text>
         <Text wrap="truncate" {...style}>{value}</Text>
+        {blankOf(parts, width)}
       </Box>
     )
   return side(parts, columns, `row ${at}`, [
@@ -169,6 +186,7 @@ function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widt
     </Text>,
     <Box key="text" flexGrow={1} width={0}>
       <Text wrap="truncate" {...style}>{row.text}</Text>
+      {blankOf(parts, columns)}
     </Box>,
     column('agent', row.agent, widths.agent),
     column('model', row.model, widths.model),

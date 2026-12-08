@@ -27,9 +27,10 @@ const MARKDOWN = /\.md$/i
 // The first line of the task section of a plan, and a heading of level 1 or 2 that ends the section.
 const TASKS_HEADING = '## Tasks'
 const SECTION_END = /^ {0,3}#{1,2}(?:[ \t]|$)/
-// A fence: 3 or more backticks or tildes after up to 3 spaces. A fence closes only at a fence of the same character
-// that is at least as long, with nothing after it but spaces.
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/s
+// A fence: 3 or more backticks or tildes after blank characters of any count, so that a fence in a list item stays a
+// fence. A fence closes only at a fence of the same character that is at least as long, with nothing after it but
+// blank characters. This is the fence rule of mermaid-render (`fence` and the close check in its hooks/register.tsx).
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/s
 
 // Each control character draws as one space. A tab is a control character.
 function clean(text: string) {
@@ -54,17 +55,20 @@ function splitNote(note: string) {
   return { agent: (group[1] as string).trim(), model }
 }
 
-// The row of a task line, or undefined for each other line.
+// The row of a task line, or undefined for each other line. A line whose text is blank after the note split and the
+// clean of control characters is no task line.
 function rowOf(line: string): Row | undefined {
   const task = TASK.exec(line)
   if (!task) return undefined
   const [, indent, box, body] = task as unknown as [string, string, string, string]
   const at = body.lastIndexOf(NOTE)
   const note = clean(at < 0 ? '' : body.slice(at + NOTE.length))
+  const text = clean(at < 0 ? body : body.slice(0, at))
+  if (text.trim() === '') return undefined
   return {
     level: indent.length / 2,
     mark: box === ' ' ? 'open' : box === '~' ? 'doing' : 'done',
-    text: clean(at < 0 ? body : body.slice(0, at)),
+    text,
     note,
     ...splitNote(note),
   }
@@ -80,7 +84,7 @@ function codeLinesOf(lines: string[]) {
       return fence !== null
     }
     const run = fence?.[1] as string | undefined
-    if (run !== undefined && run[0] === open.char && run.length >= open.length && /^ *$/.test(fence?.[2] as string)) open = undefined
+    if (run !== undefined && run[0] === open.char && run.length >= open.length && /^\s*$/.test(fence?.[2] as string)) open = undefined
     return true
   })
 }

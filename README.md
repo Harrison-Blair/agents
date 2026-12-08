@@ -435,9 +435,10 @@ task is done, which task is in progress, and which agent and model does it.
   the name is the file name without `.md`. Put that line first in the file. Each
   row is one line `- [ ] text`: `[~]` is in progress and `[x]` is done. Two
   spaces before a row put it one level lower. ` :: agent (model)` at the end of
-  a line gives the note. The ledger ignores each other line. A file with no row
-  is no list, so an agent removes a list when it writes the file with no
-  content. The ledger part only reads: it writes and deletes no file.
+  a line gives the note. A row whose text is blank is no row. The ledger
+  ignores each other line. A file with no row is no list, so an agent removes a
+  list when it writes the file with no content. The ledger part only reads: it
+  writes and deletes no file.
 - A row in progress is yellow (the theme color `warning`) and bold. A done row
   is green (`success`, teal in Urple). Its text, agent, and model are struck
   through, and its mark is not. An open row is plain.
@@ -468,7 +469,9 @@ task is done, which task is in progress, and which agent and model does it.
   approved plan, the list file has only its heading and the `plan:` line, and
   each agent changes its rows in the plan. The skill `orchestrate` loads the
   skill and gives each plan its own list, for example `Tasks: ledger`. Each
-  review round and each fix round is a subrow of its task in the plan.
+  review round and each fix round is a subrow of its task in the plan. A
+  builder changes its task row to `[~]` when its work starts. Only the
+  coordinator changes a task row to `[x]`, after its last subrow is done.
 - The top line has the name of each list and its count: the done rows and all
   rows of the first level. The list in view has a bold name. A click on a name,
   or `Ctrl+X Tab`, an arrow key, and Enter, puts that list in view. Escape gives

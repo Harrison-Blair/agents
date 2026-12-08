@@ -169,7 +169,9 @@ function lay(node: unknown, width: number, isCut = false): string {
   const hard = kids.filter(child => !grows.includes(child) && !isShort(child)).reduce((sum: number, child) => sum + naturalOf(child), 0)
   const widthOf = (child: unknown) => (isShort(child) ? Math.min(naturalOf(child), Math.max(0, inner - hard)) : naturalOf(child))
   const fixed = kids.filter(child => !grows.includes(child)).reduce((sum: number, child) => sum + widthOf(child), 0)
-  const cut = isCut || props.overflow === 'hidden'
+  // A Box with overflow="hidden" cuts its text only with a height of 1. With no height, a text that is too wide wraps
+  // and the Box gets more lines: a live check (T1 fix 1) showed the band grow by many lines.
+  const cut = isCut || (props.overflow === 'hidden' && props.height === 1)
   if (fixed > inner && !cut) throw new Error(`a row of ${fixed} columns is wider than its ${inner} columns`)
   // A Box that grows starts at its width, or at the width of its text when it has no width. That start can push the row.
   const basis = grows.reduce((sum: number, child) => sum + naturalOf(child), 0)
@@ -177,6 +179,26 @@ function lay(node: unknown, width: number, isCut = false): string {
   let out = ' '.repeat(padding)
   for (const child of kids) out += lay(child, grows.includes(child) ? Math.floor((inner - fixed) / grows.length) : widthOf(child), cut)
   return fit(out, width, '')
+}
+
+// The paint map of a tree: each character of each Text is one marker, with the style that it gets from its Texts.
+// "S" is a struck character, "s" a struck space, "c" a space with a color, "x" each other character, and " " a space
+// with no style. A live check (T1 fix 1) showed that Claude Code moves the cursor over a space with no style and over
+// each cell that no Text draws: herdr then draws the strikethrough of the text before such a cell over it. The layout of
+// the paint map gives " " for each of those cells. The map is for text of 1 cell for each character.
+type Style = { color?: unknown; strikethrough?: unknown }
+function paintOf(node: unknown, style: Style = {}): unknown {
+  if (typeof node === 'string') {
+    return [...node].map(one => {
+      if (one !== ' ') return style.strikethrough ? 'S' : 'x'
+      return style.strikethrough ? 's' : style.color ? 'c' : ' '
+    }).join('')
+  }
+  if (!node || typeof node !== 'object') return node
+  const { type, props = {}, children = [] } = node as Node
+  if (type === 'Box') return { ...(node as Node), children: children.map(child => paintOf(child, style)) }
+  const own: Style = { color: props.color ?? style.color, strikethrough: props.strikethrough ?? style.strikethrough }
+  return { type: 'Text', props: { wrap: props.wrap }, children: [children.map(child => textOf(paintOf(child, own))).join('')] }
 }
 
 type Band = Mounted<'terminal', 'AbovePrompt'>
@@ -783,8 +805,8 @@ test('C37: a long text with no note ends with … at the right border', async ($
   expect((await frameFor($, on, `- [ ] ${'a'.repeat(40)}\n`)).slice(1, -1)).toEqual([`│ □ ${'a'.repeat(23)}… │`])
 })
 
-test('C38: a row with no text and a note draws the note', async ($, on) => {
-  expect((await frameFor($, on, '- [ ]  :: builder-1\n')).slice(1, -1)).toEqual([`│ □ ${' '.repeat(14)} builder-1 │`])
+test('C38 (changed by R12): a row with no text and a note is no row', async ($, on) => {
+  expect((await frameFor($, on, '- [ ]  :: builder-1\n- [ ] a\n')).slice(1, -1)).toEqual([line30('□ a')])
 })
 
 test('C31: "- [ ] a" is a row at level 1, "    - [~] a" with 4 spaces is a row at level 3', async ($, on) => {
@@ -1931,9 +1953,15 @@ test('T1 R10: the parts of the fence rule and of the section rule', async () => 
   expect(fenced('```', '```md')).toEqual([])
   expect(fenced('```', '```   ')).toEqual(['out'])
   expect(fenced('```ts', '   ```')).toEqual(['out'])
-  // A fence has 3 or more characters after up to 3 spaces.
+  // A fence has 3 or more characters after blank characters of any count: a fence in a list item is a fence, as in
+  // mermaid-render. A tab counts as a blank character, before the fence and after a fence that closes.
+  expect(fenced('\t```', '\t```\t')).toEqual(['out'])
+  // Text before the backticks: no fence.
+  expect(fenced('Wrap it in a ```', '- [ ] next')).toEqual(['in', 'next', 'out'])
   expect(fenced('   ```', '```')).toEqual(['out'])
-  expect(fenced('    ```', '- [ ] next')).toEqual(['in', 'next', 'out'])
+  expect(fenced('    ```', '- [ ] next')).toEqual([])
+  expect(fenced('      ~~~', '        ~~~')).toEqual(['out'])
+  expect(fenced('~~~', '          ~~~~')).toEqual(['out'])
   expect(fenced('``', '- [ ] next')).toEqual(['in', 'next', 'out'])
   expect(fenced('~~', '- [ ] next')).toEqual(['in', 'next', 'out'])
   // A fence with no close goes to the end.
@@ -2046,4 +2074,53 @@ test('T1 C18: while a question dialog or a permission prompt is open, the frame 
   await clock.advance(1000)
   expect((await linesOf(ui))[4]).toBe('│ ● T3 Table  builder-pane (opus-5-5)')
   await ui.unmount()
+})
+
+test('T1 F1: a task line whose text is blank after the note split and the clean is no task line, in the band, the plan rows, and the count', async ($, on) => {
+  // One space, two spaces, a tab, a control character, and a note only. The box with nothing after it is no task line already (C14).
+  const blanks = ['- [ ]  ', '- [ ]   ', '- [ ] \t', '- [ ] \u001b', '- [ ]  :: builder-1 (opus-5-5)', '- [~] \t :: builder-1', '  - [x]  ']
+  for (const blank of blanks) {
+    expect(planRows(`## Tasks\n- [x] Real\n${blank}\n`).map(row => row.text)).toEqual(['Real'])
+    expect(parse('/l.md', 'l.md', `# L\n${blank}\n`)).toBe(undefined)
+  }
+  // Text of one character, and text before a note, stay rows.
+  expect(planRows('## Tasks\n- [ ] a\n- [ ] b :: builder-1\n').map(row => row.text)).toEqual(['a', 'b'])
+  // A list file with only blank rows is no list; a plan with only blank rows gives no list.
+  engine(on, {
+    [`${LEDGER}/a.md`]: '# Blank\n- [ ]  \n- [ ]  :: builder-1 (opus-5-5)\n',
+    [`${LEDGER}/b.md`]: `# Plan list\nplan: ${PLAN_PATH}\n`,
+    [`${LEDGER}/c.md`]: '# Other\n- [ ] Row\n',
+    [PLAN_PATH]: '## Tasks\n- [ ]  \n- [ ] \t\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  expect(await namesOf(ui)).toEqual(['Other 0/1'])
+  await ui.unmount()
+})
+
+test('T1 fix 1: the strikethrough of a done row is only on its values; each blank cell between them is a space with a color', async ($, on) => {
+  engine(on, { [`${LEDGER}/list.md`]: '# P\n- [x] T1 Done :: builder-band (opus-5-5)\n- [x] T2 Done too :: review-1 (gpt-6.1-sol)\n- [ ] T3 :: a (b)\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 60))
+  const root = (await ui.drawn()) as Node
+  const painted = (root.children ?? []).map(line => lay(paintOf(line), 60))
+  // The rows T1 and T2: from the first to the last struck character, no cell is skipped. The cells between the values
+  // are spaces with a color. The three values are three struck runs, and a space in a value is struck with it.
+  for (const line of painted.slice(1, 3)) {
+    const inner = line.slice(line.indexOf('S'), line.lastIndexOf('S') + 1)
+    // Also the blank cells after a short model, up to the right border.
+    expect(line.slice(line.indexOf('S'))).not.toContain(' ')
+    const runs = inner.split(/c+/)
+    expect(runs.length).toBe(3)
+    for (const run of runs) expect(run).toMatch(/^S(?:[Ss]*S)?$/)
+  }
+  await ui.unmount()
+  // The frame above a dialog: the two spaces between the text and the note have a color.
+  for (const dialog of DIALOGS) {
+    const frame = await $.ui.mount(dialog)
+    const lines = ((await frame.drawn()) as Node).children?.slice(0, -1) ?? []
+    const row = textOf(paintOf(lines[1]))
+    expect(row.slice(row.indexOf('S'), row.lastIndexOf('S') + 1)).toMatch(/^S[Ss]*SccS[Ss]*S$/)
+    await frame.unmount()
+  }
 })
