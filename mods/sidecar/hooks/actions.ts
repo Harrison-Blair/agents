@@ -1,9 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { dateOf, isMatch, isTabShape, neighborOf, placeOf } from './helpers'
+import { dateOf, isMatch, isTabShape, neighborOf, placeOf, startsOf } from './helpers'
 import {
-  drawn, PANE, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, TITLE, tops, updateChoices,
-  updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
+  drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
+  updateChoices, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
 import { changeList, listChoices, remember } from './store'
 
@@ -31,6 +31,7 @@ async function rereadDocument($: EngineInterface, path: string) {
 
 // Each open of the selector reads the list again and starts at its top, with no search text.
 export async function pick($: EngineInterface) {
+  target.path = ''
   search.text = ''
   search.shown = ''
   await listChoices($)
@@ -89,8 +90,9 @@ export async function isSelectorInView($: EngineInterface, list?: Tab[]) {
   return (await readPicking($)) || (list ?? (await readDocs($))).length === 0
 }
 
-// Show the tab `path`, with the text of its file as it is now.
+// Show the tab `path`, with the text of its file as it is now. A different tab ends the kept target.
 export async function select($: EngineInterface, path: string) {
+  if (path !== target.path) target.path = ''
   await rereadDocument($, path)
   await updateShown($, () => path)
   await updatePicking($, () => false)
@@ -174,6 +176,21 @@ export async function openPane($: EngineInterface, isFull: boolean) {
     : await openDocked($)
   await updateOpen($, () => true)
   return opened
+}
+
+// At each draw of the tab `path` with the text `text`, the view goes to the kept target of the tab. A target in the lines
+// above the first heading is the top of the document. The view goes to a section when the pane measured the parts down
+// to that section. A change of the text ends the target, and the view keeps its row.
+export function followTarget(path: string, text: string) {
+  if (target.path !== path) return
+  if (text !== target.text) {
+    target.path = ''
+    return
+  }
+  if (target.line === 0) return tops.set(path, 0)
+  const parts = drawn.parts.slice(0, drawn.parts.findIndex(one => one.line === target.line) + 1)
+  const starts = startsOf(parts.map(one => one.gap), parts.map(one => partRows.get(one.key)))
+  if (starts && starts.length > 0) tops.set(path, starts[starts.length - 1] as number)
 }
 
 // The end of the hook of a Write or an Edit: when the tool ran with no error, a shown file is read again.

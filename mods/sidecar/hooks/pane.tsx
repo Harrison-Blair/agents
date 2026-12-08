@@ -1,12 +1,12 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { pageOf, rowOf } from './helpers'
+import { pageOf, rowOf, sectionsOf } from './helpers'
 import {
-  drawn, handledKeys, keys, moveView, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, tops,
+  drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
 } from './state'
-import { choose, close, isSelectorInView, openPane, pick, select, shownRows } from './actions'
+import { choose, close, followTarget, isSelectorInView, openPane, pick, select, shownRows } from './actions'
 import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
-import { columnsOf, MARKS, planParts } from './list'
+import { codeLinesOf, columnsOf, MARKS, planParts, sectionOf } from './list'
 import type { Row } from './list'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
@@ -68,7 +68,11 @@ export async function message($: EngineInterface, e: Args<'ui.message'>) {
   else if (e.element === 'tab-row') await tabRowPost($, data)
   else if ((e.element === 'keys-tabs' || e.element === 'keys-rows' || e.element === SEARCH) && Array.isArray(data.keys)) await keysPost($, e.element, data.keys)
   else if (e.element === 'pane-ruler' && typeof data.rows === 'number') drawn.contentRows = data.rows
-  else if (e.element === 'pane-bar' && typeof data.top === 'number') tops.set(drawn.view, data.top)
+  else if (e.element.startsWith('ruler ') && typeof data.rows === 'number') partRows.set(e.element, data.rows)
+  else if (e.element === 'pane-bar' && typeof data.top === 'number') {
+    tops.set(drawn.view, data.top)
+    target.path = ''
+  }
   else return {}
   $.ui.invalidate('ui.render')
   return {}
@@ -283,22 +287,58 @@ function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
   ]
 }
 
+// A part of the drawing of a document: what it draws, the empty rows above it, and for a section of the source, its
+// first line and its heading.
+type Piece = { draw: (id: string) => Promise<RenderElement> | RenderElement[]; gap: number; line?: number; heading?: string }
+
+// The sections of `lines` as parts. The first line of `lines` is the line `offset` of the source. The drawing has one empty
+// row between two parts, and none above a tight heading. A section of blank lines draws nothing, so it is no part.
+function sectionPieces(lines: string[], offset: number, draw: (text: string, id: string) => Promise<RenderElement>) {
+  const pieces: Piece[] = []
+  sectionsOf(lines, codeLinesOf(lines)).forEach((one, at, all) => {
+    const text = lines.slice(one.start, all[at + 1]?.start ?? lines.length).join('\n')
+    if (text.trim() === '') return
+    const gap = pieces.length === 0 || one.isTight ? 0 : 1
+    pieces.push({ draw: id => draw(text, id), gap, line: offset + one.start, ...(one.heading === undefined ? {} : { heading: one.heading }) })
+  })
+  return pieces
+}
+
 // The body of a document tab. The mod `mermaid-render` draws the text, so that Mermaid has one renderer. A tab whose title
 // starts with "Plan: " draws the `## Tasks` section of its plan as a table: the text up to the heading `## Tasks`,
-// the table, the other lines of the section, then the text after the section. Claude Code refuses two parts with the
-// same key in one tree, so each of these texts has its own `id`: mermaid-render starts the key of each part with it.
-async function documentOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
-  const draw = (part: string, id?: string) =>
-    $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width, ...(id === undefined ? {} : { id }) } })
+// the table, the other lines of the section, then the text after the section, with no empty row between these four.
+// The pane draws each heading section by itself, with a ruler, so that it knows the first row of each heading. The rows
+// are the rows of one drawing of the whole text: mermaid-render has one empty row between two parts, and none above a tight
+// heading. Claude Code refuses two parts with the same key in one tree, so each text has its own `id`: mermaid-render
+// starts the key of each part with it. The parts of the drawing go to `drawn.parts`.
+async function documentOf($: EngineInterface, els: Elements['terminal'], path: string, title: string, text: string, width: number) {
+  const { Box, Client } = els
+  const draw = (part: string, id: string) =>
+    $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width, id } })
   const parts = title.startsWith('Plan: ') ? planParts(text) : undefined
-  if (!parts) return draw(text)
-  const { Box } = els
-  const texts = ([['rest', parts.rest], ['after', parts.after]] as const).filter(([, part]) => part.trim() !== '')
+  const pieces = parts
+    ? [
+      ...sectionPieces(parts.before.split('\n'), 0, draw),
+      { draw: () => tableOf(els, parts.rows, width), gap: 0 },
+      ...(parts.rest.trim() === '' ? [] : [{ draw: (id: string) => draw(parts.rest, id), gap: 0 }]),
+      // A plan with parts has a section `## Tasks`.
+      ...sectionPieces(parts.after.split('\n'), (sectionOf(text) as { end: number }).end, draw),
+    ]
+    : sectionPieces(text.split(/\r?\n/), 0, draw)
+  drawn.parts = pieces.map(({ gap, line, heading }, at) => ({
+    key: `ruler ${at}`, gap, ...(line === undefined ? {} : { line }), ...(heading === undefined ? {} : { heading }),
+  }))
+  const bodies = await Promise.all(pieces.map((one, at) => one.draw(`${at}-`)))
   return (
     <Box flexDirection="column">
-      {await draw(parts.before, 'before')}
-      {tableOf(els, parts.rows, width)}
-      {await Promise.all(texts.map(([id, part]) => draw(part, id)))}
+      {pieces.map((one, at) => (
+        <Box key={`part ${at}`} flexDirection="column" marginTop={one.gap}>
+          {bodies[at]}
+          <Box position="absolute" top={0} bottom={0} left={0} width={1}>
+            <Client key={(drawn.parts[at] as { key: string }).key} module="./ruler.tsx" width={1} height="100%" />
+          </Box>
+        </Box>
+      ))}
     </Box>
   )
 }
@@ -337,10 +377,12 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const viewRows = bodyRows - TAB_ROWS
   if (place === 'rows') await followSelectorRow($, viewRows)
   keys.isRowWanted = false
+  drawn.parts = []
   const body = isPicking
     ? await selectorOf($, els, place, width, viewRows)
     : // The check above returns when the document has no text.
-      await documentOf($, els, (doc as Tab).title, text as string, width)
+      await documentOf($, els, path, (doc as Tab).title, text as string, width)
+  if (!isPicking) followTarget(path, text as string)
   // The last row that can be the first row in view. The document fits when this is 0.
   const last = Math.max(0, drawn.contentRows - viewRows)
   drawn.view = isPicking ? SELECTOR : path

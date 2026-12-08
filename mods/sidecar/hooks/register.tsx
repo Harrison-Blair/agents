@@ -5,7 +5,7 @@ import { documentFolderOf, isDocument, isOneLine, pageOf } from './helpers'
 import { drawn, keys, moveView, PANE, readDocs, readShown, SEARCH, tops, updateOpen } from './state'
 import { openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
-import { isOnScreen, paneNote, registerTools, RESERVED, runAction, showError, wrongInput } from './tool'
+import { isOnScreen, keepTarget, paneNote, placeError, placeIn, registerTools, RESERVED, runAction, showError, wrongInput } from './tool'
 import type { Input } from './tool'
 import { drawPane, message, TAB_ROWS } from './pane'
 
@@ -17,7 +17,7 @@ const PLAN = 'Plan: '
 // The sentence that tells the agent the state of the task list of a plan: the task lines of its section `## Tasks`.
 function tasksNote(text: string) {
   const { tasks, open } = planTasks(text)
-  if (tasks === 0) return 'The plan has no task list. Add a section `## Tasks` with one line `- [ ] <step>` for each step of the work.'
+  if (tasks === 0) return 'The plan has no task list. The skill `sidecar:band` gives the form of a task list.'
   if (open === 0) return 'Each task of the plan is done.'
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }
@@ -62,12 +62,16 @@ export const register: Register = on => {
     if (wrong !== '') return { deny: wrong }
     // The check gives '' only with the text of the file.
     const shownText = text as string
+    const wrongPlace = placeError(shownText, e as { heading?: unknown; line?: unknown })
+    if (wrongPlace !== '') return { deny: `sidecar: ${wrongPlace}` }
     const doc = { path, title }
     // A new tab starts at its top.
     if (!(await readDocs($)).some(one => one.path === path)) tops.delete(path)
     await openTab($, path, title, shownText, list =>
       list.some(one => one.path === path) ? list.map(one => (one.path === path ? doc : one)) : [...list, doc],
     )
+    // A place puts the view at its target when the pane measured the document. With no place, an open tab keeps its view.
+    const at = keepTarget(path, shownText, placeIn(e as { heading?: unknown; line?: unknown }))
     // With the keys in the tab row, the mark goes to the shown tab.
     if ((await placeNow($)) === 'tabs') keys.mark = path
     // An open by Claude would take the full window away: the pane that is on the screen in its full window stays there.
@@ -77,10 +81,10 @@ export const register: Register = on => {
     await updateOpen($, () => true)
     const plan = title.startsWith(PLAN) ? ` ${tasksNote(shownText)}` : ''
     if (opened?.isPlaced === false) {
-      return { result: `"${title}" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.${plan}` }
+      return { result: `"${title}" is ready in a tab${at}, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.${plan}` }
     }
     const note = await paneNote($)
-    return { result: (note === '' ? `The display area shows "${title}".` : `"${title}" is the tab that the display area shows. ${note}`) + plan }
+    return { result: (note === '' ? `The display area shows "${title}"${at}.` : `"${title}" is the tab that the display area shows${at}. ${note}`) + plan }
   })
 
   on('tool.run', { tool: 'mcp__sidecar__tabs' }, async ($, e) => {

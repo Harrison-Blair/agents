@@ -86,7 +86,19 @@ export const drawn = {
   wanted: '',
   // Whether the last draw of the pane was the one line above the prompt of a narrow terminal.
   isLine: false,
+  // The parts of the document that the pane drew last, from the top: the key of the ruler of the part, the empty rows
+  // above it, and for a section of the source, its first line and its heading. The selector has no parts.
+  parts: [] as { key: string; gap: number; line?: number; heading?: string }[],
 }
+
+// The rows of each part of a document, by the key of its ruler. A ruler posts only when its rows change, so the pane
+// keeps the last post of each ruler. The key of a ruler is the place of its part, so a ruler stays at a change of the tab:
+// a new ruler would post, and the draw of that post comes between two moves of a drag.
+export const partRows = new Map<string, number>()
+
+// The kept target of a place: the tab, the first line of the target section, and the text of the tab at the call.
+// The path is empty when no target is kept. Until the target ends, each draw puts the view at the target.
+export const target = { path: '', line: 0, text: '' }
 
 // The key of the search field of the selector, and of the hidden stop that stays while the ring is on the field and the field is gone.
 export const SEARCH = 'search'
@@ -124,8 +136,9 @@ export const keys = {
 // The count of the keys that the hook handled from each stop of the full window.
 export const handledKeys = new Map<string, number>()
 
-// Move the view by `by` rows, within the rows of the document.
+// Move the view by `by` rows, within the rows of the document. Only the person moves the view so: a kept target ends.
 export function moveView(viewRows: number, by: number) {
+  target.path = ''
   const last = drawn.contentRows - viewRows
   const top = Math.min(tops.get(drawn.view) ?? 0, last)
   tops.set(drawn.view, Math.max(0, Math.min(last, top + by)))

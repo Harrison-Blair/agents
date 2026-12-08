@@ -8,6 +8,65 @@ export function documentFolderOf(transcriptPath: string) {
   return folder
 }
 
+// A heading of the drawing: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line. A closing run of `#` after
+// a space is not text of the heading. This is the heading rule of mermaid-render (`heading` in its hooks/register.tsx).
+const HEADING = /^ {0,3}(#{1,6})(?: (.*))?$/
+// A quote. The drawing has an empty row between a quote and a heading below it.
+const QUOTE = /^ {0,3}>/
+
+// The text of a heading line: the text of the source with no `#` marks and no spaces at its ends. The marks of the text
+// stay. Undefined for each other line.
+export function headingOf(line: string) {
+  const title = HEADING.exec(line)
+  return title ? (title[2] ?? '').replace(/(?:^| +)#+ *$/, '').trim() : undefined
+}
+
+// A part of a document: the lines from `start` (a line index) to the start of the next section.
+// `heading` is the text of its first line, or undefined for the lines above the first heading.
+// A tight heading is directly below a block of text that does not start with a quote: the drawing has no empty row above it.
+export type Section = { start: number; heading?: string; isTight: boolean }
+
+// The sections of the lines of a document. `isCode` gives for each line whether it is in a code block: a heading there
+// is text. The first section is the lines above the first heading: it has no lines when the first line is a heading.
+export function sectionsOf(lines: string[], isCode: boolean[]) {
+  const sections: Section[] = [{ start: 0, isTight: false }]
+  // The first line after the last heading, and the last blank line.
+  let from = 0
+  let blank = -1
+  lines.forEach((line, at) => {
+    const heading = isCode[at] ? undefined : headingOf(line)
+    if (heading === undefined) {
+      if (line.trim() === '') blank = at
+      return
+    }
+    const first = Math.max(from, blank + 1)
+    sections.push({ start: at, heading, isTight: first < at && !QUOTE.test(lines[first] as string) })
+    from = at + 1
+  })
+  return sections
+}
+
+// The section of a place: the first section with the heading `heading`, or the section that has the line `line`
+// (from 1). -1 when no section has that heading.
+export function targetOf(sections: Section[], place: { heading: string } | { line: number }) {
+  if ('heading' in place) return sections.findIndex(one => one.heading === place.heading)
+  return sections.findLastIndex(one => one.start <= place.line - 1)
+}
+
+// The first row of each part of a drawing, from the empty rows above each part (`gaps`) and the rows of each part.
+// Undefined when a part has no measure.
+export function startsOf(gaps: number[], rows: (number | undefined)[]) {
+  const starts: number[] = []
+  let row = 0
+  for (const [at, gap] of gaps.entries()) {
+    const height = rows[at]
+    if (height === undefined) return undefined
+    starts.push(row + gap)
+    row += gap + height
+  }
+  return starts
+}
+
 // One page keeps two rows of the page before it.
 export function pageOf(viewRows: number) {
   return Math.max(1, viewRows - 2)
