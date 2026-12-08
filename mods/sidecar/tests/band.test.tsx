@@ -2460,11 +2460,11 @@ async function runBand($: Engine, args = '') {
   const { text, isTextDisplayOnly } = await $.command.run(bandCommand(args))
   return { text, isTextDisplayOnly }
 }
-const HIDDEN = { text: 'Sidecar: the band is hidden. A new list or /band shows it again.', isTextDisplayOnly: true }
-const SHOWN = { text: 'Sidecar: the band is shown.', isTextDisplayOnly: true }
-const NO_LIST = { text: 'Sidecar: there is no task list.', isTextDisplayOnly: true }
-const ARGUMENT = { text: 'Sidecar: the command /band takes no argument.', isTextDisplayOnly: true }
-const COLLAPSED = { text: 'Sidecar: Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.', isTextDisplayOnly: true }
+const HIDDEN = { text: 'the band is hidden. A new list or /band shows it again.', isTextDisplayOnly: true }
+const SHOWN = { text: 'the band is shown.', isTextDisplayOnly: true }
+const NO_LIST = { text: 'there is no task list.', isTextDisplayOnly: true }
+const ARGUMENT = { text: 'the command /band takes no argument.', isTextDisplayOnly: true }
+const COLLAPSED = { text: 'Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.', isTextDisplayOnly: true }
 // Whether the band draws a frame, and whether each dialog has a frame above it.
 async function drawsOf($: Engine, ui: Band) {
   const dialogs: boolean[] = []

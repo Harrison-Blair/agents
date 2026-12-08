@@ -9,13 +9,13 @@ const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 // Claude Code keeps it over a reload of the mod. A variable of the module does not stay over a reload.
 const hidden = atom({ plugin: 'sidecar', key: 'hidden' } as const, null)
 
-// The lines of the command /band. Only the person sees them.
+// The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
 export const BAND_LINES = {
-  hidden: 'Sidecar: the band is hidden. A new list or /band shows it again.',
-  shown: 'Sidecar: the band is shown.',
-  none: 'Sidecar: there is no task list.',
-  argument: 'Sidecar: the command /band takes no argument.',
-  collapsed: 'Sidecar: Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
+  hidden: 'the band is hidden. A new list or /band shows it again.',
+  shown: 'the band is shown.',
+  none: 'there is no task list.',
+  argument: 'the command /band takes no argument.',
+  collapsed: 'Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
 }
 
 // The band folder, the folder `band` in the scratchpad directory of the session, and the separator of the paths
