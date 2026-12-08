@@ -450,4 +450,3 @@ test('R16: the description of tabs names the place of view, and the headings of 
   expect(text).toContain('- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line.')
   expect(text).toContain('and the headings on the screen.')
 })
-
