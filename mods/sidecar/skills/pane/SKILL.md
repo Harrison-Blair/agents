@@ -38,19 +38,24 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 A place opens a document at a section. `mcp__sidecar__show` and the action `view` of `mcp__sidecar__tabs` take a place.
 
 - Give `heading` or `line`. Do not give the two in one call.
-- `heading` is the text of a heading line in the file, with no `#` marks and no spaces at its ends. For the line `## Checks`, give `Checks`.
-- A heading line has at most 3 spaces, 1 to 6 `#` marks, a space, and text. A line in a code block is not a heading.
+- `heading` is the text of a heading line in the file, with no `#` marks and no spaces at its ends. For the line `## Checks`, give `Checks`. For the line `## Checks ##`, also give `Checks`.
+- A heading line starts with at most 3 spaces and 1 to 6 `#` marks. A space or the end of the line follows the marks. A line in a code block is not a heading.
+- Copy the marks in the text of a heading. For the line ``## The `show` tool``, give ``The `show` tool``.
 - When two headings have the same text, the first heading is the target.
 - `line` is a line number of the file, from 1 to the last line. The target is the heading of the section that has the line. For a line above the first heading, the target is the top of the document.
 - The target heading is the first row of the view. When the document is too short below the heading, the view is at the end of the document.
+- The reply names the target heading, or the top of the document.
+- When the pane is not on the screen, the reply says so. The view starts at the target when the pane shows the document.
 - The tool refuses a heading that the document does not have, and a line outside the document. The error gives the headings, or the range of the lines.
 - A call with no place keeps the position of the user in an open tab.
 - The pane keeps the target until one of these events:
   - The user scrolls.
   - The user selects a different tab.
+  - The user opens the list of closed documents.
   - A new call names that tab.
   - The text of the file changes.
-- For the tab in view, the action `list` gives the headings on the screen. It also says when the view cuts a section at the top or at the bottom. Give one of these headings to `heading`.
+- For the tab in view, the action `list` gives the headings on the screen, in quotes. It also says when the view cuts a section at the top or at the bottom. Give the text in the quotes to `heading`.
+- When the pane did not measure the document, `list` says that the part on the screen is not known.
 
 ## Claude Code: tabs
 

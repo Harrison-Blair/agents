@@ -111,19 +111,20 @@ Do not add a Mermaid renderer to `sidecar`.
 The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 
 - `register.tsx`: the handlers. `hooks/hooks.json` names only this module.
-- `helpers.ts`: pure functions. This module imports nothing.
+- `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings. This module imports nothing.
 - `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
-  It also holds the search text of the selector.
+  It also holds the search text of the selector, the rows of each part of a document, and the kept target of a place.
 - `store.ts`: the list of the documents of the project in the store of the mod.
-- `actions.ts`: the tab actions.
+- `actions.ts`: the tab actions, and the move of the view to the kept target.
 - `focus.ts`: the keyboard focus of the pane.
-- `tool.ts`: the tools `show` and `tabs`.
-- `pane.tsx`: the drawing of the pane, the plan table, and the posts of its `Client` elements.
+- `tool.ts`: the tools `show` and `tabs`, the check of a place, and the headings on the screen.
+- `pane.tsx`: the drawing of the pane, the plan table, one ruler for each heading section, and the posts of its `Client` elements.
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
 
 A module imports only the modules that are before it in this sequence:
 `helpers.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `register.tsx`.
 `tool.ts` and `pane.tsx` do not import each other. `pane.tsx` also imports `./list`.
+`tool.ts` also imports `codeLinesOf` from `./list`: a place uses the fence rule of `list.ts`.
 Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the band and the count of the tasks of a plan.
