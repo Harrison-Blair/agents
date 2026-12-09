@@ -7,6 +7,8 @@ description: Interview the user about one subject. Record how the subject works 
 
 Interview the user about one subject. Record how the subject works today and what the user wants. Other agents write and check the result while the interview continues.
 
+`USER` is the person who directs the session. A prompt and a question are chat messages to USER: there "you" is USER, and "we" is USER and the lead. A record and a brief are documents: they name each party.
+
 Load [asd-ste100](../asd-ste100/SKILL.md) before the first prompt. Apply it to the prompts, the briefs, and the items.
 
 This skill uses [interrogate](../interrogate/SKILL.md) only for design decisions. [Question types](#question-types) gives the limits.
@@ -32,7 +34,7 @@ Each question to the user has one of three types. Use the format of its type.
 | Fact question | Learn how the subject works today. | A neutral question. No recommendation. |
 | Design decision | Choose between alternatives that change the result. | A decision card from `interrogate`. |
 
-**Open prompt.** Start from a moment that the user can remember. Example: "Think of the last time that USER did this. What made USER stop or wait?" Do not give options. Do not give examples of answers. If the user asks for candidates, give a short list. Mark the list as candidates. Do not recommend a candidate.
+**Open prompt.** Start from a moment that the user can remember. Example: "Think of the last time that you did this. What made you stop or wait?" Do not give options. Do not give examples of answers. If the user asks for candidates, give a short list. Mark the list as candidates. Do not recommend a candidate.
 
 **Fact question.** Only the user knows the answer. Do not recommend an answer. Do not mark an option as the default.
 

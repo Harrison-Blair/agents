@@ -7,6 +7,8 @@ description: Use when the user explicitly invokes orchestrate to plan and coordi
 
 Coordinate work from invocation until the user explicitly releases this mode. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits. When interrogate starts this skill with an approved plan, the orchestration ends when that plan reaches its end.
 
+`USER` is the person who directs the session. An update and the completion report are chat messages to USER: there "You" is USER. A task spec and a report of a worker are documents: they name each party.
+
 Act as a dispatch coordinator. You may inspect files, run commands, plan work, track results, and communicate with the user. Delegate all project changes and implementation checks to workers. If a required worker is unavailable, stop the affected work and report the blocker.
 
 ## Plan
@@ -119,7 +121,7 @@ Use this form:
 - The first line is the flow of "Delivery", with a mark on each step: `✔` done, `●` running, no mark not started.
 - **New:** what changed, with its proof.
 - **Now:** what runs, with its ETA.
-- **USER:** what the user must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for the user as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
+- **You:** what the user must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for the user as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
 A task is done when each action of its line ended and you checked its result. For a build task, its report must also pass the gate. Do not mark a task before that. Then mark the task in the plan: change its line to `- [x]`. Each review round and each fix round is a subrow of its task in the plan. A task line becomes `- [x]` after its last subrow is done. Only you change a task line to `- [x]`. A builder does not. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
 
@@ -129,14 +131,14 @@ Hypothetical example:
 Build ✔ → Review ● → Pull request → Merge (USER)
 - New: the build is done (12 min). 96 tests pass.
 - Now: review round 1. ETA 14:20 to 14:30 CET.
-- USER: nothing now. Later: the merge.
+- You: nothing now. Later: the merge.
 ```
 
-The completion report has the same first line, then the bullets **Changed**, **Proof**, **Not verified**, and **USER**.
+The completion report has the same first line, then the bullets **Changed**, **Proof**, **Not verified**, and **You**.
 
 ## Before you send
 
-- Does each update have the line of steps and the bullets New, Now with an ETA, and USER?
+- Does each update have the line of steps and the bullets New, Now with an ETA, and You?
 - Does each agent have a model by the rule of its role, and does the plan name it?
 - Does "Delivery" name each step that you take after the work? A step that it does not name needs a question.
 - Did the builder report pass the gate before a reviewer started?
