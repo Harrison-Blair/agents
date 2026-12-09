@@ -53,7 +53,7 @@ Feature spec: <the path of the approved plan>. This task covers <R1 to R5> and <
 - **Interfaces.** What the task uses from a different task, and what it gives to a different task. Give the names, the signatures, the file formats, and the task that owns each one.
 - **Checks before review.** The gate below. Name the full check command of the project, not only focused tests.
 - **Return.** Concrete evidence such as command output, test results, and `file:line` references. Also the open findings and decisions with recommendations, and the work that remains. Also a "Not verified" list of each check that the worker could not run.
-- **Rules.** Work within the task spec and existing authorization. Before you report, run every check that you can, including the full check command. Decide only mechanical details. Return every other design decision to the orchestrator with a recommendation. Address reports to the orchestrator, not the user. When a reviewer names a defect, find and fix every other instance of that defect, and list them. In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.
+- **Rules.** Work within the task spec and existing authorization. Before the report, run every check that is possible, including the full check command. Decide only mechanical details. Return every other design decision to the orchestrator with a recommendation. Address reports to the orchestrator, not the user. When a reviewer names a defect, find and fix every other instance of that defect, and list them. In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.
 
 ## Checks before review
 

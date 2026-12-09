@@ -76,7 +76,7 @@ Left: <the sign and its place>. <the reason>
 Examples:
 
 ```text
-Marked: "Studies show a 40% gain." I did not read a study. Which study gives the 40% gain?
+Marked: "Studies show a 40% gain." AGENT did not read a study. Which study gives the 40% gain?
 Left: "not a cache, but a queue" (line 12). The text corrects a belief of the reader.
 ```
 
