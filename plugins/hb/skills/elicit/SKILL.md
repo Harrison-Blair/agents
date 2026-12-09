@@ -32,7 +32,7 @@ Each question to the user has one of three types. Use the format of its type.
 | Fact question | Learn how the subject works today. | A neutral question. No recommendation. |
 | Design decision | Choose between alternatives that change the result. | A decision card from `interrogate`. |
 
-**Open prompt.** Start from a moment that the user can remember. Example: "Think of the last time that you did this. What made you stop or wait?" Do not give options. Do not give examples of answers. If the user asks for candidates, give a short list. Mark the list as candidates. Do not recommend a candidate.
+**Open prompt.** Start from a moment that the user can remember. Example: "Think of the last time that USER did this. What made USER stop or wait?" Do not give options. Do not give examples of answers. If the user asks for candidates, give a short list. Mark the list as candidates. Do not recommend a candidate.
 
 **Fact question.** Only the user knows the answer. Do not recommend an answer. Do not mark an option as the default.
 

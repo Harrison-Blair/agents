@@ -16,11 +16,11 @@ A plan always has Tasks, Overview, Result, Requirements, Files, Checks, and Deli
 6. **Cases.** A table with the columns number, state or input, expected result, and requirement. For each requirement that accepts or refuses an input by its form, give two cases. One case is at the limit that it accepts. One near case is a case that it refuses. For a case from a [case table](planning-agents.md#case-table), name its line or lines, for example `(S4, G2)`.
 7. **Out of scope.** Each case that the plan does not handle, with one line of reason. For a case from a case table, name its line or lines. The user can move a case from this list into the plan.
 8. **Delivery.** The steps, the agents, and the end of the work, as [Delivery](#delivery) describes.
-9. A line, and this sentence: "The sections above this line are yours, except Tasks. Tasks and the sections below this line are mine, and I report each change."
+9. A line, and this sentence: "The sections above this line are the sections of USER, except Tasks. Tasks and the sections below this line are the sections of AGENT, and AGENT reports each change."
 10. **Design.** Where each part goes, and where each later change that the user named goes.
 11. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
 12. **Checks.** How to check each case and each requirement.
-13. **Decisions.** Three parts: **Yours**, the decisions of the user. **My calls**, each choice that you made without a question, with its reason. **Unknown**, each open question, with each deferred decision that blocks implementation marked.
+13. **Decisions.** Three parts: **Decisions of USER**, the decisions of the user. **Calls of AGENT**, each choice that you made without a question, with its reason. **Unknown**, each open question, with each deferred decision that blocks implementation marked.
 
 The line divides the plan. Overview, Result, User flows, Requirements, Cases, Out of scope, and Delivery are the sections of the user. After approval, they change only with the user. Tasks is above the line, but it is your section. Design, Files, Tasks, Checks, and Decisions are your sections. Report each change to them. Do not remove a check or make it weaker without the user.
 
@@ -45,7 +45,7 @@ If so, revise the check. If the expected result needs a user decision, show the 
 
 ## Delivery
 
-"Delivery" shows the steps as a flow. Draw a diagram as [mermaid](../../mermaid/SKILL.md) describes. When the harness cannot draw, write one line with arrows, for example `Build → Review → Pull request → Merge (you)`.
+"Delivery" shows the steps as a flow. Draw a diagram as [mermaid](../../mermaid/SKILL.md) describes. When the harness cannot draw, write one line with arrows, for example `Build → Review → Pull request → Merge (USER)`.
 
 Then give a table with one line for each agent: agent, model, and steps. The user is one line, with the steps of the user. When this session builds, the table has this session and the user. "Delivery" also states:
 
@@ -54,7 +54,7 @@ Then give a table with one line for each agent: agent, model, and steps. The use
 - **Effective model.** Name the model of each agent. Name the inherited model when known. Mark unknown models as unknown. Bring meaningful model changes to the user as design decisions.
 - **Timing.** When each agent starts, which tasks run in parallel, and which tasks depend on others. Mark conditional work and state what starts it.
 
-Fill in each standing answer from the request, the instructions, or the memory of the user. Mark each model that you chose by a rule as "my pick". Ask only for a value that is missing, on a decision card in the last round.
+Fill in each standing answer from the request, the instructions, or the memory of the user. Mark each model that you chose by a rule as "pick of AGENT". Ask only for a value that is missing, on a decision card in the last round.
 
 The approved "Delivery" authorizes each step that it names, for example a push and a pull request. A step that it does not name needs a question.
 
@@ -99,7 +99,7 @@ Ask the user to choose an action after the consolidated plan. Show the actions i
 
 Do not offer an action that the active mode or the harness does not permit. Say why it is not offered.
 
-The user can choose a build action that differs from the executor that "Delivery" shows. Then write "Delivery" again for that choice, and show it to the user before the work starts. Give each agent a model by the model rule, and mark it "my pick". Do not ask for a second approval.
+The user can choose a build action that differs from the executor that "Delivery" shows. Then write "Delivery" again for that choice, and show it to the user before the work starts. Give each agent a model by the model rule, and mark it "pick of AGENT". Do not ask for a second approval.
 
 Treat free text as the user's response. An approval with added text approves the plan with that change. Say your reading in one line, then continue. If the number and the text disagree, ask which action the user wants.
 
