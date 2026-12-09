@@ -7,10 +7,12 @@ description: Show documents in the pane beside the chat. Load this skill before 
 
 The mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab.
 
+`USER` is the person who directs the session.
+
 ## When to use the pane
 
 - Show each answer that is a document in the pane. Examples are a plan, a design, a report, a review, a comparison, a reference, and the summary of completed work.
-- Also show other text that is longer than about 15 lines in the pane. This includes an explanation that the user asked for.
+- Also show other text that is longer than about 15 lines in the pane. This includes an explanation that USER asked for.
 - Keep these in the chat: a short answer, a question, a decision card, and a progress note.
 
 ## Documents
@@ -47,11 +49,11 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 - The reply names the target heading, or the top of the document.
 - When the pane is not on the screen, the reply says so. The view starts at the target when the pane shows the document.
 - The tool refuses a heading that the document does not have, and a line outside the document. The error gives the headings, or the range of the lines.
-- A call with no place keeps the position of the user in an open tab.
+- A call with no place keeps the position of USER in an open tab.
 - The pane keeps the target until one of these events:
-  - The user scrolls.
-  - The user selects a different tab.
-  - The user opens the list of closed documents.
+  - USER scrolls.
+  - USER selects a different tab.
+  - USER opens the list of closed documents.
   - A new call of `mcp__sidecar__show`, or of the action `view`, names that tab. A rename or a move of the tab keeps the target.
   - The text of the file changes.
 - For the tab in view, the action `list` gives the headings on the screen, in quotes. It also says when the view cuts a section at the top or at the bottom. Give the text in the quotes to `heading`.

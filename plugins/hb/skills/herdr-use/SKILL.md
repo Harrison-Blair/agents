@@ -1,14 +1,16 @@
 ---
 name: herdr-use
-description: Use Herdr to inspect or control terminal panes, tabs, workspaces, commands, and recognized agents when the user requests Herdr. Covers CLI workflows and socket API fallback. Requires HERDR_ENV=1 for session control.
+description: Use Herdr to inspect or control terminal panes, tabs, workspaces, commands, and recognized agents when USER requests Herdr. Covers CLI workflows and socket API fallback. Requires HERDR_ENV=1 for session control.
 ---
 
 # Use Herdr
 
 Herdr manages terminal workspaces, tabs, panes, and recognized coding agents.
-Use this skill when the user names Herdr or requests a Herdr operation.
+Use this skill when USER names Herdr or requests a Herdr operation.
 Do not start parallel work merely because Herdr is available.
-Follow the user's task and delegation boundaries.
+Follow the task and delegation boundaries of USER.
+
+`USER` is the person who directs the session.
 
 ## Check context first
 
@@ -50,7 +52,7 @@ Installed help defines CLI syntax.
 The installed schema defines API shapes.
 Server status defines the running version and capabilities.
 The CLI and server versions can differ.
-Do not upgrade, restart, or replace a server to resolve a missing feature without user authorization.
+Do not upgrade, restart, or replace a server to resolve a missing feature without the authorization of USER.
 
 Most method-backed CLI commands return an envelope with `id` and `result`.
 Some commands return bare JSON, text, or silent success.
@@ -100,8 +102,8 @@ Quote shell arguments.
 Encode JSON with a JSON serializer.
 Do not execute returned text as shell code.
 
-Keep the user's working directory and focus unless the user requests a change.
-Close only resources created for this task, unless the user explicitly requests other cleanup.
+Keep the working directory and focus of USER unless USER requests a change.
+Close only resources created for this task, unless USER explicitly requests other cleanup.
 Record resource IDs and ownership when creating them.
 Check their current identity before closing them.
 Do not stop the main Herdr server during ordinary cleanup.

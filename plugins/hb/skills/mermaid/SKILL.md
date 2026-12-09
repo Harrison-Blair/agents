@@ -9,6 +9,8 @@ Include the diagram in the first answer. Put it beside the conclusion it explain
 For a brief answer, use a small diagram and a short caption.
 Use the question to choose what to draw.
 
+`USER` is the person who directs the session.
+
 | Question | Diagram | Details to show |
 | --- | --- | --- |
 | What blocks this PR? | `flowchart` | Mark the current blocker, parallel work, and the next decision. |
@@ -34,7 +36,7 @@ In a blocker diagram, draw an arrow only for a dependency. Put independent work 
 For a class diagram, use the identifiers from the code. Include each relevant method's argument names, argument types, and return type when declared.
 When explaining one class's API, keep parameter and return types in the signature. Draw another class box only when its relationship is part of the question.
 Distinguish implementation, inheritance, ownership, and use when the code establishes those relationships.
-When the user asks for the full API, include all its declared members.
+When USER asks for the full API, include all its declared members.
 
 ## Readable diagrams
 

@@ -1,6 +1,6 @@
 ---
 name: deslop-visual
-description: Find and remove the visual signs that readers recognize as AI output in web pages, interfaces, slides, images, charts, dashboards, and diagrams. Use when the user asks to check or clean a visual result, or names deslop-visual. Also use before you deliver a visual file or a visual of a pull request. Examples are an HTML page, a slide file, chart code, an image, and a Mermaid or text diagram. A diagram in a chat reply gets a check only when the user asks for it.
+description: Find and remove the visual signs that readers recognize as AI output in web pages, interfaces, slides, images, charts, dashboards, and diagrams. Use when USER asks to check or clean a visual result, or names deslop-visual. Also use before you deliver a visual file or a visual of a pull request. Examples are an HTML page, a slide file, chart code, an image, and a Mermaid or text diagram. A diagram in a chat reply gets a check only when USER asks for it.
 ---
 
 # Deslop Visual
@@ -9,11 +9,13 @@ Find and remove the visual signs that readers recognize as AI output.
 Each sign has one row in one list file. The row gives the example, the search, the case to leave, the fix, and the sources.
 Do not say who or what made the input. Do not try to pass a detector tool.
 
+`USER` is the person who directs the session.
+
 ## When to use
 
-- Use this skill when the user asks for it.
+- Use this skill when USER asks for it.
 - Use this skill before you deliver a visual file or a visual of a pull request.
-- Check a diagram in a chat reply only when the user asks for it.
+- Check a diagram in a chat reply only when USER asks for it.
 
 ## Lists
 
@@ -34,11 +36,11 @@ For the words of the text in a visual, use the skill [deslop-writing](../deslop-
 ## Procedure
 
 1. Find the area of each input file. Read the list of each area.
-2. Find the design source of the project. A design source is a file, a page, or an instruction, other than the input file, that the project or the user prescribes. Examples are a color file, a theme file, a token file, brand colors, a template, and other pages of the project. The values that the input file has now, such as its own CSS variables, are not a design source. Read the design source. Do not change it.
+2. Find the design source of the project. A design source is a file, a page, or an instruction, other than the input file, that the project or USER prescribes. Examples are a color file, a theme file, a token file, brand colors, a template, and other pages of the project. The values that the input file has now, such as its own CSS variables, are not a design source. Read the design source. Do not change it.
 3. Find each sign with the column "How to find it".
    - When the column gives a limit, a count at or above the limit is a sign. A count below the limit is not a sign.
    - When the column says "Only in the rendered result", render the file and look at the result.
-   - When you cannot render the file, give one line "Not checked:" for each such row. Do not ask the user about it.
+   - When you cannot render the file, give one line "Not checked:" for each such row. Do not ask USER about it.
 4. Compare each sign with the column "Leave it when" and with the design source.
    - Leave a sign when its case matches "Leave it when".
    - Leave a value that the design source prescribes. That value is not a sign.
@@ -50,7 +52,7 @@ For the words of the text in a visual, use the skill [deslop-writing](../deslop-
 6. A fix can need a value that the design source does not give. An example is a font in a project that has only a color file. When the project has no design source, each new value is such a value.
    - Keep each value that the design source gives.
    - Make two directions from the subject of the input. Each direction gives only the missing values, such as the colors, the type, or the radii.
-   - Ask the user one time which direction to use.
+   - Ask USER one time which direction to use.
    - Before the answer, fix only the signs that need no new value.
    - After the answer, apply the selected direction.
 7. For a diagram, also do the steps in "Diagrams".
@@ -73,7 +75,7 @@ Report each sign, its place, and its fix.
 
 - Edit each input file in place.
 - Give the names of the changed files. Do not list the edits in each file.
-- Give the list of the edits only when the user asks for it.
+- Give the list of the edits only when USER asks for it.
 - Give one line for each marked item: `Marked: <the item>. <what you did not read>. <the one question>`
 - Give one line for each sign that you found and left: `Left: <the sign and its place>. <the reason>`
 - A sign is an item that matches a row of a list. Do not give a line "Left:" for an item that matches no row, or for a count below the limit of its row.

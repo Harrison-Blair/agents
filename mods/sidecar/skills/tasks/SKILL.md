@@ -1,14 +1,16 @@
 ---
 name: tasks
-description: Show task lists above the prompt of the user. Load this skill before work of 3 or more steps, or when the user or a skill asks for a task list.
+description: Show task lists above the prompt of USER. Load this skill before work of 3 or more steps, or when USER or a skill asks for a task list.
 ---
 
 # Tasks
 
-The mod `sidecar` shows task lists in the band above the prompt of the user. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
+The mod `sidecar` shows task lists in the band above the prompt of USER. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
+
+`USER` is the person who directs the session.
 
 - When the session has no scratchpad directory, make no list.
-- Make a list when the user or a skill tells you to. Also make a list for work of 3 or more steps.
+- Make a list when USER or a skill tells you to. Also make a list for work of 3 or more steps.
 - In plan mode, make no list.
 - When an agent gave you the path of a list file, change your rows in that file. When that file has a `plan:` line, change your rows in the plan. Make no other list.
 - One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.
@@ -26,4 +28,4 @@ The mod `sidecar` shows task lists in the band above the prompt of the user. Eac
 ## Claude Code
 
 - To write a list file with no content, use the Write tool. Do not use a shell command.
-- The user can hide the band with the command `/band`. A new list file shows the band again.
+- USER can hide the band with the command `/band`. A new list file shows the band again.

@@ -38,7 +38,7 @@ Exclude from the portable core every Claude-only feature, because other harnesse
 
 ## Claude-only metadata
 
-Claude Code has no provider metadata sidecar equivalent to `agents/openai.yaml`. Its skill extensions use the shared `SKILL.md`. Before adding Claude-only syntax there, explain its effect on each other requested harness and ask the user. Ask before creating a separate body too. Claude-specific instructions may live in a conditionally linked reference.
+Claude Code has no provider metadata sidecar equivalent to `agents/openai.yaml`. Its skill extensions use the shared `SKILL.md`. Before adding Claude-only syntax there, explain its effect on each other requested harness and ask USER. Ask before creating a separate body too. Claude-specific instructions may live in a conditionally linked reference.
 
 ## Initialization and validation
 

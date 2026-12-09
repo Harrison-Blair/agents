@@ -20,7 +20,7 @@ Preserve useful existing visuals. Refresh those affected by subsequent changes, 
 Follow the repository's existing PR asset convention when one exists.
 Otherwise, use a separate `pr-assets/<head-branch>` branch in the repository that owns the PR head.
 Store only the selected PR assets there. Do not add them to the feature diff.
-Create an asset commit without switching or changing the user's working tree.
+Create an asset commit without switching or changing the working tree of USER.
 Use Git plumbing or an isolated temporary checkout. Remove the temporary checkout afterward.
 
 For an existing asset branch, preserve its history and previous assets. Push normally without force or overwriting concurrent changes.

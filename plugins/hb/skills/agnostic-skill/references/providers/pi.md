@@ -23,7 +23,7 @@ Pi reads the shared `name` and `description` frontmatter. It loads invalid names
 
 ## Validation and reload
 
-Pi scans skills at startup and when the user runs `/reload`, which also reloads extensions. The `enableSkillCommands` setting controls interactive command discovery. In Pi 1.5.0, manually entered `/skill:<name>` commands and RPC command listing still worked when it was disabled.
+Pi scans skills at startup and when USER runs `/reload`, which also reloads extensions. The `enableSkillCommands` setting controls interactive command discovery. In Pi 1.5.0, manually entered `/skill:<name>` commands and RPC command listing still worked when it was disabled.
 
 Representative checks, in a fresh session or after `/reload`:
 

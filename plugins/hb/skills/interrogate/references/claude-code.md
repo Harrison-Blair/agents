@@ -17,7 +17,7 @@ Do not close the tab of a plan.
 
 ## One screen
 
-While a question dialog is open, Claude Code sends no wheel and no keys to the pane. The user cannot scroll a long document then. Clicks and drags still reach the pane. Thus a background document fits one screen. For a longer document, the question dialog opens too, when you can call the question tool. [Ask in rounds](../SKILL.md#ask-in-rounds) says when you can call it. Before the dialog opens, tell the user that Esc closes it. After that, the pane scrolls and the command `/sidecar` works. Then the user answers in chat, or says "ask" to open the dialog again.
+While a question dialog is open, Claude Code sends no wheel and no keys to the pane. USER cannot scroll a long document then. Clicks and drags still reach the pane. Thus a background document fits one screen. For a longer document, the question dialog opens too, when you can call the question tool. [Ask in rounds](../SKILL.md#ask-in-rounds) says when you can call it. Before the dialog opens, tell USER that Esc closes it. After that, the pane scrolls and the command `/sidecar` works. Then USER answers in chat, or says "ask" to open the dialog again.
 
 The tab row uses 5 rows at the top of the pane. In a pane of 92 columns and 45 rows, documents of 33 to 38 source lines fitted. A table row that wraps uses 2 to 4 rows. A flowchart box uses 5 rows.
 

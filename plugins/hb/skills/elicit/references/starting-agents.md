@@ -38,7 +38,7 @@ A program of a different harness usually gives a different model family. Check t
 
 ## 3. The agents of the harness
 
-Use this method when the computer has no other program. Start the agent with the agent tool of the harness of the lead. Such an agent usually has the same model family as the lead. Tell the user about this limit for the checker.
+Use this method when the computer has no other program. Start the agent with the agent tool of the harness of the lead. Such an agent usually has the same model family as the lead. Tell USER about this limit for the checker.
 
 ## How an agent reports
 
@@ -50,8 +50,8 @@ Each report goes to a path in `reports/`. An agent that can write files writes i
 | An installed program | The process exits. If the agent cannot write files, the lead saves its last message to the report path. The `-o` option of `codex exec` does this. Then the lead reads the report file. |
 | The agents of the harness | The agent returns its report to the lead. |
 
-If a report is late, read the output of the agent yourself. Do not ask the user to pass a report to you.
+If a report is late, read the output of the agent yourself. Do not ask USER to pass a report to you.
 
 ## Models
 
-State the effective model of each agent in the team table. Mark an unknown model as unknown. If the model that the user named is not available, tell the user before you use a different model.
+State the effective model of each agent in the team table. Mark an unknown model as unknown. If the model that USER named is not available, tell USER before you use a different model.

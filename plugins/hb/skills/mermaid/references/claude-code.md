@@ -8,7 +8,7 @@ For a standalone skill installation, use Mermaid if the viewer supports it. Othe
 Close each fence before continuing the explanation. The plugin uses the closing fence to draw a complete diagram.
 The saved transcript keeps the Mermaid source.
 
-When the user sees source in place of a drawing, use the plain-text format from the shared skill for the affected diagram.
+When USER sees source in place of a drawing, use the plain-text format from the shared skill for the affected diagram.
 
 ## Width
 

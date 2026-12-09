@@ -1,6 +1,6 @@
 ---
 name: deslop-writing
-description: Remove the signs of AI writing from an English text or file, and keep each fact, number, name, and link. Use when the user asks to remove the signs of AI writing from a text, or to deslop it. Also use before an agent publishes text to a pull request, an issue, a comment, or a release. A chat reply gets a check only when the user asks for it.
+description: Remove the signs of AI writing from an English text or file, and keep each fact, number, name, and link. Use when USER asks to remove the signs of AI writing from a text, or to deslop it. Also use before an agent publishes text to a pull request, an issue, a comment, or a release. A chat reply gets a check only when USER asks for it.
 ---
 
 # Deslop writing
@@ -24,9 +24,9 @@ The section "Style choices" at the end of a list gives the decided signs. It als
 
 ## When to run
 
-- Run when the user asks for it.
+- Run when USER asks for it.
 - Run before an agent publishes text. To publish is to send text to a pull request, an issue, a comment, or a release on a service where other people read it.
-- Do not check a chat reply, unless the user asks for it.
+- Do not check a chat reply, unless USER asks for it.
 
 ## Parts that do not change
 
@@ -37,7 +37,7 @@ Do not change these parts of the input:
 - A link. This includes the link text and the target.
 - A file path and a name.
 - A table cell that contains only a dash.
-- A form that a skill, a template of the repository, or an instruction of the user prescribes. Examples are a decision card of `interrogate` with `**Recommend 1:**`, an update of `orchestrate` with `**New:**`, and a required heading of a pull request template.
+- A form that a skill, a template of the repository, or an instruction of USER prescribes. Examples are a decision card of `interrogate` with `**Recommend 1:**`, an update of `orchestrate` with `**New:**`, and a required heading of a pull request template.
 
 Text that an agent reads as instructions follows [asd-ste100](../asd-ste100/SKILL.md) first. Examples are a skill, an instruction file of an agent, a task brief, and a tool description.
 When a fix from a list and a rule of `asd-ste100` do not agree, use the rule of `asd-ste100`.
@@ -49,7 +49,7 @@ When a fix from a list and a rule of `asd-ste100` do not agree, use the rule of 
 3. Find the language of each part. Do not change a part in a language other than English. For that part, give the line `No list for <language>: the lists cover only English.`
 4. Read the three lists. For each row, search the text as the column "How to find it" tells. Then read the full text for the signs that no search finds.
 5. For each sign, read the column "Leave it when". If its case applies, leave the sign, and give a line `Left:`.
-6. If a sign is in a form that a skill, a template, or the user prescribes, leave the sign, and give a line `Left:`.
+6. If a sign is in a form that a skill, a template, or USER prescribes, leave the sign, and give a line `Left:`.
 7. Fix each other sign as the column "Fix" tells. Fix a sign also when it is the only sign in the text.
 8. Keep each fact, number, name, link, and hedge of the input. A fact that is in the input stays.
 9. Add a fact only when you read it in this session. You can read a fact in a file, in a diff, or in the output of a command.
@@ -66,7 +66,7 @@ When a skill uses this skill and gives a different rule for a marked sentence, u
 - For a file, change the file in place. Then give the lines.
 - For a file that you cannot change with your tools, such as a Word, PDF, or slide file, do not change the file. For each sign, give the line `Sign: <the sign and its place>. Fix: <the fix>.`
 - If the input has no sign, do not change it. Give the line `No sign found.`
-- Give the full list of changes only when the user asks for it.
+- Give the full list of changes only when USER asks for it.
 
 Use these forms for the lines:
 

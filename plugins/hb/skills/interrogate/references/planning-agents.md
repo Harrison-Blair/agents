@@ -1,6 +1,6 @@
 # Planning agents
 
-Use this file when a fact needs more than about 2 minutes of work, and when the frontier is empty. Agents find the facts, so that you can talk with the user about the goal and the decisions.
+Use this file when a fact needs more than about 2 minutes of work, and when the frontier is empty. Agents find the facts, so that you can talk with USER about the goal and the decisions.
 
 Planning has this sequence:
 
@@ -17,7 +17,7 @@ Give each agent a model by the difficulty of its task, as the model rule of [orc
 
 Decide whether each unknown needs research, a conversation, or a concrete artifact.
 
-When a fact needs more than about 2 minutes of work, start an explorer or an experimenter. An explorer reads code, logs, documents, and sources. An experimenter runs a quick experiment in a scratch place. Start it with no question to the user. Name each start in one line in the chat. Continue the conversation while it works.
+When a fact needs more than about 2 minutes of work, start an explorer or an experimenter. An explorer reads code, logs, documents, and sources. An experimenter runs a quick experiment in a scratch place. Start it with no question to USER. Name each start in one line in the chat. Continue the conversation while it works.
 
 Give each explorer and experimenter a brief with these parts:
 
@@ -29,7 +29,7 @@ Give each explorer and experimenter a brief with these parts:
 
 When a quick experiment can answer a factual question, use existing authorization to run it. Keep scratch work isolated. Explain what you tested, what you found, and how the result affects the recommendation.
 
-When words cannot settle a choice, propose a rough artifact that the user can inspect. Examples include a flow, a layout, an outline, and a prototype.
+When words cannot settle a choice, propose a rough artifact that USER can inspect. Examples include a flow, a layout, an outline, and a prototype.
 
 Keep research, experiments, delegation, and artifacts within the authorization of the active task. Ask for more authorization only when needed. Remove temporary resources after you record and check their results.
 
@@ -54,13 +54,13 @@ After the draft plan, start one gap finder. It is a new agent that did not write
 
 Give it:
 
-- The draft plan, the request of the user, and each decision of the user.
+- The draft plan, the request of USER, and each decision of USER.
 - The paths of the code, the logs, and the earlier plans that it needs.
 - A scratch place for its tests. It changes no project file and no plan file.
 
 It looks for these kinds of gap:
 
-1. A request or a decision of the user that no requirement carries, or that a requirement contradicts.
+1. A request or a decision of USER that no requirement carries, or that a requirement contradicts.
 2. A rule of today that the plan changes and does not say so.
 3. A place, a state, or a form of an input that no requirement covers. Include a near form that a rule must refuse.
 4. A state in which a requirement gives no result, or in which two requirements conflict.
@@ -97,11 +97,11 @@ A place, a state, or a form of an input that the sweep or the gap finder names w
 
 Before the last round, compare the two case tables with the two lists, line by line. Each line of a table is in one list. In each entry of the two lists, name its line or lines, for example `(S4, G2)`. You can put a line in a list other than the proposed list. Give the reason.
 
-The last round before the plan shows the two lists. The user can move a case from one list to the other. A case that the user does not move stays in its list. A small change has no separate last round, as [Small change](#small-change) describes.
+The last round before the plan shows the two lists. USER can move a case from one list to the other. A case that USER does not move stays in its list. A small change has no separate last round, as [Small change](#small-change) describes.
 
 ## Small change
 
-A change is small when it has one task and you can check its result in about 2 minutes. A small change gets no gap finder, and you do the sweep yourself. Do not ask the open question about later work. A small change has no separate last round for the two lists. It has no helper report, so it has no case table and no line numbers. Its cases go in the sections "Cases" and "Out of scope" of the short plan. The user moves a case with the action "Give feedback". The plan has the short form that [feature spec](feature-spec.md#small-change) describes.
+A change is small when it has one task and you can check its result in about 2 minutes. A small change gets no gap finder, and you do the sweep yourself. Do not ask the open question about later work. A small change has no separate last round for the two lists. It has no helper report, so it has no case table and no line numbers. Its cases go in the sections "Cases" and "Out of scope" of the short plan. USER moves a case with the action "Give feedback". The plan has the short form that [feature spec](feature-spec.md#small-change) describes.
 
 ## No agents
 
