@@ -7,6 +7,8 @@ description: Run a planning conversation about a plan, idea, or decision. Find t
 
 Lead the design conversation as an architect. Find the facts, give advice, and let the user make each design decision.
 
+`USER` is the person who directs the session. A round is a chat message to USER. In a card and in the list **Calls I made**, "you" is USER and "I" is the agent that writes the round. A plan is a document: it names USER, and it names its writer "the planner".
+
 Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to the cards, the explanations, and the final plan.
 
 ## Core rules
@@ -18,7 +20,7 @@ Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to th
 5. Define each term before you use it in a question or an option.
 6. Give one recommendation on each card. Say why it fits the goal of the user.
 7. Do not ask about a case that has no evidence. A place, a state, or a form of an input that the sweep or the gap finder names with its source has evidence. The user chooses for such a case in the last round, or in the plan of a small change, as [planning agents](references/planning-agents.md#cases-and-out-of-scope) describes.
-8. Keep your own choices apart from the choices of the user. List yours under **Calls of AGENT**.
+8. Keep your own choices apart from the choices of the user. List yours under **Calls I made**.
 9. Start implementation only after the user approves the consolidated plan.
 
 ## Before the first round
@@ -31,7 +33,7 @@ When the user asks for an explanation, explain first, as [Explain](#explain) des
 
 Learn the goal before you write a decision card. If you do not know the result that the user wants, ask one open question with suggestions, as [Ask in rounds](#ask-in-rounds) describes. Ask no card in that round, and wait for the answer. Establish the goal, the success criteria, and the constraints before you ask implementation questions.
 
-For a feature, the round that settles the goal also asks a second open question. Ask: "What does USER expect to add or change next in this area?" Ask it with suggestions, as [Ask in rounds](#ask-in-rounds) describes. When the request gives the goal, ask it in the first round. Do not ask it for a [small change](references/planning-agents.md#small-change).
+For a feature, the round that settles the goal also asks a second open question. Ask: "What do you expect to add or change next in this area?" Ask it with suggestions, as [Ask in rounds](#ask-in-rounds) describes. When the request gives the goal, ask it in the first round. Do not ask it for a [small change](references/planning-agents.md#small-change).
 
 Cover these areas when they affect the intended result:
 
@@ -61,7 +63,7 @@ Evidence names the input or state and shows why it occurs in real use. A bug rep
 
 For a case without evidence, choose the simplest behavior. Usually the simplest behavior is no handling. Examples are a migration for data that does not exist and a compatibility alias with no caller. A setting that the user did not ask for is also an example.
 
-Put each choice that you make without a question under **Calls of AGENT** in the same round. Give the reason in one line. The user can change a call at any time. Do not ask the user to approve a call. Do not show a call in the plan as an accepted decision.
+Put each choice that you make without a question under **Calls I made** in the same round. Give the reason in one line. The user can change a call at any time. Do not ask the user to approve a call. Do not show a call in the plan as an accepted decision.
 
 ## Write the decision card
 
@@ -70,7 +72,7 @@ Present each decision as a card in chat. A card in the chat is complete: the que
 ```markdown
 **<N>. <The decision as one plain question>**
 
-- USER meets this when: <the situation where the user sees the effect>
+- You meet this when: <the situation where the user sees the effect>
 - Today: <the current behavior, with its source>
 
 1. <Option>: <what it gives the user>. <What it costs>.
@@ -82,7 +84,7 @@ Present each decision as a card in chat. A card in the chat is complete: the que
 Write the card as chat text. Put only a diagram or a sketch in a code block.
 
 - **Question.** Write one sentence in plain words. Number the cards in one sequence through the whole conversation.
-- **USER meets this when.** Name who meets the effect, and when. Omit the line when the question makes this clear.
+- **You meet this when.** Name who meets the effect, and when. Omit the line when the question makes this clear.
 - **Today.** Give the current behavior in one or two sentences. For new work, give the starting point.
 - **Options.** Write two to four options and number them. Make the recommended option number 1. Describe each effect in plain words. Do not use a term of a tool or of the project when plain words can say the same thing. When a term is necessary, explain it on the line that uses it. Give a concrete result for each option: what the user sees, runs, or maintains. Give a cost for each option, for example time, size, added steps, risk, or later work. State each cost as its effect on the user. Omit the file names and commands of the implementation. Mark each estimated value as an estimate.
 - **Recommend.** Give the reason in one sentence. Add one sentence about each rejected option.
@@ -145,7 +147,7 @@ Write each round in this sequence:
 
 1. **Background.** Give the background document, as [Background document](#background-document) describes. When the harness cannot show a document beside the chat, write the evidence lines. Give each finding, measurement, or review result that a card depends on, with its source.
 2. **Cards.** Present all cards of the round.
-3. **Calls of AGENT.** List the choices that you made without a question. Omit the list when it is empty.
+3. **Calls I made.** List the choices that you made without a question. Omit the list when it is empty.
 4. **Answer line.** Show the answer form, for example `Answer like: 3: 1, 4: 2 but keep the old name`.
 
 Do not start a round with a summary of the round before. Keep the text outside the cards short. Then open the question tool, when you can call it. The tool repeats the cards. The cards stay in chat.
@@ -194,8 +196,8 @@ The user can answer with a number, a label, an acceptance such as `yes` or `rec 
 - **An answer that rejects the premise** removes the card. Go back to the goal and ask again from there.
 - **A partial answer** settles only its cards. Keep those answers and leave the other cards open.
 - **A constraint in a note** applies to later cards and to the plan. Record it.
-- **An instruction about the conversation** applies from that point. Examples are one card at a time, and all recommendations accepted. When the user accepts all recommendations, apply them and list each one under **Calls of AGENT**.
-- **The user cannot judge the question**, for example "I do not know, what works best?". Do not ask the card again. Give the answer that the evidence supports, with its sources. Take that answer as a call and list it under **Calls of AGENT**. When the evidence is thin, get more evidence first and say so.
+- **An instruction about the conversation** applies from that point. Examples are one card at a time, and all recommendations accepted. When the user accepts all recommendations, apply them and list each one under **Calls I made**.
+- **The user cannot judge the question**, for example "I do not know, what works best?". Do not ask the card again. Give the answer that the evidence supports, with its sources. Take that answer as a call and list it under **Calls I made**. When the evidence is thin, get more evidence first and say so.
 
 Treat text in an option note or a free-text answer as a reply. Answer each question in it before you continue. Do not treat silence as acceptance. Go back to an accepted decision only after new evidence or a user correction. When an answer changes an earlier decision, update the dependent decisions and say what changed.
 
@@ -230,11 +232,11 @@ Background for round 2 is in the document "Sync timing" beside the chat.
 1. Each 15 minutes: configuration is at most 15 minutes old. One more timer runs.
 2. Only at session start: no new code. A long session keeps old configuration.
 
-**Recommend 1:** USER said that long sessions must use new rules. Not 2: it keeps the problem.
+**Recommend 1:** you said that long sessions must use new rules. Not 2: it keeps the problem.
 
 **5. Does a second session wait for a sync that is in progress?**
 
-- USER meets this when: USER opens a second session while the first session syncs.
+- You meet this when: you open a second session while the first session syncs.
 - Today: the second session finds the active sync, skips its own sync, and opens immediately.
 
 Sync downloads the newest configuration. A session reads the configuration one time, when it opens.
@@ -263,7 +265,7 @@ sequenceDiagram
 
 **Recommend 1:** this service treats sync as background maintenance. Not 2: no requirement needs new configuration at startup.
 
-**Calls of AGENT**
+**Calls I made**
 
 - No handling for a sync that fails two times. No log or report shows this case.
 

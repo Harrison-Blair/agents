@@ -8,6 +8,8 @@ description: Remove the signs of AI writing from an English text or file, and ke
 This skill removes the signs of AI writing from an English text.
 It does not say who or what wrote the text. It has no goal to pass a detector tool.
 
+`USER` is the person who directs the session. In a line `Marked:`, "I" is the agent that runs this skill.
+
 ## Lists
 
 Each sign has one row in one list. A row gives an example, a search, the case where the sign stays, the fix, and the sources.
@@ -76,7 +78,7 @@ Left: <the sign and its place>. <the reason>
 Examples:
 
 ```text
-Marked: "Studies show a 40% gain." AGENT did not read a study. Which study gives the 40% gain?
+Marked: "Studies show a 40% gain." I did not read a study. Which study gives the 40% gain?
 Left: "not a cache, but a queue" (line 12). The text corrects a belief of the reader.
 ```
 
