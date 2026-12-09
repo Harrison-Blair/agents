@@ -8,7 +8,7 @@ description: Remove the signs of AI writing from an English text or file, and ke
 This skill removes the signs of AI writing from an English text.
 It does not say who or what wrote the text. It has no goal to pass a detector tool.
 
-`USER` is the person who directs the session. In a line `Marked:`, "I" is the agent that runs this skill.
+`USER` is the person who directs the session. In a line `Marked:` in chat, "I" is the agent that runs this skill. In a document, the line names that agent by its role or its name.
 
 ## Lists
 
