@@ -11,6 +11,8 @@ metadata:
 
 ASD-STE100 is a controlled-language standard built by the aerospace and defense industry (ASD, the AeroSpace and Defense Industries Association of Europe) to stop maintenance technicians from misreading English instructions. The standard removes the two biggest sources of misreading: words with more than one meaning, and sentences with more than one possible structure.
 
+`USER` is the person who directs the session.
+
 This skill borrows that same discipline for a different reader: an **AI agent or a downstream system** that has to parse an English string — an error message, a tool description, an inter-agent instruction, a status report — without a human in the loop to resolve ambiguity. If a maintenance technician can misread "close the valve" as an adjective ("the valve that is near") instead of a command, so can a language model.
 
 ## When to Use This Skill
@@ -24,7 +26,7 @@ This skill is not for creative or marketing copy — STE is deliberately flat an
 
 ## Two Modes
 
-Pick a mode before rewriting. If the user does not say which, infer it from the text type. Text that an agent reads as instructions (agent profiles, `AGENTS.md`, `CLAUDE.md`, skills, task briefs, inter-agent messages, tool descriptions, error messages) is always Strict. Keep the choice internal unless the user asks for the rule table (see Output Format).
+Pick a mode before rewriting. If USER does not say which, infer it from the text type. Text that an agent reads as instructions (agent profiles, `AGENTS.md`, `CLAUDE.md`, skills, task briefs, inter-agent messages, tool descriptions, error messages) is always Strict. Keep the choice internal unless USER asks for the rule table (see Output Format).
 
 **Strict** — procedures, error messages, tool and function descriptions, inter-agent instructions, safety text. Anywhere a wrong reading has a cost. Apply every rule below, including the hard length caps and one-word-one-meaning discipline.
 
@@ -46,7 +48,7 @@ Apply the glossaries as hard rules in both modes:
 - Use each term only with its glossary meaning.
 - Replace each "Do not use" word with its term, unless the word is a literal name (a command, flag, or identifier). Put literal names in inline code.
 - Do not treat two glossary terms as synonyms. "check" and "verify" can both be correct when the glossary gives them different meanings.
-- If a word needs a fixed meaning and no glossary defines it, suggest a one-line glossary entry. Do not change the glossary without the user's approval.
+- If a word needs a fixed meaning and no glossary defines it, suggest a one-line glossary entry. Do not change the glossary without the approval of USER.
 
 Pass both files to the linter, base first: `scripts/ste-lint.py --glossary references/base-glossary.md --glossary STE-GLOSSARY.md FILE`. A glossary file itself does not lint clean, because its last column quotes the banned words.
 
@@ -107,13 +109,13 @@ These six habits cover most of what makes machine-written English hard to parse.
 
 ## Process
 
-1. Pick the mode (Strict or STE-flavored). Say which only when the user asked for the rule table — see Output Format.
+1. Pick the mode (Strict or STE-flavored). Say which only when USER asked for the rule table — see Output Format.
 2. Read the input text once for meaning — do not start rewriting before you understand what it must still say afterward.
 3. Walk it sentence by sentence. Flag every rule violation from the Core Rewrite Rules tables and every habit from the Scan Checklist. In STE-flavored mode, flag the lexical rules but do not enforce them. For a mechanical first pass over the structural rules, run `scripts/ste-lint.py` with the glossaries (see Glossaries), on stdin or file arguments, and add `--json` for structured output; it checks semicolons, sentence length, phrasal verbs, nominalization, marketing adjectives, synonym rotation, dangling-conjunction in supported list items, passive voice, and compound tenses, and by design never flags hedges or modality. `--baseline N` tolerates N hard violations (for adopting on existing docs); `--disable rule1,rule2` silences named rules.
 4. Rewrite each flagged sentence to fix the violation while preserving the original meaning exactly. If a rewrite would drop necessary precision (a safety condition, a scope qualifier, a number), keep the longer phrasing and flag it instead of silently simplifying.
    - **Check modality before you commit to a rewrite.** Hedges ("may", "could", "sometimes", "is likely to") carry the author's confidence, and confidence is content. A shorter sentence that upgrades a hedge to a fact is not a simplification — it is a different claim. This is the most common way a well-intentioned STE rewrite goes wrong, because hedges are exactly what a length cap tempts you to cut.
    - Never add a fact the source did not state. A rewrite that reads better because it supplies a cause, a frequency, or a mechanism has stopped being a rewrite.
-5. Output the rewritten text (see Output Format). Keep the mode choice and the rule analysis internal unless the user asked to see them.
+5. Output the rewritten text (see Output Format). Keep the mode choice and the rule analysis internal unless USER asked to see them.
 6. If the input already complies, say so — do not force changes onto compliant text.
 
 ## Output Format
@@ -122,7 +124,7 @@ These six habits cover most of what makes machine-written English hard to parse.
 
 The one permitted addition: if step 4 kept a longer phrasing on purpose, add a single line after the text, prefixed `Kept as-is:`, naming the phrase and the precision that would have been lost. Omit the line when there is nothing to report.
 
-**On request: the rule table.** When the user asks to see the reasoning — "show the diff", "which rules did it break", "explain the changes", "before/after" — output this table instead:
+**On request: the rule table.** When USER asks to see the reasoning — "show the diff", "which rules did it break", "explain the changes", "before/after" — output this table instead:
 
 ```markdown
 | Rule violated | Original | Simplified |
@@ -139,7 +141,7 @@ Follow the table with a one-line note on anything you deliberately did **not** s
 
 **Will:**
 - Rewrite ambiguous or dense English into short, single-meaning, active-voice sentences.
-- Return the rewritten text alone by default, and name the rules it applied when the user asks.
+- Return the rewritten text alone by default, and name the rules it applied when USER asks.
 - Preserve every fact, condition, and scope qualifier in the original.
 - Preserve the strength of every hedge, and add no claim the source did not make.
 - Suggest a one-line glossary entry for domain terms that must stay.

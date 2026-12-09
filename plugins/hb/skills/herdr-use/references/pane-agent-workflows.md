@@ -8,8 +8,8 @@ Do not paste placeholder targets literally.
 ## Create a sibling pane
 
 Default to a sibling pane in the current tab and the caller's working directory.
-Do not create a workspace, tab, worktree, or different working directory without the user's request.
-Honor the user's requested split direction.
+Do not create a workspace, tab, worktree, or different working directory without the request of USER.
+Honor the requested split direction of USER.
 Otherwise inspect the caller's geometry:
 
 ```sh
@@ -73,7 +73,7 @@ This limit does not protect an earlier incomplete input line.
 
 `agent start` requires an existing available shell pane.
 It never creates or moves layout.
-Use the agent kind requested by the user.
+Use the agent kind requested by USER.
 Read installed help for supported kinds and options.
 
 ```sh
@@ -89,7 +89,7 @@ A successful start waits for recognition and readiness.
 Startup normally has a 30-second timeout.
 A blocked startup can return `agent_not_ready` while retaining the name.
 Read the agent before any further input.
-Do not answer an approval or question without the user's authority.
+Do not answer an approval or question without the authority of USER.
 
 Check readiness before prompting:
 
@@ -110,7 +110,7 @@ Use `--until` only for a specific state requirement.
 | --- | --- |
 | `idle` | The agent appears ready. Inspect output for the requested result. |
 | `working` | The agent appears active. Wait with a finite timeout. |
-| `blocked` | Herdr recognized a question or approval. Read it and ask the user for the required decision. |
+| `blocked` | Herdr recognized a question or approval. Read it and ask USER for the required decision. |
 | `done` | Herdr recorded an unseen completion. Check the requested result. |
 | `unknown` | Herdr cannot classify the agent confidently. Inspect output and foreground identity. |
 

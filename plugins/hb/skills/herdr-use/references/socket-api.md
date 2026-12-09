@@ -115,7 +115,7 @@ Check the installed contract before implementing that workflow.
 | `unknown_method` | Check server support. Do not update or restart without authorization. |
 | `pane_not_found`, `agent_not_found`, `workspace_not_found` | Rediscover targets on the intended server. Do not guess replacement IDs. |
 | `agent_not_ready`, `agent_pane_busy` | Inspect the foreground process, shell, and agent state. |
-| `agent_blocked` | Read the approval or question. Ask the user for the required decision. |
+| `agent_blocked` | Read the approval or question. Ask USER for the required decision. |
 | `agent_prompt_stalled`, `timeout` | Inspect state and output. Do not assume input was absent. |
 | Disconnect or missing response | Treat delivery as uncertain after sending. Inspect before retrying. |
 | `workspace_group_close_required` | Check group scope. Do not add a group close automatically. |

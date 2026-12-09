@@ -7,6 +7,8 @@ description: Create or maintain one portable skill for multiple agent harnesses.
 
 Maintain one editable skill source. Adapt only its discovery and provider-specific features.
 
+`USER` is the person who directs the session.
+
 This skill requires [asd-ste100](../asd-ste100/SKILL.md). Install it alongside this skill.
 Load it before writing or editing skill instructions. Apply its Strict mode and glossary rules.
 
@@ -21,7 +23,7 @@ Keep portable instructions in one `SKILL.md`. Never maintain synchronized copies
 
 ## Workflow
 
-1. Choose user or project scope for the skill. Identify the harnesses that must discover it. If the user did not identify them, ask before installing adapters.
+1. Choose user or project scope for the skill. Identify the harnesses that must discover it. If USER did not identify them, ask before installing adapters.
 2. Keep the canonical frontmatter and instructions compatible with every requested harness.
 3. Read only the references for those harnesses:
    - For Codex, read [references/providers/codex.md](references/providers/codex.md).

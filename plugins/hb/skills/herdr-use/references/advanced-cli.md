@@ -32,7 +32,7 @@ A connection failure can follow successful delivery.
 Inspect the same remote target before retrying.
 
 Use `herdr machine status "$machine_selector" --json` for diagnosis.
-The user must run `machine reconnect` when SSH authentication requires their terminal.
+USER must run `machine reconnect` when SSH authentication requires their terminal.
 Change saved profiles only when requested.
 Profile removal does not stop remote sessions.
 Local configuration, session management, installation, and interactive attachment do not use API forwarding.
@@ -60,7 +60,7 @@ Inspect all affected resources before a close.
 
 Never add `workspace close --group` merely to bypass `workspace_group_close_required`.
 Group close can also close linked worktree workspaces.
-Require the user's intended scope to cover the entire group.
+Require the intended scope of USER to cover the entire group.
 
 Worktree commands can create or remove directories and close workspaces.
 `worktree remove` deletes the checkout and closes its workspace, but keeps the branch.
@@ -68,7 +68,7 @@ Check dirty state and resource ownership before removal.
 Do not add `--force` as a routine retry.
 
 `--trust-repository` bypasses Git's ownership check for one request.
-Use it only after the user checks the repository and authorizes trust.
+Use it only after USER checks the repository and authorizes trust.
 Do not change global Git trust to bypass an error.
 
 ## Plugins, integrations, and server state
@@ -91,10 +91,10 @@ Check installed placement behavior before choosing an overlay or zoomed pane.
 Integration installation changes harness files.
 Server reloads change shared runtime state.
 Manifest updates can access the network.
-Limit these changes to the user's requested targets.
+Limit these changes to the requested targets of USER.
 A missing feature does not authorize installation, update, handoff, or server replacement.
 
 Use named isolated sessions for authorized experiments.
 Keep test configuration and state separate from live sessions.
 Never kill the main Herdr process.
-Stop a live server only when the user intends to stop its pane processes too.
+Stop a live server only when USER intends to stop its pane processes too.

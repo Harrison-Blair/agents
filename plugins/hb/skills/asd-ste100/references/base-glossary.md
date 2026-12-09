@@ -5,7 +5,7 @@ This is the user-level base glossary. It applies to every project. A project glo
 | Term | Meaning | Do not use |
 | --- | --- | --- |
 | agent | A model process that acts on instructions. | bot, assistant |
-| user | The person who gives instructions to an agent. | customer, client |
+| user | A person who uses the product, the app, or the project of the work. `USER` in capital letters is the person who directs the session. | customer, client |
 | harness | The program that runs an agent, such as Claude Code, Codex, or Pi. | |
 | skill | A directory with a `SKILL.md` file that gives an agent instructions for one kind of task. | |
 | check | Compare a result with an expectation. | confirm, validate |

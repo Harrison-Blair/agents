@@ -8,11 +8,13 @@ description: Create GitHub pull requests and refresh their titles, bodies, visua
 Load this skill before creating a PR. Apply it again after pushing changes to a branch with an existing PR.
 Use the GitHub CLI. Keep the current skill name, including its namespace when the harness supplies one.
 
+`USER` is the person who directs the session.
+
 ## Resolve the task
 
 1. Identify the repository and requested operation. Use an explicit PR number or URL when supplied.
 2. Otherwise, resolve the current branch's PR with `gh pr view`. Ask for a target only when resolution fails or is ambiguous.
-3. For creation, resolve the requested head and base branches. Use repository instructions or its default branch when the user omits the base.
+3. For creation, resolve the requested head and base branches. Use repository instructions or its default branch when USER omits the base.
 4. Determine the requested fields. A title-only request changes only the title. A body-only request changes only the body.
 5. A general creation or summary request covers both fields. Apply the requested changes without another approval step.
 
@@ -47,7 +49,7 @@ Select the review range before reading the patch:
 Base claims on the selected diff. Use commit messages only as supporting context.
 Keep the title and body cumulative for the whole PR. Remove claims that reversals or changed scope make stale.
 Preserve relevant rationale, issue links, user context, and evidence. An update must refresh affected content, not merely preserve it.
-Replace the whole body when explicitly requested. Preserve repository templates and user-authored sections otherwise.
+Replace the whole body when explicitly requested. Preserve repository templates and the sections that USER wrote otherwise.
 
 ## Prepare the body
 
@@ -112,7 +114,7 @@ Use this format for new bodies, placeholders, and existing generated summaries:
 
 This skill requires [deslop-writing](../deslop-writing/SKILL.md). Install it alongside this skill.
 Before you publish or return a draft, apply it to the title and the body.
-Do not change the `details` blocks, the tables, the links, the footer, the required headings of a repository template, or the sections that the user wrote.
+Do not change the `details` blocks, the tables, the links, the footer, the required headings of a repository template, or the sections that USER wrote.
 At a publish, do not ask about a marked sentence. Find its fact in the diff, or remove the sentence and name it in your report.
 
 ## Footer

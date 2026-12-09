@@ -1,8 +1,8 @@
 # Defect decisions
 
-Use this file when a defect needs a user decision. Investigate the defect before you write its decision card. Use the full card.
+Use this file when a defect needs a decision of USER. Investigate the defect before you write its decision card. Use the full card.
 
-In the first lines of the card, name the decision and say why it matters to the user. Put the engineering or process details after those lines. End with the options and the recommendation.
+In the first lines of the card, name the decision and say why it matters to USER. Put the engineering or process details after those lines. End with the options and the recommendation.
 
 Investigate these points:
 
