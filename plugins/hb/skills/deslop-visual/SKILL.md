@@ -9,7 +9,7 @@ Find and remove the visual signs that readers recognize as AI output.
 Each sign has one row in one list file. The row gives the example, the search, the case to leave, the fix, and the sources.
 Do not say who or what made the input. Do not try to pass a detector tool.
 
-`USER` is the person who directs the session.
+`USER` is the person who directs the session. In a line `Marked:` in chat, "I" is the agent that runs this skill. In a document, the line names that agent by its role or its name.
 
 ## When to use
 
