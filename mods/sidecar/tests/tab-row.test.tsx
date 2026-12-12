@@ -26,14 +26,11 @@ test('each document has a tab, and a press shows that document', async ($, on) =
   const ui = await $.ui.mount(pane(60))
   // The "+" tab is the first tab. Each tab has its title and its close mark.
   expect(await labelsOf(ui)).toEqual(['+', 'Plan', '✕', 'Notes', '✕'])
-  const texts = async (line: number) => (await linesOf(ui))[line]?.parts.map(part => part.text)
-  // The two tabs share the 57 columns of the document. After the "+" tab and its two columns (7), each tab has 25
-  // columns: a title room of 18, 6 columns of borders, spaces, and close mark, and one column after it.
-  expect(await texts(1)).toEqual([' ', '╭───╮ ', `╭${'─'.repeat(22)}╮ `, `╭${'─'.repeat(22)}╮ `])
-  expect(await texts(2)).toEqual([' ', '│', ' ', '+', ' ', '│ ', '│ ', 'Plan', ' ', '✕', ' │ ', '│ ', 'Notes', ' ', '✕', ' │ '])
-  // The tab in view is open to the document. The line fills the row.
-  expect(await texts(3)).toEqual([`─┴───┴─┴${'─'.repeat(22)}┴─╯${' '.repeat(22)}╰─`])
-  expect((await linesOf(ui)).map(line => line.columns)).toEqual([0, 57, 57, 57])
+  const lines = await linesOf(ui)
+  expect(lines.map(line => line.columns)).toEqual([57])
+  expect(lines[0]?.parts.map(part => part.text)).toEqual([
+    '  ', ' ', '+', ' ', '  ', '│ ', 'Plan', ' ', '✕', '   ', '│ ', 'Notes', ' ', '✕', '   ',
+  ])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
   await press(ui, PLAN)
   expect(await inView(ui)).toEqual(['Plan'])
@@ -48,11 +45,12 @@ test('the tabs in the row share the row in equal parts: title rooms 77, 35, 21, 
   const paths = Object.keys(files)
   const titles = ['Plan', 'A longer title of the second tab', 'C', 'D', 'E', 'F']
   // The pane of 94 columns has 91 columns for the tab row. The "+" tab and its two columns use 7. The tabs share the
-  // other 84 columns: each tab is its title room, 6 columns of borders, spaces, and close mark, and one column after it.
+  // other 84 columns: each tab is its title room, 6 columns for the separator, padding, and close mark, and one column after it.
   for (const [count, room] of [[1, 77], [2, 35], [3, 21], [4, 14]] as const) {
     await show($, paths[count - 1] as string, titles[count - 1] as string)
     const ui = await $.ui.mount(pane(94))
-    const [bar, top, middle, bottom] = await linesOf(ui)
+    const lines = await linesOf(ui)
+    const [middle] = lines
     const boxes = (middle?.parts ?? []).filter(part => part.isBox)
     // Each title box has the same width, at the same distance from the box before it.
     expect(boxes.map(box => box.width)).toEqual(Array(count).fill(room))
@@ -62,16 +60,14 @@ test('the tabs in the row share the row in equal parts: title rooms 77, 35, 21, 
     // The close mark is at the right of each tab. The last tab ends at the last column of the row.
     const closes = (middle?.parts ?? []).filter(part => part.text === '✕').map(part => part.x)
     expect(closes).toEqual(boxes.map(box => box.x + room + 1))
-    expect([top?.columns, middle?.columns, bottom?.columns]).toEqual([91, 91, 91])
-    // The tabs fit: the bar row is empty.
-    expect(bar?.parts).toEqual([])
+    expect(lines.map(line => line.columns)).toEqual([91])
     await ui.unmount()
   }
   // With 5 and 6 tabs, the row shows 4 tabs with a title room of 14, and the bar.
   for (const count of [5, 6]) {
     await show($, paths[count - 1] as string, titles[count - 1] as string)
     const ui = await $.ui.mount(pane(94))
-    const [bar, , middle] = await linesOf(ui)
+    const [bar, middle] = await linesOf(ui)
     expect((middle?.parts ?? []).filter(part => part.isBox).map(box => box.width)).toEqual(Array(4).fill(14))
     expect(bar?.columns).toBe(91)
     expect(await inView(ui)).toEqual([titles[count - 1]])
@@ -89,10 +85,11 @@ test('at a pane of 71 columns the title rooms are 54, 23, and 13, and 4 or more 
   for (const [count, shown, room, bar] of [[1, 1, 54, 0], [2, 2, 23, 0], [3, 3, 13, 0], [4, 3, 13, 68], [6, 3, 13, 68]] as const) {
     for (const path of paths.slice(0, count)) await show($, path, 'Doc')
     const ui = await $.ui.mount(pane(71))
-    const [barLine, top, middle] = await linesOf(ui)
+    const lines = await linesOf(ui)
+    const middle = lines.at(-1)
     const boxes = (middle?.parts ?? []).filter(part => part.isBox)
-    expect([count, boxes.map(box => box.width), barLine?.columns]).toEqual([count, Array(shown).fill(room), bar])
-    expect(top?.columns).toBe(7 + shown * (room + 7))
+    expect([count, boxes.map(box => box.width), lines.at(-2)?.columns ?? 0]).toEqual([count, Array(shown).fill(room), bar])
+    expect(middle?.columns).toBe(7 + shown * (room + 7))
     await ui.unmount()
   }
 })
@@ -109,7 +106,7 @@ test('the title of each tab is in the center of its title room', async ($, on) =
     const ui = await $.ui.mount(pane(109))
     const root = (await ui.find({ type: 'Box', in: 'tab-row' })) as Drawn
     // The line of the titles: each document tab is a Box, and the Box with a width in it is the title room.
-    const rooms = (root.children?.[2]?.children ?? [])
+    const rooms = (root.children?.[0]?.children ?? [])
       .flatMap(tab => (tab.type === 'Box' ? tab.children ?? [] : []))
       .filter(node => node.type === 'Box' && typeof node.props?.width === 'number')
     expect(rooms.map(one => textOf(one))).toEqual(titles.slice(0, count))
@@ -128,7 +125,7 @@ test('the row shows at most 4 tabs, and fewer tabs when a title room would be le
   // title room of 12. One column less gives 4 tabs a title room of 11, so the row shows 3. The same at 3 and at 2 tabs.
   for (const [columns, count] of [[200, 4], [86, 4], [85, 3], [67, 3], [66, 2], [48, 2], [47, 1]] as const) {
     const ui = await $.ui.mount(pane(columns))
-    const [, , middle] = await linesOf(ui)
+    const middle = (await linesOf(ui)).at(-1)
     expect([columns, (middle?.parts ?? []).filter(part => part.isBox).length]).toEqual([columns, count])
     await ui.unmount()
   }
@@ -140,14 +137,14 @@ test('a pane too narrow for one whole tab shows one narrower tab with its close 
   engine(on, files)
   for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   // The docked pane at its least width of 23 columns has 20 columns for the tab row. A tab needs 23 after the "+" tab.
-  // The one tab gets the 13 columns that are left: "│ " (columns 7 and 8), a title room of 6 (9 to 14), " ✕ │" (15 to 18),
+  // The one tab gets the 13 columns that are left: "│ " (columns 7 and 8), a title room of 6 (9 to 14), " ✕  " (15 to 18),
   // and one column after it (19).
   const ui = await $.ui.mount(pane(23))
   const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
   expect([await row(), await inView(ui)]).toEqual([['Doc 2'], ['Doc 2']])
-  const [bar, , middle] = await linesOf(ui)
+  const [bar, middle] = await linesOf(ui)
   expect((middle?.parts ?? []).filter(part => part.isBox).map(box => [box.x, box.width])).toEqual([[9, 6]])
-  // The close mark and the right border are in the row.
+  // The close mark and the trailing padding are in the row.
   expect((middle?.parts ?? []).filter(part => part.text === '✕').map(part => part.x)).toEqual([16])
   expect(middle?.columns).toBe(20)
   // The bar: "◀" at column 7, a track of columns 8 to 18, "▶" at column 19. The thumb has 1 / 3 of the 11 columns
@@ -254,7 +251,7 @@ test('tabs that do not fit slide by whole tabs, and a bar above them shows the p
   const ui = await $.ui.mount(pane(130))
   const lines = await linesOf(ui)
   for (const line of lines.slice(1)) expect(line.columns).toBeLessThanOrEqual(127)
-  expect(lines[3]?.columns).toBe(127)
+  expect(lines.map(line => line.columns)).toEqual([127, 127])
   // The new tab is in view: the row shows the last 4 tabs, and the "+" tab stays first.
   expect(await labelsOf(ui)).toEqual(['+', ...[8, 9, 10, 11].flatMap(index => [`Document ${index}`, '✕'])])
   expect(await inView(ui)).toEqual(['Document 11'])
@@ -328,27 +325,27 @@ test('a drag moves a tab: the tabs change places while the pointer moves, and th
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
   // To the right, one place at a time. The press shows the tab.
-  await pointer({ type: 'down', x: titleX(0), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
   expect(await inView(ui)).toEqual(['Doc 0'])
-  await pointer({ type: 'move', x: titleX(0) + 15, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(0) + 15, y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  await pointer({ type: 'move', x: titleX(1), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(1), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
-  await pointer({ type: 'move', x: titleX(2), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
-  await pointer({ type: 'up', x: titleX(2), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
   // A move after the release moves nothing.
-  await pointer({ type: 'move', x: titleX(0), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
   // To the left, over two places in one move.
-  await dragAt(ui, [[titleX(3), 2], [titleX(1), 2]])
+  await dragAt(ui, [[titleX(3), 0], [titleX(1), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 3', 'Doc 2', 'Doc 0'])
   // Back to the start place: the old order.
-  await dragAt(ui, [[titleX(1), 2], [titleX(3), 2], [titleX(1), 2]])
+  await dragAt(ui, [[titleX(1), 0], [titleX(3), 0], [titleX(1), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 3', 'Doc 2', 'Doc 0'])
   // A press with no move shows the tab and moves nothing.
-  await dragAt(ui, [[titleX(2), 2]])
+  await dragAt(ui, [[titleX(2), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 3', 'Doc 2', 'Doc 0'])
   expect(await inView(ui)).toEqual(['Doc 2'])
   await ui.unmount()
@@ -357,24 +354,24 @@ test('a drag moves a tab: the tabs change places while the pointer moves, and th
 test('a drag stops after "+" and at the last tab of the row, also with the pointer outside the row', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   // Over "+", and left of the pane: the tab stops at the first place.
-  await dragAt(ui, [[titleX(2), 2], [3, 2], [-20, 2]])
+  await dragAt(ui, [[titleX(2), 0], [3, 0], [-20, 0]])
   expect(await row()).toEqual(['Doc 2', 'Doc 0', 'Doc 1', 'Doc 3'])
   // Past the last tab, and right of the pane: the tab stops at the last place.
-  await dragAt(ui, [[titleX(1), 2], [110, 2], [400, 2]])
+  await dragAt(ui, [[titleX(1), 0], [110, 0], [400, 0]])
   expect(await row()).toEqual(['Doc 2', 'Doc 1', 'Doc 3', 'Doc 0'])
   // The pointer above and below the row, over the document and the chat: the column chooses the place.
-  await dragAt(ui, [[titleX(3), 2], [titleX(2), -5], [titleX(1), 0], [titleX(0), 30]])
+  await dragAt(ui, [[titleX(3), 0], [titleX(2), -5], [titleX(1), 0], [titleX(0), 30]])
   expect(await row()).toEqual(['Doc 0', 'Doc 2', 'Doc 1', 'Doc 3'])
   await ui.unmount()
 })
 
 test('a press on "+" or on a close mark starts no drag', async ($, on) => {
   const { ui, row, paths } = await fourTabs($, on)
-  await dragAt(ui, [[3, 2], [titleX(2), 2]])
+  await dragAt(ui, [[3, 0], [titleX(2), 0]])
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
   expect(await inView(ui)).toEqual(['+'])
   // The close mark of Doc 1 is at column 7 + 23 + 19. The close acts at the press, and the move moves nothing.
-  await dragAt(ui, [[7 + 23 + 19, 2], [titleX(3), 2]])
+  await dragAt(ui, [[7 + 23 + 19, 0], [titleX(3), 0]])
   expect(await row()).toEqual(['Doc 0', 'Doc 2', 'Doc 3'])
   expect(paths.length).toBe(4)
   await ui.unmount()
@@ -394,7 +391,7 @@ test('in a row that slid, a drag moves the tab among the tabs in view, to the ri
   await pressAt(ui, 7, 0)
   expect(await row()).toEqual(['Doc 3', 'Doc 4', 'Doc 5', 'Doc 6'])
   // Drag Doc 3, the first tab in view, to the last place in view, past the edge.
-  await dragAt(ui, [[10, 2], [40, 2], [80, 2], [130, 2]])
+  await dragAt(ui, [[10, 1], [40, 1], [80, 1], [130, 1]])
   expect(await row()).toEqual(['Doc 4', 'Doc 5', 'Doc 6', 'Doc 3'])
   expect(await inView(ui)).toEqual(['Doc 3'])
   // The whole list: Doc 3 is at the place of Doc 6, before Doc 7.
@@ -423,15 +420,15 @@ test('the list can change under a drag: the drag goes on with the tab by path, a
   // The row holds 4 tabs: with Doc 3 closed, a new tab fits.
   await press(ui, `close ${paths[3]}`)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  await pointer({ type: 'down', x: titleX(0), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
   // Claude shows a new document: it comes in at the end, and the 4 tabs have a title room of 16 again.
   // The drag goes on with Doc 0.
   await show($, PLAN, 'Plan')
-  await pointer({ type: 'move', x: titleX(1), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(1), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Plan'])
   // The pane gets narrower: the drag goes on.
   await ui.redraw({ ...pane(99).props })
-  await pointer({ type: 'move', x: 7 + 1, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: 7 + 1, y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Plan'])
   // The pane loses the keyboard: the drag goes on.
   await ui.redraw({ ...pane(99).props, isFocused: false })
@@ -439,8 +436,8 @@ test('the list can change under a drag: the drag goes on with the tab by path, a
   await press(ui, `close ${paths[2]}`)
   // The dragged tab closes: the moves after it move nothing, and nothing breaks.
   await press(ui, `close ${paths[0]}`)
-  await pointer({ type: 'move', x: 60, y: 2, button: 'left', in: 'tab-row' })
-  await pointer({ type: 'up', x: 60, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: 60, y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: 60, y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Plan'])
   await ui.unmount()
 })
@@ -449,7 +446,7 @@ test('a drag writes the tabs of the conversation, not the list of the project, a
   const values = kept(on)
   const { ui, row, seen, paths } = await fourTabs($, on)
   const project = JSON.stringify(seen.store['documents -home-u-app'])
-  await dragAt(ui, [[titleX(3), 2], [titleX(0), 2]])
+  await dragAt(ui, [[titleX(3), 0], [titleX(0), 0]])
   expect(await row()).toEqual(['Doc 3', 'Doc 0', 'Doc 1', 'Doc 2'])
   // The conversation keeps the new order. The list of the project, which the sessions share, does not change.
   expect((values.docs as { value: { path: string }[] }).value.map(one => one.path)).toEqual([paths[3], paths[0], paths[1], paths[2]])
@@ -473,7 +470,7 @@ test('the mark of the keys follows the dragged document', async ($, on) => {
   await stopKey(ui, 'left')
   expect(await markedOf(ui)).toEqual(['Doc 2'])
   // A drag of Doc 0 to the end: the press puts the mark on Doc 0, and the mark stays on it at its new place.
-  await dragAt(ui, [[titleX(0), 2], [titleX(3), 2]])
+  await dragAt(ui, [[titleX(0), 0], [titleX(3), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 3', 'Doc 0'])
   // The drag is a press with the pointer: the keys are on Doc 0 with no mark, and Left goes on from Doc 0.
   expect(await markedOf(ui)).toEqual([])
@@ -495,12 +492,12 @@ test('a dragged tab that a show moves out of the row is not moved, and a move fo
   const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
   expect(await row()).toEqual(['Doc 3', 'Doc 4', 'Doc 5', 'Doc 6'])
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  await pointer({ type: 'down', x: 10, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: 10, y: 1, button: 'left', in: 'tab-row' })
   // Claude shows Doc 7: the row slides to it, and Doc 3 leaves the row.
   await show($, paths[7] as string, 'Doc 7')
   expect(await row()).toEqual(['Doc 4', 'Doc 5', 'Doc 6', 'Doc 7'])
-  await pointer({ type: 'move', x: 60, y: 2, button: 'left', in: 'tab-row' })
-  await pointer({ type: 'up', x: 60, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: 60, y: 1, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: 60, y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 4', 'Doc 5', 'Doc 6', 'Doc 7'])
   // A move that the tab row posts for a tab that closed in the meantime.
   await press(ui, `close ${paths[4]}`)
@@ -550,28 +547,28 @@ function docWrites(on: On) {
   return writes
 }
 
-test('quick moves: the last move decides the place, and a shake over a border ends on the side of the pointer', async ($, on) => {
+test('quick moves: the last move decides the place, and a shake over a separator ends on the side of the pointer', async ($, on) => {
   const writes = docWrites(on)
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  const event = (type: string, x: number) => pointer({ type, x, y: 2, button: 'left', in: 'tab-row' })
+  const event = (type: string, x: number) => pointer({ type, x, y: 0, button: 'left', in: 'tab-row' })
   // Two moves that reach the module before the next draw, then the release.
   await event('down', titleX(1))
   await Promise.all([event('move', titleX(2)), event('move', titleX(1))])
   await event('up', titleX(1))
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  // A shake of 8 moves over the border between place 1 and place 2 (columns 52 and 53), ending on each side.
+  // A shake of 8 moves over the separator between place 1 and place 2 (columns 52 and 53), ending on each side.
   for (const [end, order] of [[52, ['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3']], [53, ['Doc 0', 'Doc 2', 'Doc 1', 'Doc 3']]] as const) {
     await event('down', titleX(1))
     const shake = [53, 52, 53, 52, 53, 52, 53, end]
     await Promise.all(shake.map(x => event('move', x)))
     await event('up', end)
     expect([end, await row()]).toEqual([end, order])
-    await dragAt(ui, [[titleX(order.indexOf('Doc 1')), 2], [titleX(1), 2]])
+    await dragAt(ui, [[titleX(order.indexOf('Doc 1')), 0], [titleX(1), 0]])
   }
   // A slow drag over three places writes the list three times. Moves over the place of the tab write nothing.
   writes.count = 0
-  await dragAt(ui, [[titleX(0), 2], [titleX(0) + 5, 2], [titleX(1), 2], [titleX(1) + 5, 2], [titleX(2), 2], [titleX(3), 2], [titleX(3) + 5, 2]])
+  await dragAt(ui, [[titleX(0), 0], [titleX(0) + 5, 0], [titleX(1), 0], [titleX(1) + 5, 0], [titleX(2), 0], [titleX(3), 0], [titleX(3) + 5, 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 3', 'Doc 0'])
   expect(writes.count).toBe(3)
   await ui.unmount()
@@ -606,7 +603,7 @@ test('a move for a tab that is not in view does what the press does, then moves 
 test('a down and a move that reach the module before the next draw start the drag', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  const event = (type: string, x: number) => pointer({ type, x, y: 2, button: 'left', in: 'tab-row' })
+  const event = (type: string, x: number) => pointer({ type, x, y: 0, button: 'left', in: 'tab-row' })
   await Promise.all([event('down', titleX(0)), event('move', titleX(0) + 1)])
   await event('move', titleX(2))
   await event('up', titleX(2))
@@ -617,13 +614,13 @@ test('a down and a move that reach the module before the next draw start the dra
 test('a move with no button ends a drag whose release did not arrive', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  await pointer({ type: 'down', x: titleX(0), y: 2, button: 'left', in: 'tab-row' })
-  await pointer({ type: 'move', x: titleX(1), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(1), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
-  await pointer({ type: 'move', x: titleX(3), y: 2, in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(3), y: 0, in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
   // The drag is over: a later move with the button moves nothing.
-  await pointer({ type: 'move', x: titleX(2), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
   await ui.unmount()
 })
@@ -632,22 +629,22 @@ test('during a drag and after the release, the part under the pointer has the hi
   const { ui } = await fourTabs($, on)
   const lit = async () => (await linesOf(ui as never)).flatMap(line => line.parts).filter(part => part.props.backgroundColor === '#3d3558').map(part => part.text.trim())
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  await pointer({ type: 'move', x: titleX(0), y: 2, in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(0), y: 0, in: 'tab-row' })
   expect(await lit()).toEqual(['Doc 0'])
-  await pointer({ type: 'down', x: titleX(0), y: 2, button: 'left', in: 'tab-row' })
-  await pointer({ type: 'move', x: titleX(2), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
   expect(await lit()).toEqual(['Doc 0'])
-  await pointer({ type: 'up', x: titleX(2) + 16, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: titleX(2) + 16, y: 0, button: 'left', in: 'tab-row' })
   expect(await lit()).toEqual(['✕'])
   await ui.unmount()
 })
 
-test('the column between two tabs belongs to the tab on its left, and the border column after it to the next tab', async ($, on) => {
+test('the column between two tabs belongs to the tab on its left, and the separator after it to the next tab', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   // Tab 1 starts at column 30. Column 29 is the gap after tab 0.
-  await dragAt(ui, [[titleX(0), 2], [29, 2]])
+  await dragAt(ui, [[titleX(0), 0], [29, 0]])
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  await dragAt(ui, [[titleX(0), 2], [30, 2]])
+  await dragAt(ui, [[titleX(0), 0], [30, 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
   await ui.unmount()
 })
@@ -692,7 +689,7 @@ test('in the full window, two keys that reach a stop before the next draw both a
 test('a press on a close mark or on "+" with a move in the same frame still acts', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  const event = (type: string, x: number) => pointer({ type, x, y: 2, button: 'left', in: 'tab-row' })
+  const event = (type: string, x: number) => pointer({ type, x, y: 0, button: 'left', in: 'tab-row' })
   // The close mark of Doc 1, then a move over Doc 2.
   await Promise.all([event('down', 7 + 23 + 19), event('move', titleX(2))])
   await event('up', titleX(2))
@@ -709,9 +706,9 @@ test('a show by Claude during a drag stays in view: the next move moves the tab 
   const { ui, row, seen, paths } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
   await ring($, 'keys-tabs')
-  await pointer({ type: 'down', x: titleX(0), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
   const pressed = seen.opens.length
-  await pointer({ type: 'move', x: titleX(1), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(1), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
   // The press did the press work: the moves of its drag do not ask for the keyboard again.
   expect(seen.opens.length).toBe(pressed)
@@ -721,18 +718,18 @@ test('a show by Claude during a drag stays in view: the next move moves the tab 
   expect(await inView(ui)).toEqual(['Doc 3'])
   const marked = await markedOf(ui)
   const opens = seen.opens.length
-  await pointer({ type: 'move', x: titleX(2), y: 2, button: 'left', in: 'tab-row' })
-  await pointer({ type: 'up', x: titleX(2), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
   expect(await inView(ui)).toEqual(['Doc 3'])
   expect(await markedOf(ui)).toEqual(marked)
   expect(seen.opens.length).toBe(opens)
   // A second drag of the same tab whose press does not arrive shows it again.
   await Promise.all([
-    pointer({ type: 'down', x: titleX(2), y: 2, button: 'left', in: 'tab-row' }),
-    pointer({ type: 'move', x: titleX(1), y: 2, button: 'left', in: 'tab-row' }),
+    pointer({ type: 'down', x: titleX(2), y: 0, button: 'left', in: 'tab-row' }),
+    pointer({ type: 'move', x: titleX(1), y: 0, button: 'left', in: 'tab-row' }),
   ])
-  await pointer({ type: 'up', x: titleX(1), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: titleX(1), y: 0, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
   expect(await inView(ui)).toEqual(['Doc 0'])
   await ui.unmount()
@@ -740,7 +737,7 @@ test('a show by Claude during a drag stays in view: the next move moves the tab 
 
 test('a new tab row numbers its drags on from the hook: a lost press of its first drag still shows the tab', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
-  await dragAt(ui, [[titleX(0), 2], [titleX(1), 2]])
+  await dragAt(ui, [[titleX(0), 0], [titleX(1), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
   await ui.unmount()
   // The pane opens again: a new instance of the tab row. Its first drag of Doc 2 loses its press.
@@ -749,10 +746,10 @@ test('a new tab row numbers its drags on from the hook: a lost press of its firs
   expect(await inView(again)).toEqual(['Doc 0'])
   const pointer = (again as unknown as { pointer: (e: object) => Promise<void> }).pointer
   await Promise.all([
-    pointer({ type: 'down', x: titleX(2), y: 2, button: 'left', in: 'tab-row' }),
-    pointer({ type: 'move', x: titleX(3), y: 2, button: 'left', in: 'tab-row' }),
+    pointer({ type: 'down', x: titleX(2), y: 0, button: 'left', in: 'tab-row' }),
+    pointer({ type: 'move', x: titleX(3), y: 0, button: 'left', in: 'tab-row' }),
   ])
-  await pointer({ type: 'up', x: titleX(3), y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: titleX(3), y: 0, button: 'left', in: 'tab-row' })
   expect(await rowAgain()).toEqual(['Doc 1', 'Doc 0', 'Doc 3', 'Doc 2'])
   expect(await inView(again)).toEqual(['Doc 2'])
   await again.unmount()
@@ -781,12 +778,12 @@ test('a dragged tab that a show moves out of the row at the right is not moved',
   const tabRow = await (ui as never as { find: (query: object) => Promise<{ props: { props: { room: number } } }> }).find({ type: 'Client', key: 'tab-row' })
   const span = tabRow.props.props.room + 7
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  await pointer({ type: 'down', x: 7 + span * 2 + 3, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: 7 + span * 2 + 3, y: 1, button: 'left', in: 'tab-row' })
   // Claude shows Doc 0: the row slides to it, and Doc 6 leaves the row at the right, just after its last tab.
   await show($, paths[0] as string, 'Doc 0')
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  await pointer({ type: 'move', x: 10, y: 2, button: 'left', in: 'tab-row' })
-  await pointer({ type: 'up', x: 10, y: 2, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: 10, y: 1, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: 10, y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
   await pressAt(ui, 127, 0)
   expect(await row()).toEqual(['Doc 4', 'Doc 5', 'Doc 6', 'Doc 7'])
@@ -872,7 +869,7 @@ test('after a post whose handling fails, the posts after it are still handled', 
   hold.error = new Error('the read failed')
   await ui.post({ move: paths[0] as string, to: 1, drag: await nextDrag(ui) }, { in: 'tab-row' })
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  await dragAt(ui, [[titleX(0), 2], [titleX(2), 2]])
+  await dragAt(ui, [[titleX(0), 0], [titleX(2), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
   await ui.unmount()
 })

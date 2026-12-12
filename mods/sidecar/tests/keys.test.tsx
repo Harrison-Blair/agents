@@ -548,13 +548,13 @@ test('a click on a title gives the keys to the tab row on the clicked tab with n
   const ui = await $.ui.mount({ ...pane(103), props: { ...pane(103).props, isFocused: true } })
   // The ring comes while the mod reads the file of the clicked tab, before the tab shows (as live).
   seen.duringRead = async () => void (await ringToTabs($))
-  await pressAt(ui, titleX(1), 2)
+  await pressAt(ui, titleX(1), 0)
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], []])
   // The pane loses the keyboard. The ring comes before the press: the press work hides the mark.
   await ring($)
   seen.duringRead = async () => {}
   await ringToTabs($)
-  await pressAt(ui, titleX(2), 2)
+  await pressAt(ui, titleX(2), 0)
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 2'], []])
   await ui.unmount()
 })
@@ -566,15 +566,15 @@ test('after one or two clicks that get no keyboard (text in the prompt, a dialog
   for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount({ ...pane(103), props: { ...pane(103).props, isFocused: true } })
   // Claude Code refuses the keyboard: no ring move follows the click. The tab shows.
-  await pressAt(ui, titleX(1), 2)
+  await pressAt(ui, titleX(1), 0)
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], []])
   // The focus chord: the ring comes to the tab row, and the mark shows on the tab in view.
   await ringToTabs($)
   expect(await markedOf(ui)).toEqual(['Doc 1'])
   // Two refused clicks, then the chord.
   await ring($)
-  await pressAt(ui, titleX(2), 2)
-  await pressAt(ui, titleX(3), 2)
+  await pressAt(ui, titleX(2), 0)
+  await pressAt(ui, titleX(3), 0)
   await ringToTabs($)
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 3'], ['Doc 3']])
   // A refused close, a refused press on "+", and a refused press on a row of the list, then the chord: the mark is on

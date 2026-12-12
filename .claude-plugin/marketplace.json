@@ -18,7 +18,7 @@
     {
       "name": "sidecar",
       "source": "./mods/sidecar",
-      "description": "Show plans and long documents in a pane beside the chat, and the task lists of agents in a frame above the prompt."
+      "description": "Show plans and long documents in compact tabs beside the chat and unfinished tasks above the prompt."
     }
   ]
 }

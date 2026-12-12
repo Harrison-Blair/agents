@@ -1,13 +1,13 @@
 import type { Register } from 'claude-code'
 import { loadBand, registerBand, startBand } from './band'
 import { planTasks } from './list'
-import { documentFolderOf, isDocument, isOneLine, pageOf } from './helpers'
+import { documentFolderOf, isDocument, isOneLine, pageOf, tabRowsOf } from './helpers'
 import { drawn, keys, moveView, PANE, readDocs, readShown, SEARCH, tops, updateOpen } from './state'
 import { openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
 import { isOnScreen, keepTarget, paneNote, placeError, placeIn, registerTools, RESERVED, runAction, showError, wrongInput } from './tool'
 import type { Input } from './tool'
-import { drawPane, message, TAB_ROWS } from './pane'
+import { drawPane, message } from './pane'
 
 // The fullscreen terminal docks a pane beside the chat from this width.
 const DOCK_COLUMNS = 110
@@ -157,13 +157,14 @@ export const register: Register = on => {
   // for, in its direction, from the first tab to the last. Only the wheel gives a pointer.
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
     const count = (await readDocs($)).length
-    if (e.pointer && e.pointer.row >= 0 && e.pointer.row < TAB_ROWS && drawn.fit > 0 && count > drawn.fit) {
+    const tabRows = tabRowsOf(count, drawn.fit)
+    if (tabRows > 1 && e.pointer && e.pointer.row >= 0 && e.pointer.row < tabRows) {
       drawn.first = Math.max(0, Math.min(count - drawn.fit, drawn.first + e.by))
       drawn.wanted = ''
       $.ui.invalidate('ui.render')
       return {}
     }
-    const viewRows = e.bodyRows - TAB_ROWS
+    const viewRows = e.bodyRows - tabRows
     const last = drawn.contentRows - viewRows
     if (last <= 0) return next(e)
     // Only the wheel gives a pointer. A page key asks for the rows of the window, and the mod moves one page.

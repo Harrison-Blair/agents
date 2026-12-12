@@ -315,7 +315,7 @@ test('in the full window each action but close_pane leaves the window open, and 
 test('a change by the tool during a drag stays, and the drag moves its tab', async ($, on) => {
   const { ui, row, paths } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
-  const at = (type: string, x: number) => pointer({ type, x, y: 2, button: 'left', in: 'tab-row' })
+  const at = (type: string, x: number) => pointer({ type, x, y: 0, button: 'left', in: 'tab-row' })
   // A move of another tab, and a rename, while the drag holds Doc 0.
   await at('down', titleX(0))
   await at('move', titleX(1))

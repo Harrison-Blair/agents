@@ -54,9 +54,9 @@ test('the tab area stays at the first rows of the pane, and the document moves b
   for (const top of [0, 30]) {
     await scroll($, top)
     const { tabRow, cut, document, rest } = await partsOf(ui)
-    // The tab area is the first part of the pane: five rows, with the tab row in its first four.
-    expect(tabRow?.props).toEqual({ height: 5, paddingLeft: 1 })
-    expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 4 })
+    // The tab area is the first part of the pane: one row for all the tabs.
+    expect(tabRow?.props).toEqual({ height: 1, paddingLeft: 1 })
+    expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 1 })
     // The document shows in the 15 rows below the tab area, from the row `top`.
     expect(cut?.props).toMatchObject({ overflow: 'hidden', height: 15 })
     // The document is one section: one part, with mermaid-render's drawing and the ruler of the part.
@@ -65,7 +65,7 @@ test('the tab area stays at the first rows of the pane, and the document moves b
     // One more row than the window: Claude Code then sends an arrow key as a scroll step.
     expect(rest[0]).toEqual({ type: 'Box', props: { height: 1 } })
     // The scroll bar is beside the document: from the first row below the tab area to the last row of the pane.
-    expect(rest[1]?.props).toMatchObject({ position: 'absolute', top: 5, right: 0, width: 1 })
+    expect(rest[1]?.props).toMatchObject({ position: 'absolute', top: 1, right: 0, width: 1 })
     expect(rest[1]?.children?.[0]?.props).toMatchObject({ key: 'pane-bar', height: 15 })
   }
   // The window of Claude Code did not move.
@@ -85,14 +85,14 @@ test('the wheel, the page keys, Home, and End move the document', async ($, on) 
     ['wheel', 25, 28],
     // An arrow key asks for one row.
     ['key', 1, 29],
-    // A page key asks for the 20 rows of the window.
-    ['key', 20, 42],
-    // End asks for all 21 rows of the pane.
-    ['key', 21, 81],
+    // A page key asks for the 16 rows of the window.
+    ['key', 16, 42],
+    // End asks for all 17 rows of the pane.
+    ['key', 17, 81],
     ['wheel', 5, 81],
-    ['key', -20, 68],
+    ['key', -16, 68],
     // Home.
-    ['key', -21, 0],
+    ['key', -17, 0],
     ['key', -1, 0],
   ] as const) {
     await scroll($, by, from)
@@ -174,6 +174,31 @@ test('an edit of a shown file changes the document, and other files are not read
 
   await $.tool.call({ tool: 'Write', file_path: '/home/u/app/README.md', content: 'x' })
   expect(seen.reads).toEqual([PLAN, PLAN])
+  await ui.unmount()
+})
+
+test('task edits leave the reader in another document, in search, or with the pane closed', async ($, on) => {
+  const files: Record<string, string> = { [PLAN]: '## Tasks\n- [ ] Check setup', [NOTES]: 'Release notes.' }
+  const seen = engine(on, files)
+  await show($, PLAN, 'Plan: Upgrade')
+  await show($, NOTES, 'Notes')
+  const ui = await $.ui.mount(pane(60))
+  async function editTask(old_string: string, new_string: string) {
+    const opens = seen.opens.length
+    files[PLAN] = files[PLAN]!.replace(old_string, new_string)
+    await $.tool.call({ tool: 'Edit', file_path: PLAN, old_string, new_string })
+    expect(seen.opens.length).toBe(opens)
+  }
+  await editTask('[ ]', '[~]')
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Release notes.')
+  await press(ui, `close ${NOTES}`)
+  await press(ui, 'pick')
+  await ui.input({ key: 'search', text: 'missing', kind: 'change' })
+  await editTask('[~]', '[x]')
+  expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.text).toBe('No documents match your search')
+  const closed = await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'close', action: 'close_pane' } as never)
+  expect(closed.result).toBe('The pane is closed. The tabs stay.')
+  await editTask('Check setup', 'Check installation')
   await ui.unmount()
 })
 
@@ -346,7 +371,7 @@ async function emptyOf(ui: Mount) {
 
 test('"No documents" is in the center of the area below the tab area, with no document and with all documents open', async ($, on) => {
   engine(on, { [PLAN]: 'The plan.' })
-  // A pane of 60 columns and 20 rows: the area below the tab area is 57 columns and 15 rows.
+  // A pane of 60 columns and 16 rows: the area below the tab area is 57 columns and 15 rows.
   const center = { width: 57, height: 15, justifyContent: 'center', alignItems: 'center' }
   await $.command.run(command(200))
   const empty = await $.ui.mount(pane(60))
