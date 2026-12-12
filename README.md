@@ -182,12 +182,29 @@ gives the rules of the [band](#band) and the form of a task line. The section
 "Sidecar" of `global/AGENTS.md` tells Claude to load `sidecar:pane` before an
 answer that is a document, such as a plan, a review, or a comparison, or other
 text that is longer than about 15 lines. It also tells Claude to load
-`sidecar:tasks` before work of 3 or more steps. The description of each skill
+`sidecar:tasks` when you ask for a list or the work has at least two
+substantial results to track. The description of each skill
 also says when to load it, so Claude can find the skills without the global
 instructions. The description of the tool gives the document folder of the
 project and tells Claude to load `sidecar:pane`. The mod adds no text to the
-system prompt. The skills `interrogate` and `orchestrate` also show their
-plans and background documents there.
+system prompt. The skills `interrogate` and `orchestrate` keep the plan in one tab.
+They edit the same file as decisions and tasks change. Progress updates leave
+the current document, search, or closed pane alone.
+
+#### Planning questions
+
+Claude groups two or three related choices when each can be answered independently.
+If one answer could change the next question, Claude waits. Each question in the
+built-in dialog includes the relevant facts and the tradeoffs. No extra tab or
+copy in chat is needed. Routine assumptions appear in the plan.
+
+Use the text field to suggest an alternative, ask for an example, or challenge
+the premise. Review a group before submitting it. Claude keeps settled answers
+and revisits only the choices that still apply. If the plan needs scrolling,
+Claude lists the approval actions in chat and leaves the plan scrollable.
+Ask for the dialog to open it.
+
+#### Reading a document
 
 The tool `show` and the action `view` of the tool `tabs` take a place as an
 option. The place is `heading`, the text of a heading of the file with no `#`
@@ -218,7 +235,7 @@ count, and the tool refuses no document because of these rules.
 In the pane, a tab whose title starts with `Plan: ` shows the section
 `## Tasks` as a table with no borders, below its heading. The table has a dim
 header row (Task, Agent, Model) and one row for each task line, with the marks,
-indents, columns, colors, and strikethrough of the [band](#band). The widths of the columns come from all task lines of the
+indents, columns, colors, and strikethrough of the expanded [band](#band). The widths of the columns come from all task lines of the
 section. The other lines of the section show as Markdown below the table, in
 their order. A tab with another title shows its document as Markdown.
 
@@ -233,10 +250,8 @@ their order. A tab with another title shows its document as Markdown.
   in view, the pane also reads its file each second, so a change by a different
   program or session shows within 1 second. A file that cannot be read keeps
   its last text.
-- The tabs look like the tabs of a browser, and the tab in view is open to
-  the document. The title of the tab in view has the bright text color of the
-  theme, and it is bold and underlined. The other titles, each border, each
-  close mark, and the line below the tabs are dim. The pointer highlights the
+- Tabs share a single row. The current title is bright, bold and underlined.
+  Other titles, separators and close marks are dim. The pointer highlights the
   title of a tab. The tabs in the row share the row in equal parts, and the
   row shows at most 4 tabs. A title has room for at least 12 columns: when 4
   tabs give less, the row shows 3 tabs, then 2, then 1. A pane of 94 columns
@@ -253,11 +268,10 @@ their order. A tab with another title shows its document as Markdown.
   its place. These tabs come into the row by themselves: a new tab, the tab
   that the keys choose (also the first one, at the first Tab), the tab that
   comes into view after a close, and the tab in view after a continue, a
-  resume, `/sidecar`, or a change of the terminal width. The row of the
-  bar stays empty while the tabs fit.
-- When more tabs are open than the row shows, the wheel over the tab area (the
-  bar, the tabs, and the empty row below them) moves the row by one tab for each
-  step of the wheel, in its direction, and stops at the first and the last tab.
+  resume, `/sidecar`, or a change of the terminal width. The bar takes no space
+  when all tabs fit.
+- When more tabs are open than the row shows, the wheel over the tabs or their
+  bar moves one tab per step. It stops at the first and the last tab.
   When all tabs fit, the wheel there moves the document. Below the tab area, the
   wheel and the scroll keys move the document.
 - Each tab has a close mark `✕` after its title. The pointer highlights the
@@ -444,21 +458,18 @@ Limits:
 
 ### Band
 
-The band is a part of the `sidecar` plugin. It shows task lists in a frame
-above the prompt of Claude Code. An agent writes each list as a small Markdown
-file. The band reads the files each second and draws the list in view: which
-task is done, which task is in progress, and which agent and model does it.
+Sidecar shows unfinished tasks above the Claude Code prompt, in plan order.
+Each agent updates a Markdown file. Sidecar reads the files each second.
 
 ```text
-╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮
-│ ✔ Read the band API                                          explorer-1 haiku-5-5  │
-│   ✔ Find the row limits                                      explorer-1 haiku-5-5  │
-│ ● Draw the task list                                         builder-1  sonnet-5-5 │
-│   ✔ Frame with names                                         builder-1  sonnet-5-5 │
-│   ● Indented rows                                            builder-1  sonnet-5-5 │
-│ □ Review the mod                                                                   │
-╰────────────────────────────────────────────────────────────────────────────────────╯
+Nested workspaces 1/2                              ▸ Show completed
+● Design the workspace placement fix
 ```
+
+Choose **Show completed** to see the full list in its original order, including
+the agent and model for each task. **Hide completed** returns to unfinished work.
+On a narrow terminal, the arrow alone switches views. When all tasks are done,
+the count stays until the agent reports completion and clears the list.
 
 - The folder of the lists is `band` in the scratchpad directory of the
   session. Each session has its own folder, so a session shows only its own
@@ -476,12 +487,12 @@ task is done, which task is in progress, and which agent and model does it.
 - A row in progress is yellow (the theme color `warning`) and bold. A done row
   is green (`success`, teal in Urple). Its text, agent, and model are struck
   through, and its mark is not. An open row is plain.
-- The band draws three columns: the task, the agent, and the model. A note
+- The expanded list shows the task, agent, and model. A note
   that ends with a group `(model)` with text in it gives the agent (the text
   before the last group) and the model. Each other note is the agent. Each
   column starts at the same cell in each row of the list. The longest value of
   the whole list sets the width of the agent column and of the model column, in
-  cells. The two columns use at most half of the frame. The agent column keeps
+  cells. The two columns use at most half of the band. The agent column keeps
   its width up to half of that part, and it also gets the cells that the model
   column does not use. The model column gets the rest. A longer value ends with
   `…`.
@@ -493,20 +504,17 @@ task is done, which task is in progress, and which agent and model does it.
   at the first line `## Tasks` outside a code block, and ends at the next
   heading of level 1 or 2 outside a code block. A plan that cannot be read, or
   that has no task line in that section, gives no list.
-- The mod has the skill `tasks`. Claude Code lists it as `sidecar:tasks`.
-  The description of the skill tells the agent to load it before work of 3 or
-  more steps, or when you or a skill asks for a task list. The skill gives the
-  folder and the form of a file, and tells the agent when to make a list: when
-  you or a skill tells it to, and for work of 3 or more steps, but not in plan
-  mode. An agent that gets the path of a list file from another agent changes
-  its rows in that file, or in the plan that the file names. For work from an
-  approved plan, the list file has only its heading and the `plan:` line, and
-  each agent changes its rows in the plan. The skill `orchestrate` loads the
-  skill and gives each plan its own list, for example `Tasks: band`. Each
-  review round and each fix round is a subrow of its task in the plan. A
-  builder changes its task row to `[~]` when its work starts. Only the
-  coordinator changes a task row to `[x]`, after its last subrow is done.
-- The command `/band` hides the band and the box above a dialog. It runs at
+- The skill `sidecar:tasks` asks Claude to show a list when you request one
+  or the work has at least two substantial results you can check separately.
+  This applies to research and implementation. Claude Code plan mode and
+  sessions without a scratchpad directory skip the list.
+- Questions, approvals, and handoffs get no rows. A task such as “Build the
+  six boards” stays in progress through review and fixes. The coordinator
+  marks it complete after verification.
+- A plan can have a single task without opening the band. When an approved
+  plan needs a list, the agent reuses the planning list or creates one with
+  just the heading and the `plan:` line. Workers update the plan directly.
+- The command `/band` hides the band and the box above a permission prompt. It runs at
   once, also during a turn. Only you see its line: the agent does not get it.
   `/band` again shows the band. A list that the last read of the folder did not
   have also shows the band again: a new file, a file that gets its first task
@@ -525,31 +533,24 @@ task is done, which task is in progress, and which agent and model does it.
   no room for each name. Then it shows the first names that fit and `+n`. When
   the name in view is a hidden name, it takes the place of the last name that
   shows. `n` is the number of hidden lists. A press on `+n` puts the next hidden
-  list in view. In a narrow frame, the name in view is cut more, so that the top
+  list in view. In a narrow band, the name in view is cut more, so that the top
   line fits.
-- A list that is longer than the frame shows a part of its rows. The row in
-  focus is the first row in progress. With no row in progress, it is the first
-  row that is not done. When each row is done, it is the last row. When the
-  frame has room, the part starts at most two rows above the row in focus. A
-  part that shows the last row and has lines left starts at an earlier row. The
-  line `↑ n more` shows when rows above are hidden. The line `↓ n more` shows
-  when rows below are hidden. It ends with `, m in progress` when `m` of those
-  rows are in progress. A small frame shows fewer of these lines, but it shows
-  the row in focus.
-- When Sidecar shows a document, the frame is in the chat column beside the
-  pane, or below the box of Sidecar above the prompt.
-- While a question dialog (the tool `AskUserQuestion`) or a permission prompt
-  is open, the frame above the prompt is not on screen. Then the band draws a
-  closed box of the list in view above the dialog. Claude Code draws the round
-  border of the box and gives it the width of the dialog. The box has no
+- When a long list first appears, Sidecar brings the first task in progress
+  into view. Scroll the band with the wheel or focus it with `Ctrl+X Tab`
+  and use the scroll keys. Progress updates leave scrolling under your control.
+- With a docked document, the band stays in the chat column.
+- During a question (`AskUserQuestion`), Sidecar hides the task list.
+  A permission prompt still shows the task list in a box above the prompt.
+  Claude Code draws the rounded border and sets the width. The box has no
   buttons, and it uses at most 12 rows: the 2 lines of the border, the line of
   the names, and 9 lines for the body. The rows have the colors and styles of
   the band. A row shows its text, two spaces, and its whole note, in place of
   the columns. A line is at most 39 cells. A row with a note is at most 79
   cells and uses 2 lines. The note shows whole, and the task text is cut with
   `…`. Only a note that is too long for the row is cut. The indent stops at 8
-  levels. The window of the rows follows the same rule as in the band. While
-  the band is hidden or collapsed, no box shows above a dialog.
+  levels. The box keeps the first task in progress in view. Arrows count rows
+  above and below the visible tasks. Hiding or collapsing the band also hides
+  this box.
 
 ```text
 ╭──────────────────────────────────────────────────────────╮
@@ -573,8 +574,8 @@ Limits:
   an API key.
 - An agent makes a list only after it loads the skill. The agent decides when
   to load it from the description of the skill.
-- A run with `-p` shows no frame. The skill is also available in that run, so
-  an agent can write a list that no frame shows. The file stays in the
+- A run with `-p` shows no band. The skill is also available in that run, so
+  an agent can write a list that is never visible. The file stays in the
   scratchpad directory.
 - The band is tested on Linux with Claude Code 2.1.334 and 2.1.337. The box
   above a dialog is tested on Linux with Claude Code 2.1.339. The tests of the
@@ -592,13 +593,13 @@ Limits:
   edge.
 - Plan approval and the other dialogs of Claude Code, for example trust and MCP
   approval, are not tested. A confirmation that Claude Code draws as a question
-  dialog shows the box too.
+  dialog has no task box.
 - When another plugin also draws above the same dialog, Claude Code refuses
   both trees, and no box shows.
 - Not handled: the desktop app, VS Code, and mobile; a symbolic link as a list
   file; a list file larger than 4 MiB; a task text or a list name that starts
-  with a combining mark: Claude Code refuses the frame of the band and the box
-  above a dialog.
+  with a combining mark: Claude Code refuses the band and the box
+  above a permission prompt.
 
 In older versions of this repository, the ledger was a separate plugin
 `ledger`. A machine that installed it, from a clone or from GitHub, keeps that

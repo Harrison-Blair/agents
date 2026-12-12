@@ -17,7 +17,7 @@ Load [interrogate](../interrogate/SKILL.md) for each objective. Use it to develo
 
 Investigate the request and the current state before asking questions. Identify the goal, constraints, dependencies, and acceptance criteria. Research feature options when evidence would help USER decide. Compare meaningful alternatives and explain their tradeoffs.
 
-Bring every design decision to USER, as interrogate defines it. Decide only mechanical details yourself. Present a consolidated plan with testable acceptance criteria. Get the approval of USER before implementation. If USER changes an approved decision, update the affected plan before dependent work continues.
+Use [Choose what to ask](../interrogate/SKILL.md#choose-what-to-ask) for meaningful decisions. Decide routine details from project conventions. Record assumptions in the plan. Present a consolidated plan with testable acceptance criteria. Get the approval of USER before implementation. If USER changes an approved decision, update the affected plan before dependent work continues.
 
 When interrogate starts this skill with an approved plan, do not plan again. Do not ask about a point that the plan settles. Write the task specs and start the work with no second approval.
 
@@ -50,10 +50,10 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 - Stop a worker when its task is complete: its work passed review, or you abandoned the task. A builder stays through the fix rounds. A reviewer stops after its report, because each round uses a new reviewer.
 - Before you stop work because of a failure, check the failure a second time with a different method.
 - Before asking USER to decide how to fix a defect, complete the defect investigation in [defect decisions](../interrogate/references/defect-decisions.md) of interrogate.
-  Get any missing evidence from the worker, reviewer, or project records. Present the investigation and recommendation before the question.
+  Get any missing evidence from the worker, reviewer, or project records. Include the relevant finding and recommendation in the decision card.
   For other findings, show the finding and your assessment. Combine questions about one decision.
 
-When a worker returns a design decision, pause only the dependent work. If the decision is a mechanical detail, decide it yourself and state your choice in the next report. Bring every other decision to USER through [interrogate](../interrogate/SKILL.md).
+When a worker returns a decision, pause only the dependent work. Resolve routine details yourself. Bring meaningful choices to USER through [interrogate](../interrogate/SKILL.md#ask-in-rounds).
 
 Invocation authorizes local commits for work directed under this mode. Delegate commits to a worker after the relevant checks and review pass. Exclude unrelated pre-existing changes. Ask USER before a checkpoint commit for blocked work. Get separate authorization for pushes and publication. An approved "Delivery" that names a push or a publication is that authorization.
 
@@ -62,7 +62,7 @@ Invocation authorizes local commits for work directed under this mode. Delegate 
 After USER approves a wave of work and its workers start, begin the next round of planning. Continue to coordinate the running work.
 
 - Start work that overlaps the files or areas of running work only after that work passes its checks and review. Start other work immediately.
-- Include a one-line status of running work in each question round. Add the decisions that workers return to the next round.
+- Include a one-line status of running work in each question round. Group related, independent choices from workers in the next round.
 - If a new decision would change running work, tell USER. Ask whether to stop the work, redirect it, or let it finish.
 
 ## Task specs
@@ -89,7 +89,7 @@ Use independent review rounds until a round finds no actionable findings. An ind
 
 If round 3 or a later round has an actionable finding, also a gap in a test, stop. Give USER one decision card with three options: correct the plan, accept the state, or continue.
 
-An actionable finding has a concrete, realistic failure case. It states the input or state, the wrong result, and why that input or state occurs in real use. Include this rule in each reviewer spec. Tell reviewers to drop a suspicion that has no such case. A structural recommendation needs no failure case, but it must state its concrete cost. Bring structural recommendations to USER as design decisions. Do not delegate fixes for them.
+An actionable finding has a concrete, realistic failure case. It states the input or state, the wrong result, and why that input or state occurs in real use. Include this rule in each reviewer spec. Tell reviewers to drop a suspicion that has no such case. A structural recommendation needs no failure case, but it must state its concrete cost. Bring structural recommendations with meaningful tradeoffs to USER as design decisions. Do not delegate fixes for them.
 
 Starting with the first actionable finding, record the failure case and explain why the previous check missed it.
 In the next reviewer spec, specify how to check for that failure after the fix.
@@ -97,7 +97,7 @@ If the cause of the miss is unknown, say so and specify how to investigate it.
 
 A reviewer may change a scratch checkout of its own, such as a detached worktree. There it may break code on purpose to check that a test fails, and it may run live checks. This is not implementation of the reviewed work, so it does not conflict with the rule that a reviewer must not implement the work. The reviewer reverts or removes the scratch checkout. It never commits or pushes. Include this permission in each reviewer spec.
 
-If a finding needs a design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings. Remain in orchestration mode.
+If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings. Remain in orchestration mode.
 
 For a task that changes only prose, check the work yourself instead of an independent review. Prose in a `SKILL.md` or `AGENTS.md` file is an instruction, so it still gets an independent review.
 
@@ -123,7 +123,7 @@ Use this form:
 - **Now:** what runs, with its ETA.
 - **You:** what USER must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for USER as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
-A task is done when each action of its line ended and you checked its result. For a build task, its report must also pass the gate. Do not mark a task before that. Then mark the task in the plan: change its line to `- [x]`. Each review round and each fix round is a subrow of its task in the plan. A task line becomes `- [x]` after its last subrow is done. Only you change a task line to `- [x]`. A builder does not. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
+Track each substantial result in one plan row. Keep the row at `[~]` through checks, independent review, and fixes. Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after verifying the result and completing all required reviews. A build report must also pass the gate. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
 
 Hypothetical example:
 
@@ -144,5 +144,5 @@ The completion report has the same first line, then the bullets **Changed**, **P
 - Did the builder report pass the gate before a reviewer started?
 - Is each task spec self-contained, with each decision of USER so far?
 - Is each decision for USER a decision card, and not a line in an update?
-- Is each question or permission for USER in the question tool? When you cannot call the tool, is it in chat with numbered suggestions or actions?
+- Does each question follow [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds), including the rule for approval of a long plan?
 - Is each term and label of a report explained where it first appears?

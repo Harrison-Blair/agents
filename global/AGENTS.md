@@ -35,7 +35,7 @@
 
 - This section applies only when the skills `sidecar:pane` and `sidecar:tasks` are in your skill list.
 - Before an answer that is a document, or other text that is longer than about 15 lines, load `sidecar:pane` and follow it.
-- Before work of 3 or more steps, load `sidecar:tasks` and follow it.
+- Load `sidecar:tasks` when the work has at least two substantial results to track or USER asks for a task list. Count results that can be checked separately. Skip questions, approvals, and rounds of review or fixes.
 
 ## Time Estimates
 

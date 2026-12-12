@@ -13,13 +13,16 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 
 - Show each answer that is a document in the pane. Examples are a plan, a design, a report, a review, a comparison, a reference, and the summary of completed work.
 - Also show other text that is longer than about 15 lines in the pane. This includes an explanation that USER asked for.
-- Keep these in the chat: a short answer, a question, a decision card, and a progress note.
+- Keep short answers and progress notes in chat.
+- Put each question and its tradeoffs in the question dialog, or in chat when no dialog is available.
+- Make the question answerable with the pane closed. Do not create a document for each group of questions.
 
 ## Documents
 
 - Write each document as a Markdown file. You can also show a Markdown file that exists.
 - In the chat, write one line that names the document. Do not repeat its content.
-- To change a document that the pane shows, edit its file. The pane then shows the new text.
+- Edit the same file to revise a document. The pane refreshes the visible document automatically.
+- Do not call `mcp__sidecar__show` to refresh a plan after a task edit. It can interrupt reading or search.
 - A Mermaid block in a document shows as a diagram.
 - A plan gets the title `Plan: <plan name>`. The skill `tasks` gives the form of the section `## Tasks` of a plan.
 
@@ -34,6 +37,9 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 1. Write the document as a Markdown file. The description of `mcp__sidecar__show` gives the folder for a new document.
 2. Call `mcp__sidecar__show` with the absolute `path` of the file and a short `title`.
 3. In the chat, write one line that names the document.
+
+For plan approval, leave the pane scrollable if the plan needs scrolling or its fit is unknown.
+Give the approval actions in chat. Open the dialog only on request in this case.
 
 ## Claude Code: the place
 
