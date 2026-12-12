@@ -23,7 +23,7 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 - One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.
 - One line is one row: `- [ ] text`. Use `[~]` for a row in progress and `[x]` for a done row.
 - Put 2 spaces before a row for each level below the first level.
-- To show who does a row, add ` :: agent (model)` at the end of its line. The detailed list shows both columns.
+- To show who does a row, add ` :: agent (model)` at the end of its line. Both views show the agent and model.
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan. It ignores the rows of the list file.
 - In a plan, a row has the same form: `- [ ] text`, `[~]` for a row in progress, `[x]` for a done row, and ` :: agent (model)` at the end.
 - For work from an approved plan, each agent changes its rows in the plan. If the work needs a list, reuse the planning list for that work when one exists. Keep only the heading and the `plan:` line. If the work needs no list, clear the finished planning list.
@@ -37,5 +37,5 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 
 - To write a list file with no content, use the Write tool. Do not use a shell command.
 - USER can hide the band with the command `/band`. A new list file shows the band again.
-- By default the band shows unfinished tasks. **Show completed** also shows finished tasks, agent names, and models.
+- By default the band shows unfinished tasks. **Show completed** also shows finished tasks.
 - The band disappears during a question. A permission prompt keeps its task context.

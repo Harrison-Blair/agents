@@ -463,11 +463,12 @@ Each agent updates a Markdown file. Sidecar reads the files each second.
 
 ```text
 Nested workspaces 1/2                              ▸ Show completed
-● Design the workspace placement fix
+● Design the workspace placement fix               planner opus-5-5
 ```
 
-Choose **Show completed** to see the full list in its original order, including
-the agent and model for each task. **Hide completed** returns to unfinished work.
+Both views show the agent and model when the task includes them.
+Choose **Show completed** to see the full list in its original order.
+**Hide completed** returns to unfinished work.
 On a narrow terminal, the arrow alone switches views. When all tasks are done,
 the count stays until the agent reports completion and clears the list.
 
@@ -487,15 +488,14 @@ the count stays until the agent reports completion and clears the list.
 - A row in progress is yellow (the theme color `warning`) and bold. A done row
   is green (`success`, teal in Urple). Its text, agent, and model are struck
   through, and its mark is not. An open row is plain.
-- The expanded list shows the task, agent, and model. A note
-  that ends with a group `(model)` with text in it gives the agent (the text
+- A note that ends with a group `(model)` with text in it gives the agent (the text
   before the last group) and the model. Each other note is the agent. Each
-  column starts at the same cell in each row of the list. The longest value of
-  the whole list sets the width of the agent column and of the model column, in
-  cells. The two columns use at most half of the band. The agent column keeps
-  its width up to half of that part, and it also gets the cells that the model
-  column does not use. The model column gets the rest. A longer value ends with
-  `…`.
+  column starts at the same cell in each row of the list. The longest value in
+  each column sets its width across all rows in the current view, including
+  rows outside the scroll window. The two columns use at most half of the band.
+  The agent column keeps its width up to half of that part, and it also gets
+  the cells that the model column does not use. The model column gets the rest.
+  A longer value ends with `…`.
 - A list file can name a plan with a line `plan: <path>`. The path is absolute
   (`/…`, `C:\…`, or `C:/…`) and ends with `.md`. The word `plan` can be in any
   case, and only the first such line counts. Then the band draws the task lines
