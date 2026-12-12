@@ -177,7 +177,7 @@ export function initialScroll(rows: Row[], maxRows: number) {
   return doing < 0 ? 'start' : { key: `task-${doing}` }
 }
 
-// The widths in cells of the agent column and of the model column of the expanded band, from all rows of a list.
+// The widths of the agent and model columns use all rows in the current view, including rows outside the scroll window.
 // The two columns and the 1 cell between them use at most half of the available width.
 // The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
 // The model column gets the rest. A list with no model has no model column and no cell between the columns.

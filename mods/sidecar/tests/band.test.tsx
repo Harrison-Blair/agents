@@ -197,15 +197,15 @@ async function started($: Engine) {
   await $.session.start(START)
 }
 
-test('A list shows unfinished rows in order, without the agent or model, until Show completed', async ($, on) => {
+test('Both views show agent and model columns sized to the rows in that view', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: TASKS })
   await started($)
   const ui = await $.ui.mount(band(15, 86))
   const lines = async () => (await frameOf(ui, 86)).map(line => line.trimEnd())
   const unfinished = [
     'Tasks 1/3' + ' '.repeat(61) + '▸ Show completed',
-    '● Draw the task list',
-    '  ● Indented rows',
+    '● Draw the task list'.padEnd(66) + 'builder-1 sonnet-5-5',
+    '  ● Indented rows'.padEnd(66) + 'builder-1 sonnet-5-5',
     '□ Review the mod',
   ]
   expect(await lines()).toEqual(unfinished)
@@ -230,6 +230,15 @@ test('A list shows unfinished rows in order, without the agent or model, until S
   expect(texts.find(one => one.text === 'Review the mod')?.props.color).toBe(undefined)
   await ui.press({ key: 'completed' })
   expect(await lines()).toEqual(unfinished)
+  await ui.unmount()
+})
+
+test('A hidden model leaves the full label width for unfinished agents on a narrow terminal', async ($, on) => {
+  const file = '# Tasks\n- [x] Read :: explorer (haiku-5-5)\n- [~] Write :: agents-coordinator\n'
+  engine(on, { [`${BAND}/tasks.md`]: file })
+  await started($)
+  const ui = await $.ui.mount(band(3, 30))
+  expect((await frameOf(ui, 30))[1]).toBe('● Write'.padEnd(15) + 'agents-coordin…')
   await ui.unmount()
 })
 
@@ -1089,7 +1098,7 @@ test('C56: three names of 24 characters at 95 columns; +1 puts list 3 in view, a
   await started($)
   const ui = await $.ui.mount(band(15, 95))
   const first = 'Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1'.padEnd(79) + '▸ Show completed'
-  expect(await frameOf(ui, 95)).toEqual([first, '□ Check the names'.padEnd(95)])
+  expect(await frameOf(ui, 95)).toEqual([first, '□ Check the names'.padEnd(73) + 'review-1 gpt-6.2-astra'])
   await ui.press({ key: '+more' })
   expect(await inViewOf(ui)).toEqual(['Answers from the builder 0/1'])
   expect((await frameOf(ui, 95))[0]).toBe('Review notes for PR 1234 0/1 ── Answers from the builder 0/1 ── +1'.padEnd(79) + '▸ Show completed')
@@ -1595,7 +1604,7 @@ test('T1 C3: the frame above the permission prompt has the styles of the band an
   await ui.unmount()
 })
 
-test('T1 C4: the expanded list aligns notes across the entire scrollable list', async ($, on) => {
+test('T1 C4: both views align notes across the entire scrollable list', async ($, on) => {
   const file = [
     '# Agents',
     '- [~] T1 :: builder-10 (opus-5-5)',
@@ -1606,14 +1615,15 @@ test('T1 C4: the expanded list aligns notes across the entire scrollable list', 
   const { seen, clock } = engine(on, { [`${BAND}/list.md`]: file })
   await started($)
   const ui = await $.ui.mount(band(3, 60))
-  expect((await frameOf(ui, 60))[1]).toBe('● T1'.padEnd(60))
-  await ui.press({ key: 'completed' })
-  expect((await frameOf(ui, 60)).slice(1)).toEqual([
+  const rows = [
     '● T1'.padEnd(35) + 'builder-10    opus-5-5   ',
     '□ T2'.padEnd(60),
     '□ T3'.padEnd(35) + 'builder-10    opus-5-5   ',
     '□ T4'.padEnd(35) + 'review-band-1 gpt-6.1-sol',
-  ])
+  ]
+  expect((await frameOf(ui, 60)).slice(1)).toEqual(rows)
+  await ui.press({ key: 'completed' })
+  expect((await frameOf(ui, 60)).slice(1)).toEqual(rows)
   seen.files[`${BAND}/list.md`] = file.replace('[~] T1', '[x] T1')
   await clock.advance(1000)
   expect((await frameOf(ui, 60))[1]).toBe('✔ T1'.padEnd(35) + 'builder-10    opus-5-5   ')
@@ -1753,6 +1763,10 @@ test('T1 C10: a list file that names a plan draws the rows of the plan section, 
   })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
+  expect((await frameOf(ui, 60)).slice(1)).toEqual([
+    '● T2 Pane'.padEnd(39) + 'builder-pane opus-5-5',
+    '□ T3 Table'.padEnd(39) + 'builder-pane opus-5-5',
+  ])
   await ui.press({ key: 'completed' })
   const r = (mark: string, task: string, agent: string, model: string, lead = '') =>
     `${lead}${mark} ${task.padEnd(32 - lead.length)} ${agent.padEnd(13)} ${model.padEnd(11)}`

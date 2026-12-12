@@ -31,7 +31,7 @@ let listsFolder = ''
 let isInteractive = false
 // Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
 let isCollapsed = false
-// Expanding the list reveals completed rows and the agent and model columns.
+// Expanding the list reveals completed rows.
 let expanded = false
 let shownPath = ''
 
@@ -254,7 +254,7 @@ export function registerBand(on: On) {
       expanded = false
     }
     const rows = expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
-    const widths = expanded ? columnsOf(rows, columns) : { agent: 0, model: 0 }
+    const widths = columnsOf(rows, columns)
     // Claude Code scrolls the entire tree. Reveal active work once after the first draw of a list.
     // Updates of that list then leave the person's scroll position alone.
     const to = first && initialScroll(rows, e.props.maxRows)
