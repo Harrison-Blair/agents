@@ -2,45 +2,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { DIR, BAND, normal, pane, scroll, show, standIn, topOf } from './helpers'
-import { columnsOf, cellsOf, cutTo, parse, planOf, planRows, sectionOf } from '../hooks/list.ts'
+import { columnsOf, cellsOf, cutTo, initialScroll, parse, planOf, planRows, sectionOf } from '../hooks/list.ts'
 import type { Entry } from './helpers'
 
 const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
 const COMPOSE = { model: 'fixture', promptModel: 'fixture', surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] } as const
-
-// The sketches of "Result" in the plan, in the three columns of the band: task, agent, and model.
-const RESULT_TWO_LISTS = [
-  "╭─ Tasks 1/3 ── Review notes 0/2 ────────────────────────────────────────────────────╮",
-  "│ ✔ Read the band API                                          explorer-1 haiku-5-5  │",
-  "│   ✔ Find the row limits                                      explorer-1 haiku-5-5  │",
-  "│ ● Draw the task list                                         builder-1  sonnet-5-5 │",
-  "│   ✔ Frame with names                                         builder-1  sonnet-5-5 │",
-  "│   ● Indented rows                                            builder-1  sonnet-5-5 │",
-  "│ □ Review the mod                                                                   │",
-  "╰────────────────────────────────────────────────────────────────────────────────────╯",
-]
-const RESULT_30_ROWS = [
-  "╭─ Tasks 9/30 ─────────────────────────────────────────╮",
-  "│ ↑ 7 more                                             │",
-  "│ ✔ Task 8                                             │",
-  "│ ✔ Task 9                                             │",
-  "│ ● Task 10                       builder-1 sonnet-5-5 │",
-  "│ ↓ 20 more                                            │",
-  "╰──────────────────────────────────────────────────────╯",
-]
-const RESULT_SIX_TASKS = [
-  "╭─ Tasks 1/6 ──────────────────────────────────────────╮",
-  "│ ↑ 2 more                                             │",
-  "│ ● T3 Build the reader           builder-1  opus-5-5  │",
-  "│ ● T4 Build the frame            builder-2  opus-5-5  │",
-  "│ ↓ 2 more, 2 in progress                              │",
-  "╰──────────────────────────────────────────────────────╯",
-]
-const RESULT_THREE_LISTS = [
-  "╭─ Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1 ────────────╮",
-  "│ □ Check the names                                        review-1 gpt-6.2-astra │",
-  "╰─────────────────────────────────────────────────────────────────────────────────╯",
-]
 
 // The list file "Tasks" of "Result".
 const TASKS = [
@@ -221,7 +187,7 @@ async function frameOf(ui: Band, columns: number) {
 
 // The names of the top line, and the name in view (bold).
 async function namesOf(ui: Band) {
-  return (await ui.findAll({ type: 'Button' })).map(one => one.text)
+  return (await ui.findAll({ type: 'Button' })).filter(one => one.props.key !== 'completed').map(one => one.text)
 }
 async function inViewOf(ui: Band) {
   return (await ui.findAll({ type: 'Text' })).filter(one => one.props.bold === true && /\d+\/\d+$/.test(one.text)).map(one => one.text)
@@ -231,13 +197,28 @@ async function started($: Engine) {
   await $.session.start(START)
 }
 
-test('C1: one list with the 6 rows of "Result" draws the frame of "Result" with one name', async ($, on) => {
+test('A list shows unfinished rows in order, without the agent or model, until Show completed', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: TASKS })
   await started($)
   const ui = await $.ui.mount(band(15, 86))
-  const lines = await frameOf(ui, 86)
-  expect(lines[0]).toBe('╭─ Tasks 1/3 ' + '─'.repeat(72) + '╮')
-  expect(lines.slice(1)).toEqual(RESULT_TWO_LISTS.slice(1))
+  const lines = async () => (await frameOf(ui, 86)).map(line => line.trimEnd())
+  const unfinished = [
+    'Tasks 1/3' + ' '.repeat(61) + '▸ Show completed',
+    '● Draw the task list',
+    '  ● Indented rows',
+    '□ Review the mod',
+  ]
+  expect(await lines()).toEqual(unfinished)
+  await ui.press({ key: 'completed' })
+  expect(await lines()).toEqual([
+    'Tasks 1/3' + ' '.repeat(61) + '▾ Hide completed',
+    '✔ Read the band API'.padEnd(65) + 'explorer-1 haiku-5-5',
+    '  ✔ Find the row limits'.padEnd(65) + 'explorer-1 haiku-5-5',
+    '● Draw the task list'.padEnd(65) + 'builder-1  sonnet-5-5',
+    '  ✔ Frame with names'.padEnd(65) + 'builder-1  sonnet-5-5',
+    '  ● Indented rows'.padEnd(65) + 'builder-1  sonnet-5-5',
+    '□ Review the mod',
+  ])
   // The marks have the colors of the theme. A done row is green and struck through, a row in progress is yellow and bold.
   const texts = await ui.findAll({ type: 'Text' })
   expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success', 'success'])
@@ -247,16 +228,18 @@ test('C1: one list with the 6 rows of "Result" draws the frame of "Result" with 
   expect(texts.find(one => one.text === 'Draw the task list')?.props).toMatchObject({ color: 'warning', strikethrough: false, bold: true })
   expect(texts.find(one => one.text === 'Review the mod')?.props).toMatchObject({ strikethrough: false, bold: false })
   expect(texts.find(one => one.text === 'Review the mod')?.props.color).toBe(undefined)
+  await ui.press({ key: 'completed' })
+  expect(await lines()).toEqual(unfinished)
   await ui.unmount()
 })
 
-test('C1: two lists draw the first sketch of "Result": the name in view is bold, the other name is dim', async ($, on) => {
+test('C1: two lists show the name in view in bold and the other name dim', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: TASKS, [`${BAND}/x-review.md`]: REVIEW })
   await started($)
   const ui = await $.ui.mount(band(15, 86))
-  expect(await frameOf(ui, 86)).toEqual(RESULT_TWO_LISTS)
+  expect((await frameOf(ui, 86))[0]).toBe('Tasks 1/3 ── Review notes 0/2' + ' '.repeat(41) + '▸ Show completed')
   expect(await inViewOf(ui)).toEqual(['Tasks 1/3'])
-  expect((await ui.findAll({ type: 'Button' })).map(one => one.props.dimColor)).toEqual([false, true])
+  expect((await ui.findAll({ type: 'Button' })).map(one => one.props.dimColor)).toEqual([false, true, true])
   await ui.unmount()
 })
 
@@ -300,7 +283,7 @@ test('C12: the first list that comes is in view', async ($, on) => {
   seen.files[`${BAND}/a.md`] = '# First\n- [ ] a\n'
   await clock.advance(1000)
   expect(await inViewOf(ui)).toEqual(['First 0/1'])
-  expect((await frameOf(ui, 60))[1]).toBe('│ □ a' + ' '.repeat(54) + '│')
+  expect((await frameOf(ui, 60))[1]).toBe('□ a'.padEnd(60))
   await ui.unmount()
 })
 
@@ -348,10 +331,10 @@ test('R22: all files change in one read: while the view names a list that is not
   const tick = clock.advance(1000)
   await there
   holding = false
-  expect(await frameOf(ui, 40)).toEqual([`╭─ A 0/1 ${'─'.repeat(30)}╮`, `│ □ a${' '.repeat(33)} │`, `╰${'─'.repeat(38)}╯`])
+  expect(await frameOf(ui, 40)).toEqual(['A 0/1'.padEnd(24) + '▸ Show completed', '□ a'.padEnd(40)])
   release()
   await tick
-  expect(await frameOf(ui, 40)).toEqual([`╭─ B 0/1 ${'─'.repeat(30)}╮`, `│ □ b${' '.repeat(33)} │`, `╰${'─'.repeat(38)}╯`])
+  expect(await frameOf(ui, 40)).toEqual(['B 0/1'.padEnd(24) + '▸ Show completed', '□ b'.padEnd(40)])
   await ui.unmount()
 })
 
@@ -391,10 +374,10 @@ test('C15: an empty or half written file draws the task lines that its text has;
   expect(await frameOf(ui, 40)).toEqual([])
   seen.files[`${BAND}/a.md`] = '# Tasks\n- [ ] one\n- [ ] tw'
   await clock.advance(1000)
-  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual(['│ □ one' + ' '.repeat(32) + '│', '│ □ tw' + ' '.repeat(33) + '│'])
+  expect((await frameOf(ui, 40)).slice(1)).toEqual(['□ one'.padEnd(40), '□ tw'.padEnd(40)])
   seen.files[`${BAND}/a.md`] = '# Tasks\n- [ ] one\n- [ ] two\n'
   await clock.advance(1000)
-  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual(['│ □ one' + ' '.repeat(32) + '│', '│ □ two' + ' '.repeat(32) + '│'])
+  expect((await frameOf(ui, 40)).slice(1)).toEqual(['□ one'.padEnd(40), '□ two'.padEnd(40)])
   expect(seen.changes).toEqual([])
   await ui.unmount()
 })
@@ -485,7 +468,7 @@ test('C62: a switch that Claude Code refuses changes nothing: the second list st
   // The stand-in refuses the load, and the band folder of the session stays.
   expect(await $.session.load({ messages: [] })).toEqual({ skip: 'the test binds no conversation' })
   expect(await inViewOf(ui)).toEqual(['B 0/1'])
-  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([`│ □ b${' '.repeat(33)} │`])
+  expect((await frameOf(ui, 40)).slice(1)).toEqual(['□ b'.padEnd(40)])
   await ui.unmount()
 })
 
@@ -700,58 +683,55 @@ test('C24: while a survey is in the band, the band draws nothing', async ($, on)
   await ui.unmount()
 })
 
-test('C27: with Sidecar, the frame fits the band: 83 columns, 12 lines, and 4 lines (a body of 2 lines)', async ($, on) => {
-  engine(on, { [`${BAND}/tasks.md`]: TASKS, [`${BAND}/x-review.md`]: REVIEW })
+test('A long list opens at the first active row or returns to the top if all rows are pending', async ($, on) => {
+  const active = thirty({ 4: 'x', 13: '~', 22: '~' })
+  const pending = thirty({})
+  engine(on, { [`${BAND}/a.md`]: active, [`${BAND}/b.md`]: pending })
   await started($)
-  for (const [rows, columns, count] of [[17, 83, 8], [12, 95, 8], [4, 95, 4]] as const) {
-    const ui = await $.ui.mount(band(rows, columns))
-    const lines = await frameOf(ui, columns)
-    expect(lines.length).toBe(count)
-    expect(lines.every(line => cells(line) === columns)).toBe(true)
-    expect(lines.at(-1)).toBe(`╰${'─'.repeat(columns - 2)}╯`)
-    await ui.unmount()
-  }
-})
-
-test('C28: 30 rows, row 10 in progress, 5 body lines, draws the second sketch of "Result"', async ($, on) => {
-  const marks: Record<number, string> = { 10: '~' }
-  for (let n = 1; n <= 9; n++) marks[n] = 'x'
-  engine(on, { [`${BAND}/tasks.md`]: thirty(marks, { 10: 'builder-1 (sonnet-5-5)' }) })
-  await started($)
-  const ui = await $.ui.mount(band(7, 56))
-  expect(await frameOf(ui, 56)).toEqual(RESULT_30_ROWS)
+  const ui = await $.ui.mount(band(5, 56))
+  // The kit draws the tree but leaves the scroll window to the terminal. Check which row the target names.
+  const unfinished = parse('a.md', 'a.md', active)!.rows.filter(row => row.mark !== 'done')
+  const target = initialScroll(unfinished, 5)
+  if (typeof target !== 'object') throw new Error('Expected the first active row as the scroll target')
+  expect((await ui.find(target))?.text.trim()).toBe('● Task 13')
+  expect(initialScroll(unfinished, 30)).toBe(undefined)
+  await ui.press({ key: 'completed' })
+  expect((await frameOf(ui, 56)).length).toBe(31)
+  await ui.press({ key: `${BAND}/b.md` })
+  expect((await frameOf(ui, 56))[0]?.endsWith('▸ Show completed')).toBe(true)
+  expect(initialScroll(parse('b.md', 'b.md', pending)!.rows, 5)).toBe('start')
+  await ui.press({ key: `${BAND}/a.md` })
+  expect((await frameOf(ui, 56)).length).toBe(30)
   await ui.unmount()
 })
 
-// A body line of 56 columns.
-const line56 = (text: string) => `│ ${text}${' '.repeat(52 - cells(text))} │`
-
-test('C29: 30 rows, each row done, 5 body lines: ↑ 26 more and the rows 27 to 30', async ($, on) => {
-  const marks: Record<number, string> = {}
-  for (let n = 1; n <= 30; n++) marks[n] = 'x'
-  engine(on, { [`${BAND}/tasks.md`]: thirty(marks) })
+test('The terminal receives the whole list to scroll, even when only three rows fit', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: thirty({ 1: 'x', 10: '~', 28: '~' }) })
   await started($)
-  const ui = await $.ui.mount(band(7, 56))
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(
-    [line56('↑ 26 more'), line56('✔ Task 27'), line56('✔ Task 28'), line56('✔ Task 29'), line56('✔ Task 30')],
-  )
+  const ui = await $.ui.mount(band(4, 56))
+  const lines = (await frameOf(ui, 56)).map(row => row.trimEnd())
+  expect(lines.length).toBe(30)
+  expect(lines[1]).toBe('□ Task 2')
+  expect(lines[9]).toBe('● Task 10')
+  expect(lines[27]).toBe('● Task 28')
+  expect(lines.at(-1)).toBe('□ Task 30')
+  seen.files[`${BAND}/tasks.md`] = thirty({ 1: 'x', 2: 'x', 10: '~', 28: '~' })
+  await clock.advance(1000)
+  expect((await frameOf(ui, 56))[1]?.trimEnd()).toBe('□ Task 3')
   await ui.unmount()
 })
 
-test('C30: 30 rows, row 10 in focus, 3, 2, and 1 body lines', async ($, on) => {
-  const marks: Record<number, string> = { 10: '~' }
-  for (let n = 1; n <= 9; n++) marks[n] = 'x'
-  engine(on, { [`${BAND}/tasks.md`]: thirty(marks) })
+test('An all-done list keeps the count and the toggle until the list disappears', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: '# Tasks\n- [x] First\n- [x] Last\n' })
   await started($)
-  for (const [rows, body] of [
-    [5, [line56('↑ 9 more'), line56('● Task 10'), line56('↓ 20 more')]],
-    [4, [line56('● Task 10'), line56('↓ 20 more')]],
-    [3, [line56('● Task 10')]],
-  ] as const) {
-    const ui = await $.ui.mount(band(rows, 56))
-    expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(body)
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount(band(7, 56))
+  expect(await frameOf(ui, 56)).toEqual(['Tasks 2/2' + ' '.repeat(31) + '▸ Show completed'])
+  await ui.press({ key: 'completed' })
+  expect((await frameOf(ui, 56)).slice(1).map(line => line.trimEnd())).toEqual(['✔ First', '✔ Last'])
+  seen.files[`${BAND}/tasks.md`] = ''
+  await clock.advance(1000)
+  expect(await frameOf(ui, 56)).toEqual([])
+  await ui.unmount()
 })
 
 // The lines of the frame of one list file.
@@ -759,24 +739,16 @@ async function frameFor($: Engine, on: On, text: string, columns = 30, rows = 15
   engine(on, { [`${BAND}/list.md`]: text })
   await started($)
   const ui = await $.ui.mount(band(rows, columns))
+  await ui.press({ key: 'completed' })
   const lines = await frameOf(ui, columns)
   await ui.unmount()
   return lines
 }
-const line30 = (text: string) => `│ ${text}${' '.repeat(26 - cells(text))} │`
+const line30 = (text: string) => text.padEnd(30)
 
-test('C30: the marks done and open in a body of 1 line show the open row', async ($, on) => {
-  expect((await frameFor($, on, '- [x] a\n- [ ] b\n', 30, 3)).slice(1, -1)).toEqual([line30('□ b')])
-})
-
-test('C30: in a band of 24 columns the line ↓ n more ends with …; the two borders stay', async ($, on) => {
-  expect(await frameFor($, on, thirty({ 1: '~', 30: '~' }), 24, 5)).toEqual([
-    `╭─ Tasks 0/30 ${'─'.repeat(9)}╮`,
-    `│ ● Task 1${' '.repeat(12)} │`,
-    `│ □ Task 2${' '.repeat(12)} │`,
-    '│ ↓ 28 more, 1 in pro… │',
-    `╰${'─'.repeat(22)}╯`,
-  ])
+test('The band uses the narrow toggle when the label would crowd the list name', async ($, on) => {
+  const lines = await frameFor($, on, '# Tasks\n- [~] Task 1\n- [ ] Task 2\n', 12, 3)
+  expect(lines).toEqual(['Tasks 0/2  ▾', '● Task 1    ', '□ Task 2    '])
 })
 
 test('C46: a file name with a carriage return before .md is a list', async ($, on) => {
@@ -787,102 +759,84 @@ test('C46: a file name with a carriage return before .md is a list', async ($, o
   await ui.unmount()
 })
 
-test('C30: 7 rows, rows 4 and 5 in progress, 5 body lines: the body starts 1 row above row 4, because that start shows both', async ($, on) => {
-  const text = ['- [ ] T1', '- [ ] T2', '- [ ] T3', '- [~] T4', '- [~] T5', '- [ ] T6', '- [ ] T7'].join('\n')
-  expect((await frameFor($, on, text, 30, 7)).slice(1, -1)).toEqual([line30('↑ 2 more'), line30('□ T3'), line30('● T4'), line30('● T5'), line30('↓ 2 more')])
-})
-
-test('C30: in a band of 12 columns the line ↑ n more ends with …', async ($, on) => {
-  expect(await frameFor($, on, thirty({ 30: '~' }), 12, 5)).toEqual([
-    '╭─ T… 0/30 ╮',
-    '│ ↑ 28 mo… │',
-    '│ □ Task … │',
-    '│ ● Task … │',
-    `╰${'─'.repeat(10)}╯`,
-  ])
-})
-
-test('C37: a long text with no note ends with … at the right border', async ($, on) => {
-  expect((await frameFor($, on, `- [ ] ${'a'.repeat(40)}\n`)).slice(1, -1)).toEqual([`│ □ ${'a'.repeat(23)}… │`])
+test('C37: a long text with no note ends with …', async ($, on) => {
+  expect((await frameFor($, on, `- [ ] ${'a'.repeat(40)}\n`)).slice(1)).toEqual([`□ ${'a'.repeat(27)}…`])
 })
 
 test('C38 (changed by R12): a row with no text and a note is no row', async ($, on) => {
-  expect((await frameFor($, on, '- [ ]  :: builder-1\n- [ ] a\n')).slice(1, -1)).toEqual([line30('□ a')])
+  expect((await frameFor($, on, '- [ ]  :: builder-1\n- [ ] a\n')).slice(1)).toEqual([line30('□ a')])
 })
 
 test('C31: "- [ ] a" is a row at level 1, "    - [~] a" with 4 spaces is a row at level 3', async ($, on) => {
-  expect((await frameFor($, on, '- [ ] a\n    - [~] a\n')).slice(1, -1)).toEqual([line30('□ a'), line30('    ● a')])
+  expect((await frameFor($, on, '- [ ] a\n    - [~] a\n')).slice(1)).toEqual([line30('□ a'), line30('    ● a')])
 })
 
 test('C32: a line with 1 or 3 spaces of indent, or a tab indent, is ignored', async ($, on) => {
-  expect((await frameFor($, on, '- [ ] a\n - [ ] one\n   - [ ] three\n\t- [ ] tab\n')).slice(1, -1)).toEqual([line30('□ a')])
+  expect((await frameFor($, on, '- [ ] a\n - [ ] one\n   - [ ] three\n\t- [ ] tab\n')).slice(1)).toEqual([line30('□ a')])
 })
 
 test('C33: a row at level 3 directly below a row at level 1 draws at its indent; the count has only level 1', async ($, on) => {
   const lines = await frameFor($, on, '# L\n- [x] a\n    - [ ] deep\n')
-  expect(lines[0]).toBe(`╭─ L 1/1 ${'─'.repeat(20)}╮`)
-  expect(lines.slice(1, -1)).toEqual([line30('✔ a'), line30('    □ deep')])
+  expect(lines[0]).toBe('L 1/1'.padEnd(29) + '▾')
+  expect(lines.slice(1)).toEqual([line30('✔ a'), line30('    □ deep')])
 })
 
 test('C34: [ ], [x], [X], [~] draw their marks; [-], "* [ ] a", "-  [ ] a", "- [ ]a", "see - [ ] mid", "-  ] a", and "- [x a" are ignored', async ($, on) => {
   const text = '- [ ] open\n- [x] done\n- [X] big\n- [~] doing\n- [-] dash\n* [ ] star\n-  [ ] two\n- [ ]tight\nsee - [ ] mid\n-  ] nob\n- [x nob\n'
-  expect((await frameFor($, on, text)).slice(1, -1)).toEqual([line30('□ open'), line30('✔ done'), line30('✔ big'), line30('● doing')])
+  expect((await frameFor($, on, text)).slice(1)).toEqual([line30('□ open'), line30('✔ done'), line30('✔ big'), line30('● doing')])
 })
 
 test('C35: prose, an empty line, and a second heading are ignored', async ($, on) => {
   const lines = await frameFor($, on, '# First\nSome prose.\n\n# Second\n- [ ] a\n')
-  expect(lines[0]).toBe(`╭─ First 0/1 ${'─'.repeat(16)}╮`)
-  expect(lines.slice(1, -1)).toEqual([line30('□ a')])
+  expect(lines[0]).toBe('First 0/1'.padEnd(29) + '▾')
+  expect(lines.slice(1)).toEqual([line30('□ a')])
 })
 
 test('C36: "- [ ] " with no text is ignored', async ($, on) => {
-  expect((await frameFor($, on, '- [ ] \n- [ ] a\n')).slice(1, -1)).toEqual([line30('□ a')])
+  expect((await frameFor($, on, '- [ ] \n- [ ] a\n')).slice(1)).toEqual([line30('□ a')])
 })
 
-test('C37: a text of 300 characters and a note of 205 characters each end with …; the two borders stay', async ($, on) => {
+test('C37: a text of 300 characters and a note of 205 characters each end with …; the row stays on one line', async ($, on) => {
   const lines = await frameFor($, on, `- [ ] ${'t'.repeat(300)} :: ${'n'.repeat(205)}\n`, 86)
-  // 82 columns between the borders: the mark and a space (2), the text (38), a space and the note (1 + 41).
-  expect(lines[1]).toBe(`│ □ ${'t'.repeat(37)}… ${'n'.repeat(40)}… │`)
+  // 86 columns: the mark and a space (2), the text (40), a space and the note (1 + 43).
+  expect(lines[1]).toBe(`□ ${'t'.repeat(39)}… ${'n'.repeat(42)}…`)
 })
 
-test('C37: at 30 columns a note has at most 13 characters: a note of 13 shows whole, a note of 14 ends with …', async ($, on) => {
-  // 26 columns between the borders, half of them is 13. Each line: the mark (2), the text (10), a space, the note (13).
-  const lines = await frameFor($, on, `- [ ] a :: ${'n'.repeat(13)}\n- [ ] a :: ${'m'.repeat(14)}\n`)
-  expect(lines.slice(1, -1)).toEqual([`│ □ a${' '.repeat(9)} ${'n'.repeat(13)} │`, `│ □ a${' '.repeat(9)} ${'m'.repeat(12)}… │`])
+test('C37: at 30 columns a note of 15 shows whole, a note of 16 ends with …', async ($, on) => {
+  const lines = await frameFor($, on, `- [ ] a :: ${'n'.repeat(15)}\n- [ ] a :: ${'m'.repeat(16)}\n`)
+  expect(lines.slice(1)).toEqual([`□ a${' '.repeat(12)}${'n'.repeat(15)}`, `□ a${' '.repeat(12)}${'m'.repeat(14)}…`])
 })
 
 test('C63: a carriage return in a heading, a text, or a note draws as one space; CRLF stays a line end', async ($, on) => {
   const lines = await frameFor($, on, '# Delivery\rstatus\r\n- [~] Before\rAfter :: worker\r\n- [ ] a :: x\ry\r\n', 40)
   expect(lines).toEqual([
-    `╭─ Delivery status 0/2 ${'─'.repeat(16)}╮`,
-    '│ ● Before After                worker │',
-    '│ □ a                           x y    │',
-    `╰${'─'.repeat(38)}╯`,
+    'Delivery status 0/2'.padEnd(24) + '▾ Hide completed',
+    '● Before After'.padEnd(34) + 'worker',
+    '□ a'.padEnd(34) + 'x y   ',
   ])
 })
 
 test('C38: the last " :: " divides the text and the note; "a::b" is text with no note', async ($, on) => {
-  expect((await frameFor($, on, '- [ ] a :: b :: c\n- [ ] a::b\n')).slice(1, -1)).toEqual([`│ □ a :: b${' '.repeat(17)}c │`, line30('□ a::b')])
+  expect((await frameFor($, on, '- [ ] a :: b :: c\n- [ ] a::b\n')).slice(1)).toEqual(['□ a :: b'.padEnd(29) + 'c', line30('□ a::b')])
 })
 
-test('C39: a text with CJK characters and emoji keeps the right border in line with the other rows', async ($, on) => {
+test('C39: a text with CJK characters and emoji keeps each row at its width', async ($, on) => {
   const lines = await frameFor($, on, '- [ ] 漢字 🚀 ok\n- [ ] plain\n', 20)
-  // "漢字 🚀 ok" takes 2 + 2 + 1 + 2 + 1 + 2 = 10 columns: 20 - 4 - 10 - 2 = 4 free columns before " │".
-  expect(lines.slice(1, -1)).toEqual(['│ □ 漢字 🚀 ok     │', '│ □ plain          │'])
+  expect(lines.slice(1)).toEqual(['□ 漢字 🚀 ok        ', '□ plain             '])
 })
 
 test('C40: a tab and an escape character in a text each draw as one space', async ($, on) => {
-  expect((await frameFor($, on, '- [ ] a\tb\u001b[31mc :: x\u001by\n')).slice(1, -1)).toEqual([`│ □ a b [31mc${' '.repeat(12)}x y │`])
+  expect((await frameFor($, on, '- [ ] a\tb\u001b[31mc :: x\u001by\n')).slice(1)).toEqual(['□ a b [31mc'.padEnd(27) + 'x y'])
 })
 
 test('C41: a file with CRLF line ends and a byte order mark gives the same list as with LF', async ($, on) => {
   const lines = await frameFor($, on, '\uFEFF# Tasks\r\n- [x] a :: n\r\n- [ ] b\r\n')
-  expect(lines[0]).toBe(`╭─ Tasks 1/2 ${'─'.repeat(16)}╮`)
-  expect(lines.slice(1, -1)).toEqual([`│ ✔ a${' '.repeat(22)}n │`, line30('□ b')])
+  expect(lines[0]).toBe('Tasks 1/2'.padEnd(29) + '▾')
+  expect(lines.slice(1)).toEqual(['✔ a'.padEnd(29) + 'n', line30('□ b')])
 })
 
 test('C42: a file with task lines and no heading gets the file name with no .md as its name', async ($, on) => {
-  expect((await frameFor($, on, '- [ ] a\n'))[0]).toBe(`╭─ list 0/1 ${'─'.repeat(17)}╮`)
+  expect((await frameFor($, on, '- [ ] a\n'))[0]).toBe('list 0/1'.padEnd(29) + '▾')
 })
 
 test('C42: a file name with a dot keeps the part before .md: v1.2.md gives "v1.2"', async ($, on) => {
@@ -924,38 +878,38 @@ test('C44: two lists with the same name both show, and a press reaches the list 
   const ui = await $.ui.mount(band(15, 60))
   expect(await namesOf(ui)).toEqual(['Same 0/1', 'Same 0/1'])
   await ui.press({ key: `${BAND}/b.md` })
-  expect((await frameOf(ui, 60))[1]).toBe(`│ □ second${' '.repeat(49)}│`)
+  expect((await frameOf(ui, 60))[1]).toBe('□ second'.padEnd(60))
   await ui.press({ key: `${BAND}/a.md` })
-  expect((await frameOf(ui, 60))[1]).toBe(`│ □ first${' '.repeat(50)}│`)
+  expect((await frameOf(ui, 60))[1]).toBe('□ first'.padEnd(60))
   await ui.unmount()
 })
 
-test('C61: at 32 columns the name in view is cut more; the top line keeps its two corners', async ($, on) => {
+test('C61: at 44 columns the name in view is cut more; the top line keeps the toggle', async ($, on) => {
   engine(on, { [`${BAND}/a.md`]: '# Acceptance criteria review\n- [ ] a\n', [`${BAND}/b.md`]: '# Contract compatibility\n- [ ] b\n' })
   await started($)
-  const ui = await $.ui.mount(band(15, 32))
-  expect((await frameOf(ui, 32))[0]).toBe('╭─ Acceptance crite… 0/1 ── +1 ╮')
+  const ui = await $.ui.mount(band(15, 44))
+  expect((await frameOf(ui, 44))[0]).toBe('Acceptance crite… 0/1 ── +1 ▸ Show completed')
   await ui.press({ key: '+more' })
-  expect((await frameOf(ui, 32))[0]).toBe('╭─ Contract compati… 0/1 ── +1 ╮')
+  expect((await frameOf(ui, 44))[0]).toBe('Contract compati… 0/1 ── +1 ▸ Show completed')
   await ui.unmount()
 })
 
-test('C61: one list at 32 columns: the name is cut more and the top line keeps its two corners', async ($, on) => {
-  expect((await frameFor($, on, '# Acceptance criteria review\n- [ ] a\n', 32))[0]).toBe('╭─ Acceptance criteria re… 0/1 ╮')
+test('C61: one list at 44 columns: the name is cut more and the top line keeps the toggle', async ($, on) => {
+  expect((await frameFor($, on, '# Acceptance criteria review\n- [ ] a\n', 44))[0]).toBe('Acceptance criteria re… 0/1 ▾ Hide completed')
 })
 
 test('C45: a name of 25 characters ends with … after 24 characters', async ($, on) => {
-  expect((await frameFor($, on, '# Acceptance criteria revie\n- [ ] a\n', 86))[0]).toBe(`╭─ Acceptance criteria revi… 0/1 ${'─'.repeat(52)}╮`)
+  expect((await frameFor($, on, '# Acceptance criteria revie\n- [ ] a\n', 98))[0]).toBe(`Acceptance criteria revi… 0/1 ${' '.repeat(52)}▾ Hide completed`)
 })
 
 test('C61: a name in view that fits exactly with +n is not cut; one column less cuts one character', async ($, on) => {
   engine(on, { [`${BAND}/a.md`]: '# Contract compatibility\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n' })
   await started($)
-  const wide = await $.ui.mount(band(15, 37))
-  expect((await frameOf(wide, 37))[0]).toBe('╭─ Contract compatibility 0/1 ── +1 ╮')
+  const wide = await $.ui.mount(band(15, 49))
+  expect((await frameOf(wide, 49))[0]).toBe('Contract compatibility 0/1 ── +1 ▸ Show completed')
   await wide.unmount()
-  const narrow = await $.ui.mount(band(15, 36))
-  expect((await frameOf(narrow, 36))[0]).toBe('╭─ Contract compatibili… 0/1 ── +1 ╮')
+  const narrow = await $.ui.mount(band(15, 48))
+  expect((await frameOf(narrow, 48))[0]).toBe('Contract compatibili… 0/1 ── +1 ▸ Show completed')
   await narrow.unmount()
 })
 
@@ -965,7 +919,7 @@ test('C45: 4 lists, 2 names fit: +n puts the next hidden list in view; after the
     [`${BAND}/c.md`]: '# Cccccccccc\n- [ ] c\n', [`${BAND}/d.md`]: '# Dddddddddd\n- [ ] d\n',
   })
   await started($)
-  const ui = await $.ui.mount(band(15, 50))
+  const ui = await $.ui.mount(band(15, 62))
   const seen: string[] = []
   for (let press = 0; press < 3; press++) {
     await ui.press({ key: '+more' })
@@ -976,50 +930,48 @@ test('C45: 4 lists, 2 names fit: +n puts the next hidden list in view; after the
 })
 
 test('C45: a name of 60 characters ends with … after 24 characters', async ($, on) => {
-  const lines = await frameFor($, on, `# ${'abcdefghij'.repeat(6)}\n- [ ] a\n`, 40)
-  expect(lines[0]).toBe(`╭─ abcdefghijabcdefghijabcd… 0/1 ${'─'.repeat(6)}╮`)
+  const lines = await frameFor($, on, `# ${'abcdefghij'.repeat(6)}\n- [ ] a\n`, 52)
+  expect(lines[0]).toBe(`abcdefghijabcdefghijabcd… 0/1 ${' '.repeat(6)}▾ Hide completed`)
 })
 
-test('C45: 12 lists at 86 columns: the first names that fit, then +n; the 12th list in view is the last name before +n', async ($, on) => {
+test('C45: 12 lists at 98 columns: the first names that fit, then +n; the 12th list in view is the last name before +n', async ($, on) => {
   const files: Record<string, string> = {}
   for (let n = 1; n <= 12; n++) files[`${BAND}/${String(n).padStart(2, '0')}.md`] = `# List ${String(n).padStart(2, '0')}\n- [ ] a\n`
   engine(on, files)
   await started($)
-  const ui = await $.ui.mount(band(15, 86))
-  const top = async () => (await frameOf(ui, 86))[0]
-  expect(await top()).toBe('╭─ List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── List 05 0/1 ── +7 ────╮')
+  const ui = await $.ui.mount(band(15, 98))
+  const top = async () => (await frameOf(ui, 98))[0]
+  expect(await top()).toBe('List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── List 05 0/1 ── +7     ▸ Show completed')
   // Each press on +n puts the next hidden list in view: 06, 07, ..., 12. It takes the place of List 05.
   for (let n = 6; n <= 12; n++) {
     await ui.press({ key: '+more' })
     const name = `List ${String(n).padStart(2, '0')}`
-    expect(await top()).toBe(`╭─ List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── ${name} 0/1 ── +7 ────╮`)
+    expect(await top()).toBe(`List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── ${name} 0/1 ── +7     ▸ Show completed`)
   }
   expect(await inViewOf(ui)).toEqual(['List 12 0/1'])
-  expect(await top()).toBe('╭─ List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── List 12 0/1 ── +7 ────╮')
+  expect(await top()).toBe('List 01 0/1 ── List 02 0/1 ── List 03 0/1 ── List 04 0/1 ── List 12 0/1 ── +7     ▸ Show completed')
   await ui.unmount()
 })
 
 test('C45: names that fill the top line exactly all show; one column less gives +n', async ($, on) => {
   engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n' })
   await started($)
-  // "╭─ " (3), "A 0/1" (5), " ── " (4), "B 0/1" (5), " ╮" (2): 19 columns.
-  let ui = await $.ui.mount(band(15, 19))
-  expect((await frameOf(ui, 19))[0]).toBe('╭─ A 0/1 ── B 0/1 ╮')
+  let ui = await $.ui.mount(band(15, 16))
+  expect((await frameOf(ui, 16))[0]).toBe('A 0/1 ── B 0/1 ▸')
   await ui.unmount()
-  ui = await $.ui.mount(band(15, 18))
-  expect((await frameOf(ui, 18))[0]).toBe('╭─ A 0/1 ── +1 ──╮')
+  ui = await $.ui.mount(band(15, 15))
+  expect((await frameOf(ui, 15))[0]).toBe('A 0/1 ── +1   ▸')
   await ui.unmount()
 })
 
 test('C45: a part of the names with +n that fills the top line exactly shows; one column less shows fewer names', async ($, on) => {
   engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n', [`${BAND}/c.md`]: '# C\n- [ ] c\n' })
   await started($)
-  // "╭─ " (3), "A 0/1" (5), " ── " (4), "B 0/1" (5), " ── " (4), "+1" (2), " ╮" (2): 25 columns.
-  let ui = await $.ui.mount(band(15, 25))
-  expect((await frameOf(ui, 25))[0]).toBe('╭─ A 0/1 ── B 0/1 ── +1 ╮')
+  let ui = await $.ui.mount(band(15, 22))
+  expect((await frameOf(ui, 22))[0]).toBe('A 0/1 ── B 0/1 ── +1 ▸')
   await ui.unmount()
-  ui = await $.ui.mount(band(15, 24))
-  expect((await frameOf(ui, 24))[0]).toBe('╭─ A 0/1 ── +2 ────────╮')
+  ui = await $.ui.mount(band(15, 21))
+  expect((await frameOf(ui, 21))[0]).toBe('A 0/1 ── +2         ▸')
   await ui.unmount()
 })
 
@@ -1059,7 +1011,7 @@ test('C48: a press on a name puts its list in view', async ($, on) => {
   const ui = await $.ui.mount(band(15, 86))
   await ui.press({ key: `${BAND}/x-review.md` })
   expect(await inViewOf(ui)).toEqual(['Review notes 0/2'])
-  expect((await frameOf(ui, 86))[1]).toBe(`│ □ Check the names${' '.repeat(66)}│`)
+  expect((await frameOf(ui, 86))[1]).toBe('□ Check the names'.padEnd(86))
   await ui.press({ key: `${BAND}/tasks.md` })
   expect(await inViewOf(ui)).toEqual(['Tasks 1/3'])
   await ui.unmount()
@@ -1115,126 +1067,35 @@ test('skill C5: on Windows the band reads the folder band with the separator of 
   await ui.unmount()
 })
 
-test('C51: 30 rows, row 1 in focus, 3 and 4 body lines', async ($, on) => {
-  engine(on, { [`${BAND}/tasks.md`]: thirty({}) })
-  await started($)
-  for (const [rows, body] of [
-    [5, [line56('□ Task 1'), line56('□ Task 2'), line56('↓ 28 more')]],
-    [6, [line56('□ Task 1'), line56('□ Task 2'), line56('□ Task 3'), line56('↓ 27 more')]],
-  ] as const) {
-    const ui = await $.ui.mount(band(rows, 56))
-    expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(body)
-    await ui.unmount()
-  }
-})
-
-test('C52: 6 rows, 5 body lines, no row in progress; row 1, 2, 4, or 6 is the first row that is not done', async ($, on) => {
-  const { seen, clock } = engine(on, {})
-  await started($)
-  const six = (open: number) => [1, 2, 3, 4, 5, 6].map(n => `- [${n < open ? 'x' : ' '}] R${n}`).join('\n')
-  const row = (n: number, open: number) => line56(`${n < open ? '✔' : '□'} R${n}`)
-  for (const [open, body] of [
-    [1, [row(1, 1), row(2, 1), row(3, 1), row(4, 1), line56('↓ 2 more')]],
-    [2, [row(1, 2), row(2, 2), row(3, 2), row(4, 2), line56('↓ 2 more')]],
-    [4, [line56('↑ 1 more'), row(2, 4), row(3, 4), row(4, 4), line56('↓ 2 more')]],
-    [6, [line56('↑ 2 more'), row(3, 6), row(4, 6), row(5, 6), row(6, 6)]],
-  ] as const) {
-    seen.files[`${BAND}/six.md`] = six(open)
-    await clock.advance(1000)
-    const ui = await $.ui.mount(band(7, 56))
-    expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(body)
-    await ui.unmount()
-  }
-})
-
-test('C52: 6 rows in a body of 6 lines show with no line ↑ or ↓', async ($, on) => {
-  engine(on, { [`${BAND}/six.md`]: [1, 2, 3, 4, 5, 6].map(n => `- [${n < 5 ? 'x' : ' '}] R${n}`).join('\n') })
-  await started($)
-  const ui = await $.ui.mount(band(8, 56))
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([1, 2, 3, 4, 5, 6].map(n => line56(`${n < 5 ? '✔' : '□'} R${n}`)))
-  await ui.unmount()
-})
-
-test('C53: a list with more rows than the band permits keeps its bottom border within maxRows', async ($, on) => {
-  engine(on, { [`${BAND}/tasks.md`]: thirty({}) })
-  await started($)
-  const ui = await $.ui.mount(band(7, 56))
-  const lines = await frameOf(ui, 56)
-  expect(lines.length).toBe(7)
-  expect(lines.at(-1)).toBe(`╰${'─'.repeat(54)}╯`)
-  await ui.unmount()
-})
-
-test('C54: a band that permits no line for the body shows no frame', async ($, on) => {
+test('A band with no room to scroll waits until Claude Code can show at least one body line', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: TASKS })
   await started($)
-  for (const rows of [0, 2]) {
+  for (const rows of [0, 1]) {
     const ui = await $.ui.mount(band(rows, 95))
     expect(await frameOf(ui, 95)).toEqual([])
     await ui.unmount()
   }
-  const ui = await $.ui.mount(band(3, 95))
-  expect((await frameOf(ui, 95)).length).toBe(3)
+  const ui = await $.ui.mount(band(2, 95))
+  expect((await frameOf(ui, 95)).length).toBe(4)
   await ui.unmount()
 })
 
-test('C55: rows in progress come in view before an open row above them', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: TASKS })
-  await started($)
-  // A: the list of "Result" in 5 body lines.
-  let ui = await $.ui.mount(band(7, 56))
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([
-    line56('↑ 2 more'),
-    '│ ● Draw the task list           builder-1  sonnet-5-5 │',
-    '│   ✔ Frame with names           builder-1  sonnet-5-5 │',
-    '│   ● Indented rows              builder-1  sonnet-5-5 │',
-    line56('□ Review the mod'),
-  ])
-  await ui.unmount()
-  // D: the list of "Result" in 2 body lines.
-  ui = await $.ui.mount(band(4, 56))
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(['│ ● Draw the task list           builder-1  sonnet-5-5 │', line56('↓ 3 more, 1 in progress')])
-  await ui.unmount()
-  // B and C: T1 done, T2 open, T3 to T6 in progress.
-  seen.files[`${BAND}/tasks.md`] = [
-    '# Tasks',
-    '- [x] T1 Plan the mod :: explorer-1 (haiku-5-5)',
-    '- [ ] T2 Write the tests',
-    '- [~] T3 Build the reader :: builder-1 (opus-5-5)',
-    '- [~] T4 Build the frame :: builder-2 (opus-5-5)',
-    '- [~] T5 Build the names :: builder-3 (opus-5-5)',
-    '- [~] T6 Write the rules :: builder-4 (opus-5-5)',
-  ].join('\n')
-  await clock.advance(1000)
-  ui = await $.ui.mount(band(7, 56))
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([
-    line56('↑ 2 more'),
-    '│ ● T3 Build the reader           builder-1  opus-5-5  │',
-    '│ ● T4 Build the frame            builder-2  opus-5-5  │',
-    '│ ● T5 Build the names            builder-3  opus-5-5  │',
-    '│ ● T6 Write the rules            builder-4  opus-5-5  │',
-  ])
-  await ui.unmount()
-  ui = await $.ui.mount(band(6, 56))
-  expect(await frameOf(ui, 56)).toEqual(RESULT_SIX_TASKS)
-  await ui.unmount()
-})
-
-test('C56: three names of 24 characters at 83 columns: the fourth sketch; +1 puts list 3 in view, a second press list 2', async ($, on) => {
+test('C56: three names of 24 characters at 95 columns; +1 puts list 3 in view, a second press list 2', async ($, on) => {
   engine(on, {
     [`${BAND}/a.md`]: '# Review notes for PR 1234\n- [ ] Check the names :: review-1 (gpt-6.2-astra)\n',
     [`${BAND}/b.md`]: '# Questions to the builder\n- [x] One\n- [ ] Two\n- [ ] Three\n',
     [`${BAND}/c.md`]: '# Answers from the builder\n- [ ] Wait\n',
   })
   await started($)
-  const ui = await $.ui.mount(band(15, 83))
-  expect(await frameOf(ui, 83)).toEqual(RESULT_THREE_LISTS)
+  const ui = await $.ui.mount(band(15, 95))
+  const first = 'Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1'.padEnd(79) + '▸ Show completed'
+  expect(await frameOf(ui, 95)).toEqual([first, '□ Check the names'.padEnd(95)])
   await ui.press({ key: '+more' })
   expect(await inViewOf(ui)).toEqual(['Answers from the builder 0/1'])
-  expect((await frameOf(ui, 83))[0]).toBe(`╭─ Review notes for PR 1234 0/1 ── Answers from the builder 0/1 ── +1 ${'─'.repeat(12)}╮`)
+  expect((await frameOf(ui, 95))[0]).toBe('Review notes for PR 1234 0/1 ── Answers from the builder 0/1 ── +1'.padEnd(79) + '▸ Show completed')
   await ui.press({ key: '+more' })
   expect(await inViewOf(ui)).toEqual(['Questions to the builder 1/3'])
-  expect((await frameOf(ui, 83))[0]).toBe(RESULT_THREE_LISTS[0])
+  expect((await frameOf(ui, 95))[0]).toBe(first)
   await ui.unmount()
 })
 
@@ -1253,15 +1114,17 @@ test('C57: "## Tasks", "#Tasks", and "# " give the file name; prose before "# Ta
   files[`${BAND}/f9.md`] = '#\tTab\n- [ ] a\n'
   engine(on, files)
   await started($)
-  const ui = await $.ui.mount(band(15, 120))
+  const ui = await $.ui.mount(band(15, 140))
   expect(await namesOf(ui)).toEqual(['f0 0/1', 'f1 0/1', 'f2 0/1', 'Tasks 0/1', 'Two spaces 0/1', 'f5 0/1', 'f6 0/1', '2. Plan 0/1', 'f8 0/1', 'f9 0/1'])
   await ui.unmount()
 })
 
-// The frame above a dialog: the question dialog (AskUserQuestion) and the permission prompt (Ask).
-// The kit refuses a tree of more than 12 rows above the question dialog, as Claude Code counts them:
-// 1 row for each Text and 1 more for each 40 cells. So each mount of the question dialog also checks the widths.
-const QUESTION = { plugin: 'sidecar', surface: 'terminal', component: 'AskUserQuestion', props: { tool: 'AskUserQuestion', questions: [] } } as const
+// Only permission prompts keep a task frame.
+const questions = [{
+  header: 'Layout', question: 'Which layout should the plan use?', multiSelect: false,
+  options: [{ label: 'List', description: 'One item per row' }, { label: 'Table', description: 'Compare columns' }],
+}]
+const QUESTION = { plugin: 'sidecar', surface: 'terminal', component: 'AskUserQuestion', props: { tool: 'AskUserQuestion', questions } } as const
 const PERMISSION = { plugin: 'sidecar', surface: 'terminal', component: 'Ask', props: { tool: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' } } as const
 const DIALOGS = [QUESTION, PERMISSION] as const
 type Dialog = Mounted<'terminal', 'AskUserQuestion'> | Mounted<'terminal', 'Ask'>
@@ -1283,7 +1146,7 @@ async function linesOf(ui: Dialog) {
   return lines.map(textOf)
 }
 
-// The Result sketch of the plan above the question dialog: list "Tasks", 30 rows, row 10 in progress. The box has the
+// The Result sketch of the plan above the permission prompt: list "Tasks", 30 rows, row 10 in progress. The box has the
 // line of the names and 9 body lines: the row in progress with its note counts 2 lines.
 const RESULT_DIALOG = [
   'Tasks 9/30 ── Review notes 0/2',
@@ -1304,24 +1167,33 @@ function rowsOf(texts: string[]) {
   return ['# Tasks', ...texts.map(text => `- [ ] ${text}`)].join('\n')
 }
 
-test('Result: the question dialog and the permission prompt show the frame of the sketch above the dialog', async ($, on) => {
+test('The question dialog stays clear even when tasks change', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: TASKS })
+  await started($)
+  const ui = await $.ui.mount(QUESTION)
+  expect(await linesOf(ui)).toEqual([])
+  seen.files[`${BAND}/tasks.md`] = RESULT_FILE
+  await clock.advance(1000)
+  expect(await linesOf(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('Result: the permission prompt keeps its frame', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: RESULT_FILE, [`${BAND}/x-review.md`]: REVIEW })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(RESULT_DIALOG)
-    // The name in view is bold, the other name is dim. The marks have the colors of the band.
-    const texts = await ui.findAll({ type: 'Text' })
-    expect(texts.find(one => one.text === 'Tasks 9/30')?.props).toMatchObject({ bold: true, dimColor: false })
-    expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: false, dimColor: true })
-    expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success'])
-    expect(texts.find(one => one.text === '●')?.props.color).toBe('warning')
-    // The text and the note of the row in progress are yellow and bold (R1, R4).
-    for (const part of ['Draw the task list and its', 'builder-1 (sonnet-5-5)']) {
-      expect(texts.find(one => one.text === part)?.props).toMatchObject({ color: 'warning', bold: true, strikethrough: false })
-    }
-    await ui.unmount()
+  const ui = await $.ui.mount(PERMISSION)
+  expect(await linesOf(ui)).toEqual(RESULT_DIALOG)
+  // The name in view is bold, the other name is dim. The marks have the colors of the band.
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts.find(one => one.text === 'Tasks 9/30')?.props).toMatchObject({ bold: true, dimColor: false })
+  expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: false, dimColor: true })
+  expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success'])
+  expect(texts.find(one => one.text === '●')?.props.color).toBe('warning')
+  // The text and the note of the row in progress are yellow and bold (R1, R4).
+  for (const part of ['Draw the task list and its', 'builder-1 (sonnet-5-5)']) {
+    expect(texts.find(one => one.text === part)?.props).toMatchObject({ color: 'warning', bold: true, strikethrough: false })
   }
+  await ui.unmount()
 })
 
 test('C1: no list, no band folder, no scratchpad, or -p: each dialog shows alone', async ($, on) => {
@@ -1351,7 +1223,7 @@ test('C1: with or without a viewport, and for a forwarded ask, the frame shows t
   const frame = ['Review notes 0/2', '□ Check the names', '□ Check the colors']
   const viewport = { columns: 30, rows: 20 }
   for (const dialog of [
-    QUESTION, PERMISSION, { ...QUESTION, viewport }, { ...PERMISSION, viewport },
+    PERMISSION, { ...PERMISSION, viewport },
     { ...PERMISSION, props: { ...PERMISSION.props, reason: 'builder-2 asks to run ls', plugin: 'other' } },
   ]) {
     expect(await linesOf(await $.ui.mount(dialog))).toEqual(frame)
@@ -1362,12 +1234,12 @@ test('C2: 9 body lines of 39 cells show; a text 1 cell longer is cut to 39 cells
   const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array(9).fill('x'.repeat(37))) })
   await started($)
   // "□ " (2) and 37 cells of text: 39 cells. The border of the box is no part of a line.
-  let ui = await $.ui.mount(QUESTION)
+  let ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(Array(9).fill(`□ ${'x'.repeat(37)}`))
   await ui.unmount()
   seen.files[`${BAND}/tasks.md`] = rowsOf(Array(9).fill('x'.repeat(38)))
   await clock.advance(1000)
-  ui = await $.ui.mount(QUESTION)
+  ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(Array(9).fill(`□ ${'x'.repeat(36)}…`))
   await ui.unmount()
 })
@@ -1388,7 +1260,7 @@ test('C3: emoji, ⚠️, fullwidth and CJK characters are 2 cells; ✔ and halfw
   })
   await started($)
   // The text has 37 cells: 18 wide characters and …, or 'a' and 18 wide characters, or 37 narrow characters and ….
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([
     '□ ✅ Build done',
     `□ ${'✅'.repeat(18)}…`,
@@ -1406,7 +1278,7 @@ test('C3: emoji, ⚠️, fullwidth and CJK characters are 2 cells; ✔ and halfw
 test('C3: a watch and a victory hand with the text selector U+FE0E are 2 cells; the selector is 0 cells', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array(4).fill('⌚\uFE0E'.repeat(19)).concat(Array(5).fill('✌\uFE0E'.repeat(19)))) })
   await started($)
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([
     ...Array(4).fill(`□ ${'⌚\uFE0E'.repeat(18)}…`),
     ...Array(5).fill(`□ ${'✌\uFE0E'.repeat(18)}…`),
@@ -1425,12 +1297,12 @@ test('C3: decomposed text: 9 rows of 37 cells show whole; one cell more is cut',
   const exact = [...Array(6).fill(FRENCH), `ab${space}`.repeat(18) + 'a', ('が'.repeat(18) + 'a').normalize('NFD'), ('한'.repeat(18) + 'a').normalize('NFD')]
   const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: rowsOf(exact) })
   await started($)
-  let ui = await $.ui.mount(QUESTION)
+  let ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(exact.map(text => `□ ${text}`))
   await ui.unmount()
   seen.files[`${BAND}/tasks.md`] = rowsOf(exact.map(text => `${text}x`))
   await clock.advance(1000)
-  ui = await $.ui.mount(QUESTION)
+  ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([
     ...Array(6).fill(`□ ${'Vérifier les résultats de la phase 2…'.normalize('NFD')}`),
     `□ ${`ab${space}`.repeat(18)}…`,
@@ -1446,13 +1318,13 @@ test('C7: a decomposed note of 56 cells at level 8 keeps the task XYZ and the wh
   const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: ['# Tasks', ...Array(4).fill(row('XYZ'))].join('\n') })
   await started($)
   // 16 spaces, "□ " (2), "XYZ" (3), "  " (2), note (56): 79 cells.
-  let ui = await $.ui.mount(QUESTION)
+  let ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(Array(4).fill(`${' '.repeat(16)}□ XYZ  ${TEAM}`))
   await ui.unmount()
   // A task of 4 cells is 1 cell too long: it is cut to "XY…", and the note stays whole.
   seen.files[`${BAND}/tasks.md`] = ['# Tasks', ...Array(4).fill(row('XYZW'))].join('\n')
   await clock.advance(1000)
-  ui = await $.ui.mount(QUESTION)
+  ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(Array(4).fill(`${' '.repeat(16)}□ XY…  ${TEAM}`))
   await ui.unmount()
 })
@@ -1461,7 +1333,7 @@ test('C4: a list name of 20 CJK characters is cut by cells in the top line', asy
   engine(on, { [`${BAND}/tasks.md`]: `# ${'名'.repeat(20)}\n${rowsOf(Array(10).fill('a')).replace('# Tasks\n', '')}` })
   await started($)
   // The name can use 34 cells: 16 characters (32) and "…" (1), then " 0/10" (5).
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui))[0]).toBe(`${'名'.repeat(16)}… 0/10`)
   await ui.unmount()
 })
@@ -1470,13 +1342,13 @@ test('C4: a name that fills the top line exactly is not cut; one cell more cuts 
   const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: `# ${'名'.repeat(16)}xx\n${rowsOf(Array(10).fill('a')).replace('# Tasks\n', '')}` })
   await started($)
   // 16 characters and xx (34), " 0/10" (5): 39 cells.
-  let ui = await $.ui.mount(QUESTION)
+  let ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui))[0]).toBe(`${'名'.repeat(16)}xx 0/10`)
   await ui.unmount()
   // With xxx the name has 35 cells: it is cut to 34 cells, 16 characters, x, and ….
   seen.files[`${BAND}/tasks.md`] = seen.files[`${BAND}/tasks.md`]!.toString().replace('xx\n', 'xxx\n')
   await clock.advance(1000)
-  ui = await $.ui.mount(QUESTION)
+  ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui))[0]).toBe(`${'名'.repeat(16)}x… 0/10`)
   await ui.unmount()
 })
@@ -1487,11 +1359,9 @@ test('C5: the lists Tasks 9/30 and Release checklist 0/4 both show in the top li
     [`${BAND}/b.md`]: '# Release checklist\n- [ ] One\n- [ ] Two\n- [ ] Three\n- [ ] Four\n',
   })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect((await linesOf(ui))[0]).toBe('Tasks 9/30 ── Release checklist 0/4')
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount(PERMISSION)
+  expect((await linesOf(ui))[0]).toBe('Tasks 9/30 ── Release checklist 0/4')
+  await ui.unmount()
 })
 
 test('C5: three lists that do not fit show +n in 39 cells', async ($, on) => {
@@ -1501,7 +1371,7 @@ test('C5: three lists that do not fit show +n in 39 cells', async ($, on) => {
     [`${BAND}/c.md`]: '# C\n- [ ] c\n',
   })
   await started($)
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui))[0]).toBe('Tasks 9/30 ── +2')
   await ui.unmount()
 })
@@ -1509,22 +1379,20 @@ test('C5: three lists that do not fit show +n in 39 cells', async ($, on) => {
 test('C6: 30 rows with 2 rows in progress below the window: ↓ n more, 2 in progress', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: thirty({ 3: '~', 25: '~', 28: '~' }) })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual([
-      'Tasks 0/30',
-      '□ Task 1',
-      '□ Task 2',
-      '● Task 3',
-      '□ Task 4',
-      '□ Task 5',
-      '□ Task 6',
-      '□ Task 7',
-      '□ Task 8',
-      '↓ 22 more, 2 in progress',
-    ])
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount(PERMISSION)
+  expect(await linesOf(ui)).toEqual([
+    'Tasks 0/30',
+    '□ Task 1',
+    '□ Task 2',
+    '● Task 3',
+    '□ Task 4',
+    '□ Task 5',
+    '□ Task 6',
+    '□ Task 7',
+    '□ Task 8',
+    '↓ 22 more, 2 in progress',
+  ])
+  await ui.unmount()
 })
 
 const COORDINATOR = 'agents-coordinator (opus-5-5)'
@@ -1533,12 +1401,12 @@ test('C7: 4 rows with a note of 29 cells use 8 body lines: the text gets the 46 
   const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array(4).fill(`${'x'.repeat(46)} :: ${COORDINATOR}`)) })
   await started($)
   // "□ " (2), text (46), "  " (2), note (29): 79 cells.
-  let ui = await $.ui.mount(QUESTION)
+  let ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(Array(4).fill(`□ ${'x'.repeat(46)}  ${COORDINATOR}`))
   await ui.unmount()
   seen.files[`${BAND}/tasks.md`] = rowsOf(Array(4).fill(`${'x'.repeat(47)} :: ${COORDINATOR}`))
   await clock.advance(1000)
-  ui = await $.ui.mount(QUESTION)
+  ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual(Array(4).fill(`□ ${'x'.repeat(45)}…  ${COORDINATOR}`))
   await ui.unmount()
 })
@@ -1546,7 +1414,7 @@ test('C7: 4 rows with a note of 29 cells use 8 body lines: the text gets the 46 
 test('C7: a sixth row with a note does not fit: 4 rows and ↓ 2 more', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array(6).fill(`Task :: ${COORDINATOR}`)) })
   await started($)
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([...Array(4).fill(`□ Task  ${COORDINATOR}`), '↓ 2 more'])
   await ui.unmount()
 })
@@ -1562,7 +1430,7 @@ test('C7: the text is cut to nothing first; a note too long for the row alone is
     ]) + `\n${'  '.repeat(8)}- [ ] Task :: ${'n'.repeat(59)}\n${'  '.repeat(8)}- [ ] Task :: ${'n'.repeat(60)}`,
   })
   await started($)
-  let ui = await $.ui.mount(QUESTION)
+  let ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([
     `□ …  ${'n'.repeat(74)}`,
     `□   ${'n'.repeat(74)}…`,
@@ -1574,7 +1442,7 @@ test('C7: the text is cut to nothing first; a note too long for the row alone is
   // A note of 205 characters, as in the band test C37.
   seen.files[`${BAND}/tasks.md`] = rowsOf([`Task :: ${'n'.repeat(205)}`])
   await clock.advance(1000)
-  ui = await $.ui.mount(QUESTION)
+  ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([`□   ${'n'.repeat(74)}…`])
   await ui.unmount()
 })
@@ -1585,7 +1453,7 @@ test('C8: a row at level 30 has the indent of 8 levels; its text is cut to the 2
   engine(on, { [`${BAND}/tasks.md`]: ['# Tasks', ...Array(4).fill(deep), ...Array(5).fill(fits)].join('\n') })
   await started($)
   // 16 spaces, "□ " (2), text (21): 39 cells.
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect((await linesOf(ui)).slice(1)).toEqual([
     ...Array(4).fill(`${' '.repeat(16)}□ ${'x'.repeat(20)}…`),
     ...Array(5).fill(`${' '.repeat(16)}□ ${'x'.repeat(21)}`),
@@ -1593,10 +1461,10 @@ test('C8: a row at level 30 has the indent of 8 levels; its text is cut to the 2
   await ui.unmount()
 })
 
-test('C9: a list file changes while the question dialog is open: the frame changes after the next read', async ($, on) => {
+test('C9: a list file changes while the permission prompt is open: the frame changes after the next read', async ($, on) => {
   const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: REVIEW })
   await started($)
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
   expect(await linesOf(ui)).toEqual(['Review notes 0/2', '□ Check the names', '□ Check the colors'])
   seen.files[`${BAND}/tasks.md`] = REVIEW.replace('- [ ] Check the names', '- [x] Check the names')
   await clock.advance(999)
@@ -1610,30 +1478,28 @@ test('C10: while the band is collapsed, no frame shows above a dialog; after the
   engine(on, { [`${BAND}/tasks.md`]: REVIEW })
   await started($)
   const frame = ['Review notes 0/2', '□ Check the names', '□ Check the colors']
-  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual(frame)
+  expect(await linesOf(await $.ui.mount(PERMISSION))).toEqual(frame)
   const collapsed = band(15, 86)
   let ui = await $.ui.mount({ ...collapsed, props: { ...collapsed.props, isCollapsed: true } })
   await ui.unmount()
   for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
   ui = await $.ui.mount(band(15, 86))
   await ui.unmount()
-  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual(frame)
+  expect(await linesOf(await $.ui.mount(PERMISSION))).toEqual(frame)
 })
 
-test('R8: a list that the user selects in the band is the list in view above each dialog', async ($, on) => {
+test('R8: a list that the user selects in the band is the list in view above the permission prompt', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: TASKS, [`${BAND}/x-review.md`]: REVIEW })
   await started($)
   const ui = await $.ui.mount(band(15, 86))
   await ui.press({ key: `${BAND}/x-review.md` })
   await ui.unmount()
-  for (const dialog of DIALOGS) {
-    const frame = await $.ui.mount(dialog)
-    expect(await linesOf(frame)).toEqual(['Tasks 1/3 ── Review notes 0/2', '□ Check the names', '□ Check the colors'])
-    const texts = await frame.findAll({ type: 'Text' })
-    expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: true, dimColor: false })
-    expect(texts.find(one => one.text === 'Tasks 1/3')?.props).toMatchObject({ bold: false, dimColor: true })
-    await frame.unmount()
-  }
+  const frame = await $.ui.mount(PERMISSION)
+  expect(await linesOf(frame)).toEqual(['Tasks 1/3 ── Review notes 0/2', '□ Check the names', '□ Check the colors'])
+  const texts = await frame.findAll({ type: 'Text' })
+  expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: true, dimColor: false })
+  expect(texts.find(one => one.text === 'Tasks 1/3')?.props).toMatchObject({ bold: false, dimColor: true })
+  await frame.unmount()
 })
 
 // C6 of the merge: the band step runs first after `next`, so a refusal of the sidecar step after it keeps the band.
@@ -1671,6 +1537,7 @@ test('T1 C1: the whole row of a task in progress is yellow and bold: mark, text,
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 70))
+  await ui.press({ key: 'completed' })
   for (const props of await propsOf(ui, ['●', 'T1 Build', 'builder-1'])) expect(props).toMatchObject({ color: 'warning', bold: true })
   // The model Text of a row in progress: opus-5-5 is also the model of the open row T3, so the first one is the row T1.
   expect((await propsOf(ui, ['opus-5-5']))[0]).toMatchObject({ color: 'warning', bold: true, strikethrough: false })
@@ -1682,6 +1549,7 @@ test('T1 C2: the whole row of a done task is green with no dim; its text, agent,
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 70))
+  await ui.press({ key: 'completed' })
   const [mark, text, agent, model] = await propsOf(ui, ['✔', 'T2 Check', 'review-1', 'gpt-6.1-sol'])
   expect(mark).toMatchObject({ color: 'success' })
   expect(mark?.strikethrough).not.toBe(true)
@@ -1695,6 +1563,7 @@ test('T1 R3: an open row stays plain', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 70))
+  await ui.press({ key: 'completed' })
   for (const props of await propsOf(ui, ['□', 'T3 Wait', 'builder-2'])) {
     expect(props?.color).toBe(undefined)
     expect(props?.bold).not.toBe(true)
@@ -1703,78 +1572,60 @@ test('T1 R3: an open row stays plain', async ($, on) => {
   await ui.unmount()
 })
 
-test('T1 C3: the frame above each dialog has the styles of the band and its layout of today: text, two spaces, note', async ($, on) => {
+test('T1 C3: the frame above the permission prompt has the styles of the band and its layout of today: text, two spaces, note', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual([
-      'Styles 1/3',
-      '● T1 Build  builder-1 (opus-5-5)',
-      '✔ T2 Check  review-1 (gpt-6.1-sol)',
-      '□ T3 Wait  builder-2 (opus-5-5)',
-    ])
-    const [doing, doingText, doingNote, done, doneText, doneNote, open, openText] = await propsOf(ui, [
-      '●', 'T1 Build', 'builder-1 (opus-5-5)', '✔', 'T2 Check', 'review-1 (gpt-6.1-sol)', '□', 'T3 Wait',
-    ])
-    for (const props of [doing, doingText, doingNote]) expect(props).toMatchObject({ color: 'warning', bold: true })
-    expect(done).toMatchObject({ color: 'success' })
-    expect(done?.strikethrough).not.toBe(true)
-    for (const props of [doneText, doneNote]) expect(props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
-    for (const props of [open, openText]) expect(props?.color).toBe(undefined)
-    expect(openText?.strikethrough).not.toBe(true)
-    expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual([])
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount(PERMISSION)
+  expect(await linesOf(ui)).toEqual([
+    'Styles 1/3',
+    '● T1 Build  builder-1 (opus-5-5)',
+    '✔ T2 Check  review-1 (gpt-6.1-sol)',
+    '□ T3 Wait  builder-2 (opus-5-5)',
+  ])
+  const [doing, doingText, doingNote, done, doneText, doneNote, open, openText] = await propsOf(ui, [
+    '●', 'T1 Build', 'builder-1 (opus-5-5)', '✔', 'T2 Check', 'review-1 (gpt-6.1-sol)', '□', 'T3 Wait',
+  ])
+  for (const props of [doing, doingText, doingNote]) expect(props).toMatchObject({ color: 'warning', bold: true })
+  expect(done).toMatchObject({ color: 'success' })
+  expect(done?.strikethrough).not.toBe(true)
+  for (const props of [doneText, doneNote]) expect(props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
+  for (const props of [open, openText]) expect(props?.color).toBe(undefined)
+  expect(openText?.strikethrough).not.toBe(true)
+  expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual([])
+  await ui.unmount()
 })
 
-// A row of a band of 60 columns with the agent column at 13 cells and the model column at 11 cells (R7: the cap is 28).
-// The task column is the rest: 56 - 2 - 14 - 12 = 28 cells.
-const row60 = (mark: string, task: string, agent = '', model = '') => `│ ${mark} ${task.padEnd(28)} ${agent.padEnd(13)} ${model.padEnd(11)} │`
-
-test('T1 C4: each column starts at the same cell in each row, also a row with no note; the widths come from all rows, also after the view moves', async ($, on) => {
-  const file = (doing: number) => [
+test('T1 C4: the expanded list aligns notes across the entire scrollable list', async ($, on) => {
+  const file = [
     '# Agents',
-    ...['builder-10 (opus-5-5)', '', 'builder-10 (opus-5-5)', 'review-band-1 (gpt-6.1-sol)', 'review-band-1 (gpt-6.1-sol)', '', 'review-band-1 (gpt-6.1-sol)', 'builder-10 (opus-5-5)']
-      .map((note, at) => `- [${at + 1 < doing ? 'x' : at + 1 === doing ? '~' : ' '}] T${at + 1}${note === '' ? '' : ` :: ${note}`}`),
+    '- [~] T1 :: builder-10 (opus-5-5)',
+    '- [ ] T2',
+    '- [ ] T3 :: builder-10 (opus-5-5)',
+    '- [ ] T4 :: review-band-1 (gpt-6.1-sol)',
   ].join('\n')
-  const { seen, clock } = engine(on, { [`${BAND}/list.md`]: file(1) })
+  const { seen, clock } = engine(on, { [`${BAND}/list.md`]: file })
   await started($)
-  // A body of 3 lines: T1, T2, and ↓ 6 more. Only agents of 10 cells are in view; the agent column keeps 13 cells.
-  let ui = await $.ui.mount(band(5, 60))
-  expect((await frameOf(ui, 60)).slice(1, -1)).toEqual([
-    row60('●', 'T1', 'builder-10', 'opus-5-5'),
-    row60('□', 'T2'),
-    line60('↓ 6 more'),
+  const ui = await $.ui.mount(band(3, 60))
+  expect((await frameOf(ui, 60))[1]).toBe('● T1'.padEnd(60))
+  await ui.press({ key: 'completed' })
+  expect((await frameOf(ui, 60)).slice(1)).toEqual([
+    '● T1'.padEnd(35) + 'builder-10    opus-5-5   ',
+    '□ T2'.padEnd(60),
+    '□ T3'.padEnd(35) + 'builder-10    opus-5-5   ',
+    '□ T4'.padEnd(35) + 'review-band-1 gpt-6.1-sol',
   ])
-  await ui.unmount()
-  // The view moves to T6.
-  seen.files[`${BAND}/list.md`] = file(6)
+  seen.files[`${BAND}/list.md`] = file.replace('[~] T1', '[x] T1')
   await clock.advance(1000)
-  ui = await $.ui.mount(band(5, 60))
-  expect((await frameOf(ui, 60)).slice(1, -1)).toEqual([
-    line60('↑ 5 more'),
-    row60('●', 'T6'),
-    line60('↓ 2 more'),
-  ])
-  await ui.unmount()
-  ui = await $.ui.mount(band(7, 60))
-  expect((await frameOf(ui, 60)).slice(1, -1)).toEqual([
-    line60('↑ 3 more'),
-    row60('✔', 'T4', 'review-band-1', 'gpt-6.1-sol'),
-    row60('✔', 'T5', 'review-band-1', 'gpt-6.1-sol'),
-    row60('●', 'T6'),
-    line60('↓ 2 more'),
-  ])
+  expect((await frameOf(ui, 60))[1]).toBe('✔ T1'.padEnd(35) + 'builder-10    opus-5-5   ')
   await ui.unmount()
 })
-const line60 = (text: string) => `│ ${text}${' '.repeat(56 - cells(text))} │`
+const line60 = (text: string) => text.padEnd(60)
 
 test('T1 C5: an agent of wide characters is measured in cells: the columns stay in line', async ($, on) => {
   const lines = await frameFor($, on, '# W\n- [ ] a :: ビルダー (opus-5-5)\n- [ ] b :: builder-1 (sonnet-5-5)\n', 60)
-  expect(lines.slice(1, -1)).toEqual([
-    '│ □ a                                 ビルダー  opus-5-5   │',
-    '│ □ b                                 builder-1 sonnet-5-5 │',
+  expect(lines.slice(1)).toEqual([
+    '□ a                                     ビルダー  opus-5-5  ',
+    '□ b                                     builder-1 sonnet-5-5',
   ])
 })
 
@@ -1790,17 +1641,17 @@ test('T1 C6: a note that ends with a group with text in it gives the agent and t
   ])
   // The note stays whole for the frame above a dialog.
   expect(parse('/l.md', 'l.md', text)?.rows[0]?.note).toBe('builder-1 (opus-5-5)')
-  expect((await frameFor($, on, text, 70)).slice(1, -1)).toEqual([
-    '│ □ one                                           builder-1 opus-5-5 │',
-    '│ □ two                                           builder-1          │',
-    '│ □ three                                         a (b)     c        │',
-    '│ □ four                                          a ()               │',
+  expect((await frameFor($, on, text, 70)).slice(1)).toEqual([
+    '□ one                                               builder-1 opus-5-5',
+    '□ two                                               builder-1         ',
+    '□ three                                             a (b)     c       ',
+    '□ four                                              a ()              ',
   ])
 })
 
-test('T1 C7: a band of 60 columns: the agent of 10 cells shows whole, the model of 30 cells is cut to 17 cells with …', async ($, on) => {
+test('T1 C7: a band of 60 columns: the agent of 10 cells shows whole, the model of 30 cells is cut to 19 cells with …', async ($, on) => {
   const lines = await frameFor($, on, `# W\n- [ ] Task :: builder-10 (${'m'.repeat(30)})\n`, 60)
-  expect(lines[1]).toBe('│ □ Task                      builder-10 mmmmmmmmmmmmmmmm… │')
+  expect(lines[1]).toBe('□ Task'.padEnd(30) + 'builder-10 mmmmmmmmmmmmmmmmmm…')
 })
 
 test('T1 R7: the widths of the agent and model columns', async () => {
@@ -1890,7 +1741,7 @@ test('T1 C9: "plan: p.md", "plan: /a/p.txt", "plan:/a/p.md", "plan: ", and a lin
   for (const [at, line] of lines.entries()) {
     expect(planOf(`${line}\n`)).toBe(undefined)
     await ui.press({ key: `${BAND}/f${at}.md` })
-    expect((await frameOf(ui, 200)).slice(1, -1)).toEqual([`│ □ own row${' '.repeat(187)} │`])
+    expect((await frameOf(ui, 200)).slice(1)).toEqual(['□ own row'.padEnd(200)])
   }
   await ui.unmount()
 })
@@ -1902,15 +1753,15 @@ test('T1 C10: a list file that names a plan draws the rows of the plan section, 
   })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: 'completed' })
   const r = (mark: string, task: string, agent: string, model: string, lead = '') =>
-    `│ ${lead}${mark} ${task.padEnd(28 - lead.length)} ${agent.padEnd(13)} ${model.padEnd(11)} │`
+    `${lead}${mark} ${task.padEnd(32 - lead.length)} ${agent.padEnd(13)} ${model.padEnd(11)}`
   expect(await frameOf(ui, 60)).toEqual([
-    `╭─ Band demo 1/3 ${'─'.repeat(42)}╮`,
+    'Band demo 1/3'.padEnd(44) + '▾ Hide completed',
     r('✔', 'T1 Band', 'builder-band', 'opus-5-5'),
     r('✔', 'Review round 1', 'review-band-1', 'gpt-6.1-sol', '  '),
     r('●', 'T2 Pane', 'builder-pane', 'opus-5-5'),
     r('□', 'T3 Table', 'builder-pane', 'opus-5-5'),
-    `╰${'─'.repeat(58)}╯`,
   ])
   seen.files[PLAN_PATH] = PLAN_TEXT.replace('- [~] T2 Pane', '- [x] T2 Pane')
   await clock.advance(1000)
@@ -1988,7 +1839,7 @@ test('T1 C12: a named plan that is missing, or that has no task line in its sect
   await started($)
   const ui = await $.ui.mount(band(15, 60))
   expect(await namesOf(ui)).toEqual(['Other 0/1'])
-  for (const dialog of DIALOGS) expect((await linesOf(await $.ui.mount(dialog)))[0]).toBe('Other 0/1')
+  expect((await linesOf(await $.ui.mount(PERMISSION)))[0]).toBe('Other 0/1')
   await ui.unmount()
 })
 
@@ -2005,7 +1856,8 @@ test('T1 C13: a plan with only [ ] and [x] draws the marks of today', async ($, 
   engine(on, { [`${BAND}/a.md`]: `# A\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: '## Tasks\n- [x] One\n- [X] Two\n- [ ] Three\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 30))
-  expect((await frameOf(ui, 30)).slice(1, -1)).toEqual([line30('✔ One'), line30('✔ Two'), line30('□ Three')])
+  await ui.press({ key: 'completed' })
+  expect((await frameOf(ui, 30)).slice(1)).toEqual([line30('✔ One'), line30('✔ Two'), line30('□ Three')])
   await ui.unmount()
 })
 
@@ -2015,7 +1867,7 @@ test('T1 C14: "* [ ] x", "   - [ ] x", "- [-] x", and "- [ ]" with no text are n
   engine(on, { [`${BAND}/a.md`]: `# A\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: text })
   await started($)
   const ui = await $.ui.mount(band(15, 30))
-  expect((await frameOf(ui, 30)).slice(1, -1)).toEqual([line30('□ Real')])
+  expect((await frameOf(ui, 30)).slice(1)).toEqual([line30('□ Real')])
   await ui.unmount()
 })
 
@@ -2052,21 +1904,17 @@ test('T1 C17: after /clear or /resume, a list that names a plan goes with its ol
   await ui.unmount()
 })
 
-test('T1 C18: while a question dialog or a permission prompt is open, the frame shows the rows of the plan; a change of the plan shows at the next read', async ($, on) => {
+test('T1 C18: while a permission prompt is open, the frame shows the rows of the plan; a change of the plan shows at the next read', async ($, on) => {
   const { seen, clock } = engine(on, { [`${BAND}/a.md`]: `# Demo\nplan: ${PLAN_PATH}\n- [ ] Own row\n`, [PLAN_PATH]: PLAN_TEXT })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual([
-      'Demo 1/3',
-      '✔ T1 Band  builder-band (opus-5-5)',
-      '  ✔ Review round 1  review-band-1 (gpt-6.1-sol)',
-      '● T2 Pane  builder-pane (opus-5-5)',
-      '□ T3 Table  builder-pane (opus-5-5)',
-    ])
-    await ui.unmount()
-  }
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(PERMISSION)
+  expect(await linesOf(ui)).toEqual([
+    'Demo 1/3',
+    '✔ T1 Band  builder-band (opus-5-5)',
+    '  ✔ Review round 1  review-band-1 (gpt-6.1-sol)',
+    '● T2 Pane  builder-pane (opus-5-5)',
+    '□ T3 Table  builder-pane (opus-5-5)',
+  ])
   seen.files[PLAN_PATH] = PLAN_TEXT.replace('- [ ] T3 Table', '- [~] T3 Table')
   await clock.advance(1000)
   expect((await linesOf(ui))[4]).toBe('● T3 Table  builder-pane (opus-5-5)')
@@ -2099,13 +1947,14 @@ test('T1 fix 1: the strikethrough of a done row is only on its values; each blan
   engine(on, { [`${BAND}/list.md`]: '# P\n- [x] T1 Done :: builder-band (opus-5-5)\n- [x] T2 Done too :: review-1 (gpt-6.1-sol)\n- [ ] T3 :: a (b)\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
+  await ui.press({ key: 'completed' })
   const root = (await ui.drawn()) as Node
   const painted = (root.children ?? []).map(line => lay(paintOf(line), 60))
   // The rows T1 and T2: from the first to the last struck character, no cell is skipped. The cells between the values
   // are spaces with a color. The three values are three struck runs, and a space in a value is struck with it.
   for (const line of painted.slice(1, 3)) {
     const inner = line.slice(line.indexOf('S'), line.lastIndexOf('S') + 1)
-    // Also the blank cells after a short model, up to the right border.
+    // Also the blank cells after a short model, up to the last cell.
     expect(line.slice(line.indexOf('S'))).not.toContain(' ')
     const runs = inner.split(/c+/)
     expect(runs.length).toBe(3)
@@ -2113,14 +1962,12 @@ test('T1 fix 1: the strikethrough of a done row is only on its values; each blan
   }
   await ui.unmount()
   // The frame above a dialog: the two spaces between the text and the note have a color.
-  for (const dialog of DIALOGS) {
-    const frame = await $.ui.mount(dialog)
-    // The lines are the children of the box, the first child of the wrapper.
-    const lines = (((await frame.drawn()) as Node).children?.[0] as Node).children ?? []
-    const row = textOf(paintOf(lines[1]))
-    expect(row.slice(row.indexOf('S'), row.lastIndexOf('S') + 1)).toMatch(/^S[Ss]*SccS[Ss]*S$/)
-    await frame.unmount()
-  }
+  const frame = await $.ui.mount(PERMISSION)
+  // The lines are the children of the box, the first child of the wrapper.
+  const lines = (((await frame.drawn()) as Node).children?.[0] as Node).children ?? []
+  const row = textOf(paintOf(lines[1]))
+  expect(row.slice(row.indexOf('S'), row.lastIndexOf('S') + 1)).toMatch(/^S[Ss]*SccS[Ss]*S$/)
+  await frame.unmount()
 })
 
 // Task T3: the plan table of the pane. A tab whose title starts with "Plan: " draws the task lines of its `## Tasks`
@@ -2142,8 +1989,8 @@ async function tableOf(ui: { drawn: () => Promise<unknown> }, width: number) {
 
 // The row lines of a band, laid in `columns` columns, with no borders: the text and the paint map.
 async function bandRowsOf(ui: Band, columns: number) {
-  const lines = (((await ui.drawn()) as Node).children ?? []).slice(1, -1)
-  return { text: lines.map(line => lay(line, columns).slice(2, -2)), paint: lines.map(line => lay(paintOf(line), columns).slice(2, -2)) }
+  const lines = (((await ui.drawn()) as Node).children ?? []).slice(1)
+  return { text: lines.map(line => lay(line, columns)), paint: lines.map(line => lay(paintOf(line), columns)) }
 }
 
 // The Box of a drawn tree that holds the Box with the key `key`.
@@ -2166,7 +2013,7 @@ async function markdownsOf(ui: { findAll: (query: { type: 'Markdown' }) => Promi
 type PaneUi = Mounted<'terminal', 'Pane'>
 
 // A pane with the plan in a tab "Plan: Demo", and a band whose list file names the plan. The table has `width` columns,
-// and the band the same inner width: its borders take 4 more columns.
+// and the band the same width.
 async function tableAndBand($: Engine, on: On, plan: string, width: number, title = 'Plan: Demo') {
   const { seen, clock } = engine(on, { [PLAN_PATH]: plan, [`${BAND}/list.md`]: `# Plan list\nplan: ${PLAN_PATH}\n` })
   await started($)
@@ -2178,8 +2025,9 @@ async function drawPlan($: Engine, seen: { files: Record<string, Entry> }, plan:
   seen.files[PLAN_PATH] = plan
   await show($, PLAN_PATH, title)
   const ui = (await $.ui.mount(pane(width + 3))) as PaneUi
-  const bandUi = await $.ui.mount(band(40, width + 4))
-  const rows = await bandRowsOf(bandUi, width + 4)
+  const bandUi = await $.ui.mount(band(40, width))
+  if ((await bandUi.find({ key: 'completed' }))?.text.startsWith('▸')) await bandUi.press({ key: 'completed' })
+  const rows = await bandRowsOf(bandUi, width)
   await bandUi.unmount()
   return { ui, rows }
 }
@@ -2480,10 +2328,10 @@ function hideWrites(on: On) {
   })
   return writes
 }
-const ALL = { band: true, dialogs: [true, true] }
+const ALL = { band: true, dialogs: [false, true] }
 const NONE = { band: false, dialogs: [false, false] }
 
-test('Band plan C4, C14: /band with one list hides the band and the frame above each dialog; the line says "hidden" and only the person sees it', async ($, on) => {
+test('Band plan C4, C14: /band with one list hides the band and the frame above the permission prompt; the line says "hidden" and only the person sees it', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: REVIEW })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
@@ -2696,19 +2544,15 @@ test('Band plan R5: /band during a read of the folder wins over the hide that th
 test('Band plan C17: a dialog and a list of 12 rows with no agent: a closed box with the names line, 8 rows, and ↓ 4 more', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array.from({ length: 12 }, (_, at) => `Row ${at + 1}`)) })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Tasks 0/12', ...Array.from({ length: 8 }, (_, at) => `□ Row ${at + 1}`), '↓ 4 more'])
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount(PERMISSION)
+  expect(await linesOf(ui)).toEqual(['Tasks 0/12', ...Array.from({ length: 8 }, (_, at) => `□ Row ${at + 1}`), '↓ 4 more'])
+  await ui.unmount()
 })
 
 test('Band plan C18: the same list with an agent on each row: 4 rows and ↓ 8 more', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array.from({ length: 12 }, (_, at) => `Row ${at + 1} :: builder-1 (opus-5-5)`)) })
   await started($)
-  for (const dialog of DIALOGS) {
-    const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Tasks 0/12', ...Array.from({ length: 4 }, (_, at) => `□ Row ${at + 1}  builder-1 (opus-5-5)`), '↓ 8 more'])
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount(PERMISSION)
+  expect(await linesOf(ui)).toEqual(['Tasks 0/12', ...Array.from({ length: 4 }, (_, at) => `□ Row ${at + 1}  builder-1 (opus-5-5)`), '↓ 8 more'])
+  await ui.unmount()
 })

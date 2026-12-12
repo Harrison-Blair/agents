@@ -1,6 +1,6 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { pageOf, rowOf, sectionsOf } from './helpers'
+import { pageOf, rowOf, sectionsOf, tabRowsOf } from './helpers'
 import {
   drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
 } from './state'
@@ -16,8 +16,6 @@ const CLOSE = '✕'
 // The background of each second row of the selector, and of the row under the pointer.
 const TINT = '#2b2640'
 const HIGHLIGHT = '#3d3558'
-// The tab area: the row of the horizontal bar, the three lines of the tabs, and an empty row.
-export const TAB_ROWS = 5
 // The lines of each document in the selector.
 const ROW_LINES = 3
 
@@ -190,14 +188,12 @@ function buttonRowOf($: EngineInterface, { Box, Button, Text }: Elements['termin
 
 // The tab row slides by whole tabs. The tab in `wanted` is in the row.
 // When the number of tabs that fit changes (the pane gets narrower or wider), the tab in view comes into the row.
-function slideRow(list: Tab[], width: number, isPicking: boolean, path: string) {
-  const { fit, room } = rowOf(list.length, width)
+function slideRow(list: Tab[], fit: number, isPicking: boolean, path: string) {
   if (fit !== drawn.fit && !isPicking) drawn.wanted = path
   drawn.fit = fit
   const index = list.findIndex(one => one.path === drawn.wanted)
   if (index >= 0) drawn.first = Math.max(Math.min(drawn.first, index), index - fit + 1)
   drawn.first = Math.max(0, Math.min(drawn.first, list.length - fit))
-  return { fit, room }
 }
 
 // The mark of the keys is on a tab of the list, in the row. A mark on a closed tab goes to the tab in view,
@@ -373,8 +369,9 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   // The scroll bar has the last column. One empty column is between the document and the bar.
   const width = e.props.bodyColumns - 3
   const { bodyRows } = e.props.scroll
-  // The rows of the pane below the tab area.
-  const viewRows = bodyRows - TAB_ROWS
+  const { fit, room } = rowOf(list.length, width)
+  const tabRows = tabRowsOf(list.length, fit)
+  const viewRows = bodyRows - tabRows
   if (place === 'rows') await followSelectorRow($, viewRows)
   keys.isRowWanted = false
   drawn.parts = []
@@ -394,12 +391,12 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   // A document that became shorter shows its last rows.
   const top = Math.min(tops.get(drawn.view) ?? 0, last)
   if (e.surface !== 'terminal' && e.surface !== 'desktop') return buttonRowOf($, els, list, isPicking, path, body)
-  const { fit, room } = slideRow(list, width, isPicking, path)
+  slideRow(list, fit, isPicking, path)
   if (place === 'tabs' && keys.mark !== SELECTOR) markInRow(list, path, fit)
   const isFull = e.props.placement === 'full'
   return (
     <Box flexDirection="column" paddingRight={2}>
-      <Box height={TAB_ROWS} paddingLeft={1}>
+      <Box height={tabRows} paddingLeft={1}>
         <Client
           key="tab-row"
           module="./tabs.tsx"
@@ -414,7 +411,7 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
             drags: keys.drags,
           }}
           width={width}
-          height={TAB_ROWS - 1}
+          height={tabRows}
         />
         {e.surface === 'terminal' && (
           <Box position="absolute" top={0} left={0} width={0} height={1} overflow="hidden">
@@ -442,7 +439,7 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
       {last > 0 && <Box height={1} />}
       {/* The scroll bar is beside the document, below the tab area. */}
       {last > 0 && (
-        <Box position="absolute" top={TAB_ROWS} right={0} width={1}>
+        <Box position="absolute" top={tabRows} right={0} width={1}>
           <Client key="pane-bar" module="./bar.tsx" props={{ top, viewRows, contentRows: drawn.contentRows, barRows: viewRows }} width={1} height={viewRows} />
         </Box>
       )}

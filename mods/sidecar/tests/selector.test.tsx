@@ -412,25 +412,14 @@ test('the "+" tab is open to the selector and closed to a document', async ($, o
   engine(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
   const ui = await $.ui.mount(pane(100))
-  // The "+" tab: its top and its two sides [text, dim], the "+" sign [text, color, dim, bold, underline], and its part
-  // of the line below the tabs [text, dim].
   const plusOf = async () => {
-    const [, top, middle, bottom] = await linesOf(ui)
-    const parts = middle?.parts ?? []
-    const sign = parts.find(part => part.text === '+') as Part
-    return [
-      [top?.parts[1]?.text, top?.parts[1]?.props.dimColor],
-      [parts[1]?.text, parts[1]?.props.dimColor], [parts[5]?.text, parts[5]?.props.dimColor],
-      [sign.text, sign.props.color, sign.props.dimColor, sign.props.bold, sign.props.underline],
-      [bottom?.parts[0]?.text.slice(1, 6), bottom?.parts[0]?.props.dimColor],
-    ]
+    const sign = (await linesOf(ui)).at(-1)?.parts.find(part => part.text === '+') as Part
+    return [sign.text, sign.props.color, sign.props.dimColor, sign.props.bold, sign.props.underline]
   }
-  expect(await plusOf()).toEqual([
-    ['╭───╮ ', true], ['│', true], ['│ ', true], ['+', undefined, true, undefined, undefined], ['┴───┴', true],
-  ])
+  expect(await plusOf()).toEqual(['+', undefined, true, undefined, undefined])
   expect(await inView(ui)).toEqual(['Plan'])
   await press(ui, 'pick')
-  expect(await plusOf()).toEqual([['╭───╮ ', true], ['│', true], ['│ ', true], ['+', 'text', undefined, true, true], ['╯   ╰', true]])
+  expect(await plusOf()).toEqual(['+', 'text', undefined, true, true])
   expect(await inView(ui)).toEqual(['+'])
   await ui.unmount()
 })
@@ -439,7 +428,7 @@ test('the "+" tab is open to the selector and closed to a document', async ($, o
 // underlined. A part with a theme color that is also dim gets "dim" after the color: Claude Code then draws the dim
 // color in place of the theme color. The parts of only spaces are left out.
 async function colorsOf(ui: Mount) {
-  const [, top, middle, bottom] = await linesOf(ui as never)
+  const middle = (await linesOf(ui as never)).at(-1)
   const colorOf = (part: Part) => {
     const color = part.props.color as string | undefined
     const isDim = part.props.dimColor === true
@@ -448,42 +437,37 @@ async function colorsOf(ui: Mount) {
   }
   const shown = (line: { parts: Part[] } | undefined) => (line?.parts ?? []).filter(part => part.text.trim() !== '')
   return {
-    top: shown(top).map(colorOf),
     titles: shown(middle).map(colorOf),
-    line: shown(bottom).map(colorOf),
-    inverse: [top, middle, bottom].flatMap(line => line?.parts ?? []).filter(part => part.props.inverse === true).length,
+    inverse: (middle?.parts ?? []).filter(part => part.props.inverse === true).length,
   }
 }
 
-test('the title in view is bright, bold, and underlined; each border, close mark, and other title is dim; the marked title has the accent color', async ($, on) => {
+test('the title in view is bright, bold, and underlined; each separator, close mark, and other title is dim; the marked title has the accent color', async ($, on) => {
   const files: Record<string, string> = {}
   for (let index = 0; index < 5; index++) files[`${FOLDER}/doc${index}.md`] = 'Text.'
   engine(on, files)
   for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   // A pane of 94 columns shows Doc 1 to Doc 4 and the bar. Doc 4 is in view.
   const ui = await $.ui.mount(fullPane(94))
-  const dim = (count: number) => Array(count).fill('dim')
-  // The top line: "+" and 4 tabs. The title line: "│", "+", "│" of "+", then "│", the title, "✕", "│" of each tab.
+  // The "+" sign, then one separator, title, and close mark per document.
   const looks = (titles: Record<number, string>) => ({
-    top: dim(5),
-    titles: Array.from({ length: 19 }, (_, index) => titles[index] ?? 'dim'),
-    line: ['dim'],
+    titles: Array.from({ length: 13 }, (_, index) => titles[index] ?? 'dim'),
     inverse: 0,
   })
-  expect(await colorsOf(ui)).toEqual(looks({ 16: 'text+b+u' }))
+  expect(await colorsOf(ui)).toEqual(looks({ 11: 'text+b+u' }))
   // The keys come to the tab row with no press: the title in view has the accent color, and stays bold and underlined.
   await ring($, 'keys-tabs')
-  expect(await colorsOf(ui)).toEqual(looks({ 16: 'suggestion+b+u' }))
+  expect(await colorsOf(ui)).toEqual(looks({ 11: 'suggestion+b+u' }))
   // Left marks Doc 3, which is not in view: its title has the accent color, with no bold and no underline.
   await stopKey(ui, 'left')
-  expect(await colorsOf(ui)).toEqual(looks({ 12: 'suggestion', 16: 'text+b+u' }))
+  expect(await colorsOf(ui)).toEqual(looks({ 8: 'suggestion', 11: 'text+b+u' }))
   // The selector is in view and the keys are on "+": "+" has the accent color, bold and underlined.
   for (let step = 0; step < 4; step++) await stopKey(ui, 'left')
   await stopKey(ui, 'return')
   expect(await inView(ui)).toEqual(['+'])
-  expect(await colorsOf(ui)).toEqual(looks({ 1: 'suggestion+b+u' }))
+  expect(await colorsOf(ui)).toEqual(looks({ 0: 'suggestion+b+u' }))
   await ring($)
-  expect(await colorsOf(ui)).toEqual(looks({ 1: 'text+b+u' }))
+  expect(await colorsOf(ui)).toEqual(looks({ 0: 'text+b+u' }))
   await ui.unmount()
 })
 
@@ -625,30 +609,15 @@ test('in the selector, the tab that was in view is drawn closed and dim like the
   engine(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
   const ui = await $.ui.mount(pane(100))
-  // The one tab has a title room of 83 (the 90 columns after the "+" tab, less 7). Each part of the tab of the plan on
-  // its top and its title line: [text, color, dim, bold, underline]. Then its part of the line below the tabs: [text, dim].
   const tabOf = async () => {
-    const [, top, middle, bottom] = await linesOf(ui)
-    const parts = [...(top?.parts ?? []), ...(middle?.parts ?? [])].filter(part => part.x >= 7)
-    return [
-      ...parts.map(part => [part.text, part.props.color, part.props.dimColor, part.props.bold, part.props.underline]),
-      [bottom?.parts[0]?.text.slice(7, 96), bottom?.parts[0]?.props.dimColor],
-    ]
+    const parts = (await linesOf(ui)).at(-1)?.parts ?? []
+    return parts.filter(part => part.x >= 7 && part.text.trim() !== '')
+      .map(part => [part.text, part.props.color, part.props.dimColor, part.props.bold, part.props.underline])
   }
   const dim = [undefined, true, undefined, undefined]
-  const none = [undefined, undefined, undefined, undefined]
-  // In view: the title is bright, bold, and underlined. The borders and the close mark are dim.
-  expect(await tabOf()).toEqual([
-    [`╭${'─'.repeat(87)}╮ `, ...dim],
-    ['│ ', ...dim], ['Plan', 'text', undefined, true, true], [' ', ...none], ['✕', ...dim], [' │ ', ...dim],
-    [`╯${' '.repeat(87)}╰`, true],
-  ])
+  expect(await tabOf()).toEqual([['│ ', ...dim], ['Plan', 'text', undefined, true, true], ['✕', ...dim]])
   await press(ui, 'pick')
-  expect(await tabOf()).toEqual([
-    [`╭${'─'.repeat(87)}╮ `, ...dim],
-    ['│ ', ...dim], ['Plan', ...dim], [' ', ...none], ['✕', ...dim], [' │ ', ...dim],
-    [`┴${'─'.repeat(87)}┴`, true],
-  ])
+  expect(await tabOf()).toEqual([['│ ', ...dim], ['Plan', ...dim], ['✕', ...dim]])
   await ui.unmount()
 })
 
@@ -681,29 +650,29 @@ test('a close in the selector of a tab that was not in view keeps the tab in vie
   await ui.unmount()
 })
 
-test('a press on the title or a border of a tab shows it, and a press in a gap, with another button, or on the empty bar row does nothing', async ($, on) => {
+test('a press on a tab shows it, and a press in a gap, with another button, or below the titles does nothing', async ($, on) => {
   engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
   await show($, PLAN, 'Plan')
   await show($, NOTES, 'Notes')
   // The document has 57 columns. The tab of the plan is columns 7 to 30, the tab of the notes 32 to 55.
   const ui = await $.ui.mount(pane(60))
   const text = async () => (await ui.find({ type: 'Markdown' }))?.text
-  // The top border, the left border, and the bottom border of the tab of the plan.
-  for (const [x, y] of [[7, 1], [7, 2], [30, 3]] as const) {
+  // The separator, title and trailing padding of the plan.
+  for (const [x, y] of [[7, 0], [9, 0], [30, 0]] as const) {
     await press(ui, NOTES)
     await pressAt(ui, x, y)
     expect(await text()).toBe('The plan.')
   }
-  // The column between the two tabs, the column after the last tab, the columns before and after "+", and the bar row.
-  for (const [x, y] of [[31, 2], [56, 2], [0, 2], [6, 2], [34, 0]] as const) {
+  // The column between the two tabs, the column after the last tab, the columns before and after "+", and below the row.
+  for (const [x, y] of [[31, 0], [56, 0], [0, 0], [6, 0], [34, 1]] as const) {
     await pressAt(ui, x, y)
     expect(await labelsOf(ui)).toEqual(['+', 'Plan', '✕', 'Notes', '✕'])
     expect(await text()).toBe('The plan.')
   }
-  await ui.pointer({ type: 'down', x: 34, y: 2, button: 'right', in: 'tab-row' })
+  await ui.pointer({ type: 'down', x: 34, y: 0, button: 'right', in: 'tab-row' })
   expect(await text()).toBe('The plan.')
-  // The border of the "+" tab opens the selector.
-  await pressAt(ui, 1, 3)
+  // The padding of the "+" tab opens the selector.
+  await pressAt(ui, 1, 0)
   expect(await inView(ui)).toEqual(['+'])
   await ui.unmount()
 })
@@ -718,12 +687,12 @@ test('the part of the tab row under the pointer has the highlight', async ($, on
   expect(await lit()).toEqual([])
   // Each tab has a title room of 18: the title of the plan is columns 9 to 26, its close mark column 28.
   for (const [x, expected] of [[3, [[' ', 2], ['+', 3], [' ', 4]]], [12, [['Plan', 9]]], [28, [['✕', 28]]], [53, [['✕', 53]]], [31, []]] as const) {
-    await ui.pointer({ type: 'move', x, y: 2, in: 'tab-row' })
+    await ui.pointer({ type: 'move', x, y: 0, in: 'tab-row' })
     expect(await lit()).toEqual(expected)
   }
-  await ui.pointer({ type: 'enter', x: 35, y: 1, in: 'tab-row' })
+  await ui.pointer({ type: 'enter', x: 35, y: 0, in: 'tab-row' })
   expect(await lit()).toEqual([['Notes', 34]])
-  await ui.pointer({ type: 'leave', x: 35, y: 1, in: 'tab-row' })
+  await ui.pointer({ type: 'leave', x: 35, y: 0, in: 'tab-row' })
   expect(await lit()).toEqual([])
   await ui.unmount()
 })
@@ -774,7 +743,7 @@ test('a new tab, a tab from the selector, and a tab that Claude shows come into 
   await ui.unmount()
 })
 
-test('when the tabs fit again, the bar goes, its row stays empty, and the tabs keep their rows', async ($, on) => {
+test('when the tabs fit again, the document gains the row of the bar', async ($, on) => {
   const files: Record<string, string> = {}
   for (let index = 0; index < 5; index++) files[`${FOLDER}/doc${index}.md`] = 'Text.'
   engine(on, files)
@@ -784,9 +753,8 @@ test('when the tabs fit again, the bar goes, its row stays empty, and the tabs k
   expect((await linesOf(ui))[0]?.columns).toBe(127)
   await press(ui, `close ${paths[4]}`)
   const lines = await linesOf(ui)
-  expect(lines[0]?.parts).toEqual([])
-  expect(lines.map(line => line.columns)).toEqual([0, 127, 127, 127])
-  expect((await partsOf(ui)).tabRow?.props).toEqual({ height: 5, paddingLeft: 1 })
+  expect(lines.map(line => line.columns)).toEqual([127])
+  expect((await partsOf(ui)).tabRow?.props).toEqual({ height: 1, paddingLeft: 1 })
   expect(await labelsOf(ui)).toEqual(['+', ...Array(4).fill(['Doc', '✕']).flat()])
   await ui.unmount()
 })

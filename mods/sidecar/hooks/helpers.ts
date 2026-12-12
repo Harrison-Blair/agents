@@ -78,7 +78,6 @@ const PLUS_COLUMNS = 7
 const MOST_TABS = 4
 const LEAST_ROOM = 12
 
-// The tab row has the look of browser tabs: three lines, and the tab in view is open to the document.
 // Each document has a tab, also when the session has only one document. The tabs in the row share the row in equal
 // parts: each tab is its title room and six columns, and one column follows it. Claude Code cuts a long title with "…".
 // The row shows at most 4 tabs, and fewer when the title room would be less than 12 columns. It always shows one tab.
@@ -88,6 +87,11 @@ export function rowOf(count: number, width: number) {
   let fit = Math.max(1, Math.min(count, MOST_TABS))
   while (fit > 1 && roomOf(fit) < LEAST_ROOM) fit -= 1
   return { fit: Math.min(count, fit), room: roomOf(fit) }
+}
+
+// The title line, plus the track above it when some document tabs are out of view.
+export function tabRowsOf(count: number, fit: number) {
+  return fit > 0 && count > fit ? 2 : 1
 }
 
 // A title is one line of text. A control character (a line break, a tab character, an escape sequence) breaks the tab

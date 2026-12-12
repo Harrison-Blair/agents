@@ -170,8 +170,15 @@ export function planTasks(text: string) {
   return { tasks: rows.length, open: rows.filter(row => row.mark !== 'done').length }
 }
 
-// The widths in cells of the agent column and of the model column of the band, from all rows of a list.
-// `inner` is the width between the borders. The two columns and the 1 cell between them use at most half of it.
+// The header takes one line. If the list overflows, start at the first task in progress or the top of the list.
+export function initialScroll(rows: Row[], maxRows: number) {
+  if (rows.length + 1 <= maxRows) return undefined
+  const doing = rows.findIndex(row => row.mark === 'doing')
+  return doing < 0 ? 'start' : { key: `task-${doing}` }
+}
+
+// The widths in cells of the agent column and of the model column of the expanded band, from all rows of a list.
+// The two columns and the 1 cell between them use at most half of the available width.
 // The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
 // The model column gets the rest. A list with no model has no model column and no cell between the columns.
 export function columnsOf(rows: Row[], inner: number) {
@@ -197,15 +204,8 @@ export function labelOf(list: List) {
   return `${name} ${first.filter(row => row.mark === 'done').length}/${first.length}`
 }
 
-// The columns of the top line around the names: "╭─ " before them, " ── " between them, " ╮" after them.
-const BEFORE = 3
+// The gap between names, including the count of hidden names.
 const BETWEEN = 4
-const AFTER = 2
-
-// The width of a text in characters.
-function charactersOf(text: string) {
-  return [...text].length
-}
 
 // The cells of a text as Claude Code counts them above a dialog. Each value comes from a probe of the test kit
 // of Claude Code 2.1.334 and 2.1.337. A count that is too high only cuts a text early.
@@ -236,23 +236,21 @@ export function cellsOf(text: string) {
 }
 
 // The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits.
-export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
-  if (widthOf(text) <= width) return text
+export function cutTo(text: string, width: number) {
+  if (cellsOf(text) <= width) return text
   const chars = [...text]
   let count = 0
-  while (count < chars.length && widthOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
-  return count === 0 && widthOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
+  while (count < chars.length && cellsOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
+  return count === 0 && cellsOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
 }
 
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
 // The names show from the first while they fit, then `+n`. The name in view takes the place of the last name that shows.
 // When the name in view with its count and `+n` is wider than the top line, the name in view is cut more. It ends with `…`.
-// `widthOf` gives the width of a label: in the band, its count of characters. `before` and `after` are the widths before
-// and after the names.
-export function namesOf(labels: string[], view: number, columns: number, widthOf = charactersOf, after = AFTER, before = BEFORE) {
+export function namesOf(labels: string[], view: number, columns: number) {
   const width = (shown: number[], hidden: number) =>
-    before + shown.reduce((sum, index) => sum + widthOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
-    (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0) + after
+    shown.reduce((sum, index) => sum + cellsOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
+    (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0)
   const all = labels.map((_, index) => index)
   if (width(all, 0) <= columns) return { shown: all, hidden: 0, labels }
   for (let count = labels.length - 1; count > 1; count--) {
@@ -267,7 +265,7 @@ export function namesOf(labels: string[], view: number, columns: number, widthOf
   const at = label.lastIndexOf(' ')
   const name = label.slice(0, at)
   const cut = [...labels]
-  cut[view] = cutTo(name, widthOf(name) - over, widthOf) + label.slice(at)
+  cut[view] = cutTo(name, cellsOf(name) - over) + label.slice(at)
   return { shown: [view], hidden, labels: cut }
 }
 
@@ -277,7 +275,7 @@ export function nextHidden(count: number, shown: number[], view: number) {
   return hidden.find(index => index > view) ?? hidden[0] ?? view
 }
 
-// The part of a long list that the body shows: the first row, the row after the last row,
+// The part of a long list that the permission prompt shows: the first row, the row after the last row,
 // the line `↑ n more` (up > 0), and the line `↓ n more, m in progress` (down > 0).
 type Part = { start: number; end: number; up: number; down: number; doing: number }
 
@@ -301,7 +299,7 @@ function focusOf(marks: Mark[]) {
 
 // The part of the rows that a body of `lines` lines shows. A row uses the lines that `costs` gives, else 1 line.
 // The lines `↑ n more` and `↓ n more` use 1 line each.
-export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part {
+function partOf(marks: Mark[], lines: number, costs: number[]): Part {
   const count = marks.length
   const cost = (from: number, to: number) => costIn(marks, costs, from, to)
   // The end of the rows from `start` that fit in `room` lines.
@@ -350,7 +348,7 @@ export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part
 }
 
 // The texts of the lines `↑ n more` and `↓ n more, m in progress` of a part: '' for a line that the part does not have.
-export function moreTexts(part: Part) {
+function moreTexts(part: Part) {
   return {
     up: part.up > 0 ? `↑ ${part.up} more` : '',
     down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}` : '',
@@ -374,7 +372,7 @@ type Dialog = { names: { label: string; isView: boolean }[]; more: string; body:
 // The box above a dialog for the lists, with the list at index `view` in view. The border of the box is no part of a line.
 // A task row has the indent, the mark (1 cell), and a space before the text, and "  " before the note.
 export function dialogOf(lists: List[], view: number): Dialog {
-  const { shown, hidden, labels } = namesOf(lists.map(labelOf), view, LINE_CELLS, cellsOf, 0, 0)
+  const { shown, hidden, labels } = namesOf(lists.map(labelOf), view, LINE_CELLS)
   const list = lists[view] as List
   const rows = list.rows.map(row => {
     const indent = '  '.repeat(Math.min(row.level, DIALOG_LEVELS))
