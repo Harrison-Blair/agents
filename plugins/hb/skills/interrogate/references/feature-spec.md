@@ -1,6 +1,6 @@
 # Feature spec
 
-Use this file when the frontier is empty. The frontier is empty when each design decision has an answer, an explicit delegation, or an explicit deferral. Use this sequence, as [planning agents](planning-agents.md) describes: the sweep, the draft plan, the gap finder, the last round, and then the plan.
+Use this file when the frontier is empty. The frontier is empty when each meaningful decision has an answer, an explicit delegation, or an explicit deferral. Use this sequence, as [planning agents](planning-agents.md) describes: the sweep, the draft plan, the gap finder, the last round, and then the plan.
 
 ## Write the consolidated plan
 
@@ -8,7 +8,7 @@ End with one consolidated plan: a feature spec. Make its size fit the work.
 
 A plan always has Tasks, Overview, Result, Requirements, Files, Checks, and Delivery. It has User flows, Cases, Out of scope, Design, and Decisions only when they have content. Put the sections in this sequence. Write the section Tasks last.
 
-1. **Tasks.** One line for each task to the end state of "Delivery": `- [ ] T1 <task> :: <agent> (<model>)`. The agent and the model come from "Delivery", so the task list shows them before the work starts. For a task of the agent that writes the plan, `<agent>` is its agent name, or `planner` when it has no agent name. Do not write `planner (<name>) (<model>)`. Include each step that an agent does after the build, for example the pull request. Each review round and each fix round is a subrow of its task: `  - [ ] Review round 1 :: <agent> (<model>)`. A review round is not a task line. A step of USER is not a task.
+1. **Tasks.** Write one line for each substantial result that can be checked separately. Use `- [ ] T1 <result> :: <agent> (<model>)`. Take the owner and model from "Delivery". For a planner without an agent name, use `planner`. Keep each result in one row through review and fixes. Leave questions, approval, agent handoffs, and routine steps out of Tasks. Keep the full sequence in "Delivery" and the verification in "Checks".
 2. **Overview.** The goal and the change, in a few sentences.
 3. **Result.** What the user gets: the output, a sketch, or a capture. Show it before approval.
 4. **User flows.** Each flow as numbered steps, from what the user does to what the user sees.
@@ -20,7 +20,7 @@ A plan always has Tasks, Overview, Result, Requirements, Files, Checks, and Deli
 10. **Design.** Where each part goes, and where each later change that USER named goes.
 11. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
 12. **Checks.** How to check each case and each requirement.
-13. **Decisions.** Three parts: **Decisions of USER**, the decisions of USER. **Calls of the planner**, each choice that you made without a question, with its reason. **Unknown**, each open question, with each deferred decision that blocks implementation marked.
+13. **Decisions.** Three parts: **Decisions of USER**, the decisions of USER. **Calls of the planner**, each assumption that affects the plan and its reason. **Unknown**, each open question, with each deferred decision that blocks implementation marked.
 
 The line divides the plan. Overview, Result, User flows, Requirements, Cases, Out of scope, and Delivery are the sections of USER. After approval, they change only with USER. Tasks is above the line, but it is your section. Design, Files, Tasks, Checks, and Decisions are your sections. Report each change to them. Do not remove a check or make it weaker without USER.
 
@@ -54,7 +54,7 @@ Then give a table with one line for each agent: agent, model, and steps. USER is
 - **Effective model.** Name the model of each agent. Name the inherited model when known. Mark unknown models as unknown. Bring meaningful model changes to USER as design decisions.
 - **Timing.** When each agent starts, which tasks run in parallel, and which tasks depend on others. Mark conditional work and state what starts it.
 
-Fill in each standing answer from the request, the instructions, or the memory of USER. Mark each model that you chose by a rule as "pick of the planner". Ask only for a value that is missing, on a decision card in the last round.
+Fill in each standing answer from the request, the instructions, or the memory of USER. Mark each model that you chose by a rule as "pick of the planner". Ask only about missing choices that need USER in the last round.
 
 The approved "Delivery" authorizes each step that it names, for example a push and a pull request. A step that it does not name needs a question.
 
@@ -90,7 +90,11 @@ Edit → Test → Commit. The planner builds it. The work ends at a local commit
 
 ## Ask for approval
 
-Ask USER to choose an action after the consolidated plan. Show the actions in chat with these numbers. Repeat them in the question tool when you can call it, as [Ask in rounds](../SKILL.md#ask-in-rounds) describes. A plan can be longer than one screen. Then say in chat that USER can close the dialog to read the plan. Say it before the tool opens, and only when you can call the tool. After that, USER answers in chat or asks for the dialog again. The reference of the harness gives the key. For Claude Code, see [claude-code.md](claude-code.md#one-screen).
+After the consolidated plan, ask USER to choose one action. Keep these numbers.
+
+- If the plan needs scrolling, give the actions in chat. Wait for a reply. Open the dialog only if USER requests it.
+- For a short plan, use [Ask in rounds](../SKILL.md#ask-in-rounds). Present the actions once.
+- For a document pane, see [Plan approval](claude-code.md#plan-approval).
 
 1. **Approve: agents build it.** Read [orchestrate](../../orchestrate/SKILL.md) by its link. Start it with the approved plan. That orchestration ends when the plan reaches its end.
 2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".

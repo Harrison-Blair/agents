@@ -1,6 +1,6 @@
 ---
 name: tasks
-description: Show task lists above the prompt of USER. Load this skill before work of 3 or more steps, or when USER or a skill asks for a task list.
+description: Show task lists above the prompt of USER. Load for two or more substantial results, a task list that USER requests, or work on an existing list or plan task section.
 ---
 
 # Tasks
@@ -9,19 +9,27 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 
 `USER` is the person who directs the session.
 
-- When the session has no scratchpad directory, make no list.
-- Make a list when USER or a skill tells you to. Also make a list for work of 3 or more steps.
-- In plan mode, make no list.
+## When to show a list
+
+- In Claude Code plan mode or without a scratchpad directory, make no list.
 - When an agent gave you the path of a list file, change your rows in that file. When that file has a `plan:` line, change your rows in the plan. Make no other list.
+- Otherwise, make a list only when USER asks for one or the work has at least two substantial results. Each result must be worth tracking and have its own check for completion. Apply this rule to planning work and again to the work in an approved plan.
+- Name the result in each row. Keep questions, decisions, approvals, handoffs, and routine checks out of the list. Keep the row in progress through review and fixes. Add a row only for a separate result.
+- For example, an investigation and a design can each give a useful result. Use “Find why agents open in the wrong workspace” and “Design the workspace placement fix”. Omit “Decision cards 1 to 3”, “Gap finder”, and “Ask USER for approval”.
+- Building six boards, reviewing them, and fixing them gives one result. Keep “Build the six boards” as one task in the plan. That task alone opens no list unless USER asks for one.
+
+## List files
+
 - One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.
 - One line is one row: `- [ ] text`. Use `[~]` for a row in progress and `[x]` for a done row.
 - Put 2 spaces before a row for each level below the first level.
-- To show who does a row, add ` :: agent (model)` at the end of its line. The band shows the agent and the model in two columns.
+- To show who does a row, add ` :: agent (model)` at the end of its line. The detailed list shows both columns.
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan. It ignores the rows of the list file.
 - In a plan, a row has the same form: `- [ ] text`, `[~]` for a row in progress, `[x]` for a done row, and ` :: agent (model)` at the end.
-- For work from an approved plan, the list file has only its first line and the `plan:` line. This rule applies also when this session builds the plan. Each agent changes its rows in the plan. Do not copy the rows of the plan into the list file.
+- For work from an approved plan, each agent changes its rows in the plan. If the work needs a list, reuse the planning list for that work when one exists. Keep only the heading and the `plan:` line. If the work needs no list, clear the finished planning list.
 - A row with subrows becomes `[x]` only after its last subrow is `[x]`. Only the agent that made the list makes that change.
 - Change a row with an edit of that one line. Do not write the full file again.
+- The band reads task changes automatically. Do not reopen a plan to show progress.
 - Give the path of the list file to each agent that changes rows in it.
 - When the work is complete and reported, write the file with no content. Only the agent that made the list does this.
 
@@ -29,3 +37,5 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 
 - To write a list file with no content, use the Write tool. Do not use a shell command.
 - USER can hide the band with the command `/band`. A new list file shows the band again.
+- By default the band shows unfinished tasks. **Show completed** also shows finished tasks, agent names, and models.
+- The band disappears during a question. A permission prompt keeps its task context.
