@@ -1,6 +1,0 @@
-interface:
-  display_name: "Orchestrate"
-  short_description: "Coordinate delegated work through independent verification"
-  default_prompt: "Use $orchestrate to coordinate this session through delegated delivery and verification until I release the mode. Bring meaningful design choices to me in small groups. Record routine assumptions in the plan."
-policy:
-  allow_implicit_invocation: false
