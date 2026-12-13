@@ -11,3 +11,6 @@ __pycache__/
 
 # Results of local test runs
 test-results/
+
+# Local TypeScript settings for Claude Code mods
+mods/*/tsconfig.json
