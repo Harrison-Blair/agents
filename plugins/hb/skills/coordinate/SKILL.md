@@ -33,12 +33,14 @@ Include the section "Delivery" in the consolidated plan, as the [feature spec](.
 Give each agent a model by its role:
 
 - **Coordinator:** the model of this session.
-- **Explorer, gap finder, and builder:** a model that fits the difficulty of the task.
+- **Explorer, gap finder, builder, and read-only helper:** a model that fits the difficulty of the task.
 - **Reviewer:** a high-quality model of a family other than the family of the builder. When no such model is available, the reviewer is the model of the builder in a new session. The plan says so.
 
 ## Deliver
 
-Divide the approved work into tasks with clear outcomes and dependencies. Delegate the work to agents. Assign file ownership to avoid concurrent conflicting edits. Give each worker that changes files its own worktree. Write each task spec as [Task specs](#task-specs) describes. Sequence dependent work.
+As coordinator, assign all edits, independent reviews, and integration work. Give each worker that changes files its own worktree. Write each task spec as [Task specs](#task-specs) describes.
+
+Two builders may edit separate parts of one file in parallel. First assign each part and its independent check. Name the worker who combines the changes and the check that covers their interaction. Sequence conflicting edits, work that needs an unsettled interface, and changes to the same shared resource.
 
 Track task status and open findings. Report each finding with its disposition: fixed, declined with a reason, deferred, or open with its next step. Do not report "no findings" while a finding is open. Coordinate integration and checks. Send USER an update as [Updates](#updates) describes.
 
@@ -47,7 +49,7 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 - After you start a worker, check that it runs and received its task spec. Then report it as working.
 - If a worker report is late, read the worker's pane or record yourself. Do not ask USER to relay reports.
 - Before you stop, remove, or take control of an agent, pane, or process, check that this session started it.
-- Stop a worker when its task is complete: its work passed review, or you abandoned the task. A builder stays through the fix rounds. A reviewer stops after its report, because each round uses a new reviewer.
+- Stop a worker when its work passes review or you abandon the task. Keep the builder for fixes unless review needs its only slot. Stop each reviewer after its report.
 - Before you stop work because of a failure, check the failure a second time with a different method.
 - Before asking USER to decide how to fix a defect, complete the defect investigation in [defect decisions](../interrogate/references/defect-decisions.md) of interrogate.
   Get any missing evidence from the worker, reviewer, or project records. Include the relevant finding and recommendation in the decision card.
@@ -57,11 +59,20 @@ When a worker returns a decision, pause only the dependent work. Resolve routine
 
 Invocation authorizes local commits for work directed under this mode. Delegate commits to a worker after the relevant checks and review pass. Exclude unrelated pre-existing changes. Ask USER before a checkpoint commit for blocked work. Get separate authorization for pushes and publication. An approved "Delivery" that names a push or a publication is that authorization.
 
-## Waves
+## Dispatch
 
-After USER approves a wave of work and its workers start, begin the next round of planning. Continue to coordinate the running work.
+Check for ready work after each approval, answer, worker report, review result, new task, or change in capacity. Repeat this check before waiting.
 
-- Start work that overlaps the files or areas of running work only after that work passes its checks and review. Start other work immediately.
+1. Hold only work that needs a missing decision, result, or resource. Plan any work outside the approved scope before asking USER to approve it.
+2. For a dependency on a change, check that it passed focused checks and task review. Make that version available to the next worker. Start dependent work without waiting for unrelated tasks or final integration review.
+3. Give priority to work that releases other tasks. Start all ready tasks, reviews, and fixes that fit. Keep planning while they run.
+
+Count agents as the harness does. If retained builders occupy slots, reserve a reviewer slot before adding another builder or helper.
+With one worker slot, run the builder first. Keep its worktree and report, then release the slot for review. Assign fixes there after the reviewer stops.
+When all slots are busy, retry at the next release. When heavy commands compete for memory or processors, run those commands in turn. Continue independent lighter work.
+
+Give workers the [helper rules](references/task-spec.md#read-only-helpers) in their briefs. Deduct assigned helper slots from available capacity until the worker releases them.
+
 - Include a one-line status of running work in each question round. Group related, independent choices from workers in the next round.
 - If a new decision would change running work, tell USER. Ask whether to stop the work, redirect it, or let it finish.
 
@@ -120,7 +131,7 @@ Use this form:
 
 - The first line is the flow of "Delivery", with a mark on each step: `✔` done, `●` running, no mark not started.
 - **New:** what changed, with its proof.
-- **Now:** what runs, with its ETA.
+- **Now:** what runs, with its ETA. For each waiting task, name the prerequisite or capacity it needs.
 - **You:** what USER must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for USER as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
 Track each substantial result in one plan row. Keep the row at `[~]` through checks, independent review, and fixes. Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after verifying the result and completing all required reviews. A build report must also pass the gate. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
@@ -128,9 +139,9 @@ Track each substantial result in one plan row. Keep the row at `[~]` through che
 Hypothetical example:
 
 ```text
-Build ✔ → Review ● → Pull request → Merge (USER)
-- New: the build is done (12 min). 96 tests pass.
-- Now: review round 1. ETA 14:20 to 14:30 CET.
+T1 build ✔ → T1 review ● → T2 build → T2 review → Integration
+- New: T1 built in 12 min. 96 tests pass.
+- Now: T1 review round 1. ETA 14:20 to 14:30 CET. T2 waits for T1's reviewed interface.
 - You: nothing now. Later: the merge.
 ```
 

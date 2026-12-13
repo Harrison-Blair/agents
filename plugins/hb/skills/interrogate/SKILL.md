@@ -13,7 +13,7 @@ Load [asd-ste100](../asd-ste100/SKILL.md) before the first round. Apply it to th
 
 ## Core rules
 
-1. Find the facts before you ask. Do not ask USER for a fact that you can read, test, or measure.
+1. Investigate independent questions in parallel. After each answer or finding, start any research it makes possible. Ask only when the facts for that decision are ready. Do not ask USER for a fact that you can read, test, or measure.
 2. Present each decision once per round. Follow [Ask in rounds](#ask-in-rounds) for the question tool and chat.
 3. Explain each term where it first appears.
 4. Give the benefit and cost of each option. Recommend one option and say why it fits the goal.
