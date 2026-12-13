@@ -80,25 +80,27 @@ Give workers the [helper rules](references/task-spec.md#read-only-helpers) in th
 
 Give each task with its own agent a task spec, as [references/task-spec.md](references/task-spec.md) describes. Make each task spec self-contained. A worker does not get your context.
 
-Before you start a reviewer, check the report of the builder against the gate of the task spec, "Checks before review". The report must show:
+Before changes, delegate one full project suite run per distinct starting version and test environment.
+Share that baseline across all tasks with the same version and environment.
+Record the version, environment, commands, results and existing failures.
+Keep stricter checks and timing requirements from the project or the approved plan.
 
-1. The test for each case.
-2. The break table. Compare it with the changed code. Each match expression, limit, and condition of the change has its line. A match expression with two or more parts has one line for each part. Each line has the narrower and the wider break. Each break has its failing test, or a reason why that break is not possible. Check each reason against the code. A table that has only removed rules does not pass.
-3. The two results of the full check list, before and after the change.
-4. The number of runs of the new tests, the number of failures, and whether the sequence was random.
-
-A change with no tests, for example instruction text, has a different report. The report must show the result of the check that the plan names for each case. It must also show the two results of the full check list. Do not ask for a break table then. For a change with code and instruction text, apply the four parts to the code. For the text, the report must show the changed lines and the result of the check that the plan names.
-
-When a part is missing, send the work back to the builder. Do not start a reviewer.
+Before each task review, check the builder's report against [Checks before review](references/task-spec.md#checks-before-review).
+Compare the break table and each reason for an impossible break with the changed code.
+A table of removed rules alone cannot prove a changed limit.
+If evidence is missing or focused checks reveal a regression, return the task to its builder before review.
 
 ## Check and stop
 
-Use independent review rounds until a round finds no actionable findings. An independent reviewer must not implement the work they review. Use a new reviewer for each round.
+Use a fresh independent reviewer for each round. A reviewer must not implement the work under review.
 
-- **Round 1:** one general reviewer reads the full change against the plan and checks the result against the acceptance criteria.
-- **A fix round:** delegate fixes for actionable findings and the relevant checks. The builder passes the gate again. Then a new reviewer reads only the fix and the code that it touches, and checks that each earlier finding is closed.
+- **Task review.** Start as soon as a builder passes the gate. Review the full task change against its assigned cases and criteria. Leave other tasks to their own reviews.
+- **Integration review.** After task reviews, have a worker run the full suite on the combined result. Compare failures with the baseline and investigate any difference. Give the reviewer both results. Check interactions between tasks and the complete result against the approved plan.
+- **Fix rounds.** Delegate each fix and its focused checks. Require the builder to pass the gate again for the affected cases. Repeat the full suite after any change to the combined result. Have a fresh reviewer check the fix, affected behavior and closure of each earlier finding.
 
-If round 3 or a later round has an actionable finding, also a gap in a test, stop. Give USER one decision card with three options: correct the plan, accept the state, or continue.
+Count rounds separately for each task and for integration. Continue until a round finds no actionable findings.
+If round 3 or later has an actionable finding, including a test gap, stop that review.
+Give USER one decision card with three options: correct the plan, accept the state, or continue.
 
 An actionable finding has a concrete, realistic failure case. It states the input or state, the wrong result, and why that input or state occurs in real use. Include this rule in each reviewer spec. Tell reviewers to drop a suspicion that has no such case. A structural recommendation needs no failure case, but it must state its concrete cost. Bring structural recommendations with meaningful tradeoffs to USER as design decisions. Do not delegate fixes for them.
 
@@ -110,11 +112,12 @@ A reviewer may change a scratch checkout of its own, such as a detached worktree
 
 If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings. Remain in coordination mode.
 
-For a task that changes only prose, check the work yourself instead of an independent review. Prose in a `SKILL.md` or `AGENTS.md` file is an instruction, so it still gets an independent review.
+Check ordinary prose yourself. Instructions, including those in `SKILL.md` and `AGENTS.md`, require independent review.
 
-If an independent reviewer is unavailable, state that limitation. Check the work yourself and report the verification performed. Do not claim independent verification.
+If all reviewer slots are busy, queue the review. If independent review is unavailable, state that limitation. Check the work yourself and report the verification performed. Do not claim independent verification.
 
-Report completion only when the acceptance criteria pass. State any remaining limits. Give USER each "Not verified" list from the agents, and ask USER to run those checks.
+Report completion only after the final result meets the acceptance criteria and passes the required checks and reviews.
+Report each remaining limit and each agent's "Not verified" list. Ask USER only for checks that require USER.
 
 ## Updates
 
