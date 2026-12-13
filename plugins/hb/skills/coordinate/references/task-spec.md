@@ -6,6 +6,20 @@ A task spec is the brief of one task that has its own agent. Make each task spec
 
 A feature with one task has no separate task spec. Give its builder the approved plan, or its path, and these four fixed parts: **Known facts**, **Checks before review**, **Return**, and **Rules**.
 
+## Read-only helpers
+
+Tell each worker to report newly available independent work immediately and continue its own assignment.
+Within the scope and slots assigned in Delivery, a worker may start helpers for independent research or read-only checks.
+If the harness prevents this, refer the work to the coordinator.
+
+Give each helper its question, relevant decisions, sources, required evidence, and these rules in its brief:
+
+> Work read-only. Change no files or plan rows. Start no agents. Report only to the parent worker. Do not act as the independent reviewer.
+
+The parent immediately relays starts, decisions needed, and results to the coordinator.
+The parent releases each helper slot after use or as soon as it is unnecessary. Tell the coordinator immediately.
+The parent keeps responsibility for the task and its evidence.
+
 ## Form
 
 Write the sections in this sequence. Give each section one or two lines, or a table.
@@ -46,11 +60,11 @@ Feature spec: <the path of the approved plan>. This task covers <R1 to R5> and <
 ## Sections
 
 - **Overview.** The outcome and its acceptance criteria.
-- **Files.** The files that the worker owns, and the files not to change. The owned files include the tests and callers of the changed code.
+- **Files.** Name the files or sections the worker owns, including tests and callers. Name what to leave unchanged. For shared files, include the integration owner and combined check.
 - **Detailed requirements.** The details that the plan does not give. Say that the worker writes no code for the items in "Out of scope" of the plan.
 - **Cases to prove.** The worker gives the evidence for each case.
 - **Known facts.** The established facts that the worker would otherwise find again. Give the worker the plan path, its task row, and the list path if one exists. The worker starts its task with `[~]` and keeps that mark through fixes. Only the coordinator marks it `[x]`. Edit only the assigned line. Do not rewrite or empty the shared file. Do not make a separate list. If the task spec cites an approved plan or decision, include it or give its path. In each follow-up message or task spec, repeat every decision that USER made so far. Name each item that USER removed and each item to keep. For a new worktree, state the untracked setup that the work needs and the command that makes it.
-- **Interfaces.** What the task uses from a different task, and what it gives to a different task. Give the names, the signatures, the file formats, and the task that owns each one.
+- **Interfaces.** Name the prerequisites from Delivery and where to find each required result. Name the tasks that use this worker's result. Give the names, the signatures, the file formats, and the task that owns each one.
 - **Checks before review.** The gate below. Name the full check command of the project, not only focused tests.
 - **Return.** Concrete evidence such as command output, test results, and `file:line` references. Also the open findings and decisions with recommendations, and the work that remains. Also a "Not verified" list of each check that the worker could not run.
 - **Rules.** Work within the task spec and existing authorization. Before the report, run every check that is possible, including the full check command. Decide only mechanical details. Return every other design decision to the coordinator with a recommendation. Address reports to the coordinator, not USER. When a reviewer names a defect, find and fix every other instance of that defect, and list them. In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.

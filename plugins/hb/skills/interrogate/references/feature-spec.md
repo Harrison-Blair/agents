@@ -52,7 +52,8 @@ Then give a table with one line for each agent: agent, model, and steps. USER is
 - **End state.** Where the work ends: local changes, a commit, a push, a pull request, or a merge.
 - **After the end.** The steps after the end of the work, for example an install or a release. If there are none, say so.
 - **Effective model.** Name the model of each agent. Name the inherited model when known. Mark unknown models as unknown. Bring meaningful model changes to USER as design decisions.
-- **Timing.** When each agent starts, which tasks run in parallel, and which tasks depend on others. Mark conditional work and state what starts it.
+- **Timing.** For each task, name its owner, expected result, and check. List only the prerequisites it needs to start. Identify each by task number and required result, or name the decision or external event. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
+- **Conditional work.** State what starts it. Include any read-only helpers a worker may start, their scope, and their share of the available agent slots.
 
 Fill in each standing answer from the request, the instructions, or the memory of USER. Mark each model that you chose by a rule as "pick of the planner". Ask only about missing choices that need USER in the last round.
 
