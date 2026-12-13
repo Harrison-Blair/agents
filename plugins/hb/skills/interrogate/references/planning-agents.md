@@ -11,7 +11,7 @@ Planning has this sequence:
 5. The last round shows the lists "Cases" and "Out of scope", and each new decision.
 6. You write the plan and ask for approval.
 
-Give each agent a model by the difficulty of its task, as the model rule of [orchestrate](../../orchestrate/SKILL.md#models) describes.
+Give each agent a model by the difficulty of its task, as the model rule of [coordinate](../../coordinate/SKILL.md#models) describes.
 
 ## Explorers and experimenters
 

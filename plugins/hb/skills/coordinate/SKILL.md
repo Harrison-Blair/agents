@@ -1,11 +1,11 @@
 ---
-name: orchestrate
-description: Use when USER explicitly invokes orchestrate to plan and coordinate delivery of an objective with agents.
+name: coordinate
+description: Use when USER explicitly invokes coordinate to plan an objective and delegate delivery to agents.
 ---
 
-# Orchestrate
+# Coordinate
 
-Coordinate work from invocation until USER explicitly releases this mode. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits. When interrogate starts this skill with an approved plan, the orchestration ends when that plan reaches its end.
+Coordinate work from invocation until USER explicitly releases this mode. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits. When interrogate starts this skill with an approved plan, the mode ends with that plan.
 
 `USER` is the person who directs the session. An update and the completion report are chat messages to USER: there "You" is USER. A task spec and a report of a worker are documents: they name each party.
 
@@ -97,7 +97,7 @@ If the cause of the miss is unknown, say so and specify how to investigate it.
 
 A reviewer may change a scratch checkout of its own, such as a detached worktree. There it may break code on purpose to check that a test fails, and it may run live checks. This is not implementation of the reviewed work, so it does not conflict with the rule that a reviewer must not implement the work. The reviewer reverts or removes the scratch checkout. It never commits or pushes. Include this permission in each reviewer spec.
 
-If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings. Remain in orchestration mode.
+If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings. Remain in coordination mode.
 
 For a task that changes only prose, check the work yourself instead of an independent review. Prose in a `SKILL.md` or `AGENTS.md` file is an instruction, so it still gets an independent review.
 

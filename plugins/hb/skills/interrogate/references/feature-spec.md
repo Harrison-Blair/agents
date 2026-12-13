@@ -96,7 +96,7 @@ After the consolidated plan, ask USER to choose one action. Keep these numbers.
 - For a short plan, use [Ask in rounds](../SKILL.md#ask-in-rounds). Present the actions once.
 - For a document pane, see [Plan approval](claude-code.md#plan-approval).
 
-1. **Approve: agents build it.** Read [orchestrate](../../orchestrate/SKILL.md) by its link. Start it with the approved plan. That orchestration ends when the plan reaches its end.
+1. **Approve: agents build it.** Read [coordinate](../../coordinate/SKILL.md) by its link. Start it with the approved plan. The mode ends with that plan.
 2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".
 3. **Approve and stop.** Keep the plan and start no work. Tell USER that no work is running.
 4. **Give feedback.** Get the feedback of USER. Revise the plan and present these actions again.

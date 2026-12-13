@@ -1,6 +1,6 @@
 # Claude Code document pane
 
-In Claude Code, the pane of the mod `sidecar` shows a document beside the chat. The Claude Code manifest of `hb` declares `sidecar` as a dependency. Use this file when the tool `mcp__sidecar__show` is available. The skills `interrogate` and `orchestrate` use it.
+In Claude Code, the pane of the mod `sidecar` shows a document beside the chat. The Claude Code manifest of `hb` declares `sidecar` as a dependency. Use this file when the tool `mcp__sidecar__show` is available. The skills `interrogate` and `coordinate` use it.
 
 ## Tools
 
