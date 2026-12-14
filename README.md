@@ -464,19 +464,24 @@ Limits:
 
 ### Band
 
-Sidecar shows unfinished tasks above the Claude Code prompt, in plan order.
-Each agent updates a Markdown file. Sidecar reads the files each second.
+Sidecar shows unfinished tasks in a frame above the Claude Code prompt, in plan
+order. Each agent updates a Markdown file. Sidecar reads the files each second.
 
 ```text
-Nested workspaces 1/2                              ▸ Show completed
-● Design the workspace placement fix               planner opus-5-5
+╭─ Tasks 1/3 ── Review notes 0/2 ──── ▸ Show completed ─╮
+│ ● Draw the task list             builder-1 sonnet-5-5 │
+│   ● Indented rows                builder-1 sonnet-5-5 │
+│ □ Review the mod                                      │
+╰───────────────────────────────────────────────────────╯
 ```
 
 Both views show the agent and model when the task includes them.
-Choose **Show completed** to see the full list in its original order.
-**Hide completed** returns to unfinished work.
-On a narrow terminal, the arrow alone switches views. When all tasks are done,
-the count stays until the agent reports completion and clears the list.
+**Show completed** is at the right end of the top line. Choose it to see the
+full list in its original order. **Hide completed** returns to unfinished work.
+A different list in view shows its unfinished work again. In a frame narrower
+than 34 columns, the arrow alone switches views. When all tasks are done, the
+frame keeps its top line with the count and its bottom line until the agent
+reports completion and clears the list.
 
 - The folder of the lists is `band` in the scratchpad directory of the
   session. Each session has its own folder, so a session shows only its own
@@ -498,7 +503,8 @@ the count stays until the agent reports completion and clears the list.
   before the last group) and the model. Each other note is the agent. Each
   column starts at the same cell in each row of the list. The longest value in
   each column sets its width across all rows in the current view, including
-  rows outside the scroll window. The two columns use at most half of the band.
+  rows outside the part that the frame shows. The two columns use at most half
+  of the width between the side borders.
   The agent column keeps its width up to half of that part, and it also gets
   the cells that the model column does not use. The model column gets the rest.
   A longer value ends with `…`.
@@ -520,7 +526,7 @@ the count stays until the agent reports completion and clears the list.
 - A plan can have a single task without opening the band. When an approved
   plan needs a list, the agent reuses the planning list or creates one with
   just the heading and the `plan:` line. Workers update the plan directly.
-- The command `/band` hides the band and the box above a permission prompt. It runs at
+- The command `/band` hides the band and the box above a dialog. It runs at
   once, also during a turn. Only you see its line: the agent does not get it.
   `/band` again shows the band. A list that the last read of the folder did not
   have also shows the band again: a new file, a file that gets its first task
@@ -539,24 +545,50 @@ the count stays until the agent reports completion and clears the list.
   no room for each name. Then it shows the first names that fit and `+n`. When
   the name in view is a hidden name, it takes the place of the last name that
   shows. `n` is the number of hidden lists. A press on `+n` puts the next hidden
-  list in view. In a narrow band, the name in view is cut more, so that the top
+  list in view. In a narrow frame, the name in view is cut more, so that the top
   line fits.
-- When a long list first appears, Sidecar brings the first task in progress
-  into view. Scroll the band with the wheel or focus it with `Ctrl+X Tab`
-  and use the scroll keys. Progress updates leave scrolling under your control.
+- A list that is longer than the frame shows a part of its rows that are not
+  hidden. The row in focus is the first row in progress. With no row in
+  progress, it is the first row that is not done. When each row is done, it is
+  the last row. When the frame has room, the part starts at most two rows above
+  the row in focus. A part that shows the last row and has lines left starts at
+  an earlier row. The line `↑ n more` shows when rows above are out of the part.
+  The line `↓ n more` shows when rows below are out of the part. It ends with
+  `, m in progress` when `m` of those rows are in progress. The two counts
+  count only rows that are not hidden. A small frame drops first the rows above
+  the row in focus, then `↑ n more`, then `↓ n more`, but it shows the row in
+  focus. The part follows the row in focus at each update of the list and at
+  each change of the list in view. Sidecar does not scroll the list, so the top
+  line with its names and **Show completed** stays on the screen. With **Show
+  completed**, a long list shows the part around the row in focus, and the done
+  rows out of the part are only in the counts. When Claude Code gives the band
+  fewer than 3 rows, the band draws no frame.
+
+```text
+╭─ Tasks 0/40 ─────────────────────── ▸ Show completed ─╮
+│ ↑ 22 more                                             │
+│ □ Task 23                                             │
+│ □ Task 24                                             │
+│ ● Task 25                          builder-1 opus-5-5 │
+│ □ Task 26                                             │
+│ ↓ 14 more                                             │
+╰───────────────────────────────────────────────────────╯
+```
 - With a docked document, the band stays in the chat column.
-- During a question (`AskUserQuestion`), Sidecar hides the task list.
-  A permission prompt still shows the task list in a box above the prompt.
-  Claude Code draws the rounded border and sets the width. The box has no
+- While a question dialog (the tool `AskUserQuestion`) or a permission prompt
+  is open, the frame above the prompt is not on screen. Then Sidecar shows the
+  list in view in a box above the dialog. Claude Code draws the rounded border
+  and sets the width. The box also lists the done rows. The box has no
   buttons, and it uses at most 12 rows: the 2 lines of the border, the line of
   the names, and 9 lines for the body. The rows have the colors and styles of
   the band. A row shows its text, two spaces, and its whole note, in place of
   the columns. A line is at most 39 cells. A row with a note is at most 79
   cells and uses 2 lines. The note shows whole, and the task text is cut with
   `…`. Only a note that is too long for the row is cut. The indent stops at 8
-  levels. The box keeps the first task in progress in view. Arrows count rows
-  above and below the visible tasks. Hiding or collapsing the band also hides
-  this box.
+  levels. The part of the rows follows the same rule as in the frame. Hiding or
+  collapsing the band also hides this box. Above a question dialog that is taller
+  than the room above the prompt, Claude Code cuts the box from its top line, and
+  each option of the dialog shows.
 
 ```text
 ╭──────────────────────────────────────────────────────────╮
@@ -599,13 +631,13 @@ Limits:
   edge.
 - Plan approval and the other dialogs of Claude Code, for example trust and MCP
   approval, are not tested. A confirmation that Claude Code draws as a question
-  dialog has no task box.
+  dialog shows the box too.
 - When another plugin also draws above the same dialog, Claude Code refuses
   both trees, and no box shows.
 - Not handled: the desktop app, VS Code, and mobile; a symbolic link as a list
   file; a list file larger than 4 MiB; a task text or a list name that starts
   with a combining mark: Claude Code refuses the band and the box
-  above a permission prompt.
+  above a dialog.
 
 In older versions of this repository, the ledger was a separate plugin
 `ledger`. A machine that installed it, from a clone or from GitHub, keeps that
