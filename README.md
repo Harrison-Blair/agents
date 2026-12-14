@@ -451,6 +451,12 @@ Limits:
   first click removes the row, and the second lands on the next one.
 - In tmux, Claude Code draws 256 colors unless `CLAUDE_CODE_TMUX_TRUECOLOR` is
   set, so the tint is the nearest color of that palette.
+- In a docked pane, a wheel scroll of the document can leave the first letter
+  of an earlier line in the first column of an empty line. The cause is in the
+  renderer of Claude Code, and the mod does not repair it. In a test with
+  Claude Code 2.1.346 in tmux at 160 x 45, 3 runs of 20 wheel steps on a
+  document of 121 lines gave 5 wrong frames of 20. The version with 5 tab lines,
+  before the one-line tab row, gave 3 of 20 in the same runs.
 - Not handled: edits and comments in the pane, document history, a button that
   removes a document from the list, a limit on the size of the list, an open
   selector that changes when a different session shows a document, and the
