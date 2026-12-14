@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, columnsOf, dialogOf, initialScroll, isListFile, labelOf, MARKS, namesOf, nextHidden, parse, planOf } from './list'
+import { byFile, columnsOf, dialogOf, isListFile, labelOf, MARKS, moreTexts, namesOf, nextHidden, parse, partOf, planOf } from './list'
 import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -93,7 +93,7 @@ async function readBand($: EngineInterface) {
 // The box above a dialog, or undefined with no list, a hidden band, or a collapsed band. Claude Code draws its round
 // border and gives it the width of the dialog. In the box, a Text is one line: Claude Code counts each Text as 1 row and
 // 1 more row for each 40 cells.
-async function dialogFrame($: EngineInterface, e: RenderInput<'Ask'>) {
+async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
   const path = await read($, listInView)
   const hide = await read($, hidden)
   if (hide !== null || isCollapsed || lists.length === 0) return undefined
@@ -126,8 +126,8 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'Ask'>) {
   )
 }
 
-// Keep the task context above permission prompts only.
-async function withFrame($: EngineInterface, e: RenderInput<'Ask'>, next: Next<'ui.render', RenderInput<'Ask'>>) {
+// The box above the question dialog and above a permission prompt, then the dialog.
+async function withFrame<C extends 'AskUserQuestion' | 'Ask'>($: EngineInterface, e: RenderInput<C>, next: Next<'ui.render', RenderInput<C>>) {
   const frame = await dialogFrame($, e)
   if (!frame) return next(e)
   const { Box } = $.ui.resolve(e)
@@ -137,15 +137,19 @@ async function withFrame($: EngineInterface, e: RenderInput<'Ask'>, next: Next<'
 // The elements of the band that its draw uses.
 type Parts = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
 
-// The names of the top line of the band: a Button for each name that shows, the name in view in bold, and `+n` for the
-// hidden names. A press puts that list in view.
+// The columns of the top line that are not names: "╭─ " before the names, at least " ── " between the names and the
+// control, and " ─╮" after the control.
+const TOP_FRAME = 3 + 4 + 3
+
+// The top line of the frame: a Button for each name that shows, the name in view in bold, and `+n` for the hidden
+// names, then the line, the control "Show completed" or "Hide completed", and the corner. A press on a name puts that
+// list in view. Below 34 columns, the control is its arrow alone.
 function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: number, columns: number) {
-  // Leave enough room for the name, its count, and the list switcher.
   const arrow = expanded ? '▾' : '▸'
   const toggle = columns < 34 ? arrow : arrow + (expanded ? ' Hide completed' : ' Show completed')
-  const { shown, hidden, labels } = namesOf(lists.map(labelOf), index, columns - toggle.length - 1)
+  const { shown, hidden, labels } = namesOf(lists.map(labelOf), index, columns - TOP_FRAME - toggle.length)
   const show = (to: string) => update($, listInView, () => to)
-  const top: RenderChildren[] = []
+  const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
   shown.forEach((at, place) => {
     const one = lists[at] as List
     if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
@@ -159,14 +163,32 @@ function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: numb
     top.push(<Text key="gap more" color="subtle"> ── </Text>)
     top.push(<Button key="+more" plain label={`+${hidden}`} dimColor onPress={() => show((lists[nextHidden(lists.length, shown, index)] as List).path)} />)
   }
-  top.push(<Box key="space" flexGrow={1} width={0} />)
+  top.push(<Text key="fill start" color="subtle"> </Text>)
+  top.push(
+    <Box key="fill" flexGrow={1} width={0} height={1} overflow="hidden">
+      <Text color="subtle">{'─'.repeat(columns)}</Text>
+    </Box>,
+  )
+  top.push(<Text key="fill end" color="subtle"> </Text>)
   top.push(
     <Button key="completed" plain label={toggle} dimColor onPress={() => {
       expanded = !expanded
       $.ui.invalidate('ui.render')
     }} />,
   )
+  top.push(<Text key="corner end" color="subtle"> ─╮</Text>)
   return top
+}
+
+// A line of the body between the two side borders. A Box that grows starts at width 0, so it takes only the free columns.
+function side({ Box, Text }: Parts, columns: number, key: string, child: RenderChildren) {
+  return (
+    <Box key={key} width={columns}>
+      <Text color="subtle">│ </Text>
+      <Box flexGrow={1} width={0}>{child}</Box>
+      <Text color="subtle"> │</Text>
+    </Box>
+  )
 }
 
 // The widths in cells of the agent column and of the model column of a list.
@@ -202,20 +224,33 @@ function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widt
         {blankOf(parts, width)}
       </Box>
     )
-  return (
-    <Box key={`task-${at}`} width={columns}>
-      <Text key="mark" bold={bold}>
-        {'  '.repeat(row.level)}
-        <Text color={color} bold={bold}>{glyph}</Text>{' '}
-      </Text>
-      <Box key="text" flexGrow={1} width={0}>
-        <Text wrap="truncate" {...style}>{row.text}</Text>
-        {blankOf(parts, columns)}
-      </Box>
-      {column('agent', row.agent, widths.agent)}
-      {column('model', row.model, widths.model)}
-    </Box>
-  )
+  return side(parts, columns, `row ${at}`, [
+    <Text key="mark" bold={bold}>
+      {'  '.repeat(row.level)}
+      <Text color={color} bold={bold}>{glyph}</Text>{' '}
+    </Text>,
+    <Box key="text" flexGrow={1} width={0}>
+      <Text wrap="truncate" {...style}>{row.text}</Text>
+      {blankOf(parts, columns)}
+    </Box>,
+    column('agent', row.agent, widths.agent),
+    column('model', row.model, widths.model),
+  ])
+}
+
+// The body of the band: the part of the rows that are not hidden that fits in `lines` lines, with the lines `↑ n more`
+// and `↓ n more`. The two counts count only the rows that are not hidden.
+function bodyOf(parts: Parts, rows: Row[], lines: number, columns: number) {
+  const { Text } = parts
+  const part = partOf(rows.map(row => row.mark), lines)
+  const more = moreTexts(part)
+  // The widths come from each row that is not hidden, also the rows out of the part. 4 columns are the borders.
+  const widths = columnsOf(rows, columns - 4)
+  const body: RenderChildren[] = []
+  if (more.up !== '') body.push(side(parts, columns, 'up', <Text wrap="truncate">{more.up}</Text>))
+  rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(parts, columns, row, part.start + at, widths)))
+  if (more.down !== '') body.push(side(parts, columns, 'down', <Text wrap="truncate">{more.down}</Text>))
+  return body
 }
 
 // The band step of `session.start`. The entry module calls it after `next`.
@@ -239,38 +274,33 @@ export async function loadBand($: EngineInterface) {
 export function registerBand(on: On) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     isCollapsed = e.props.isCollapsed
+    // The top line and the bottom line take 2 lines. The rest is the body.
+    const lines = e.props.maxRows - 2
     // The draw reads the view and the hide first. After those waits, it looks at the lists: a read can change them during a wait.
     const path = await read($, listInView)
     const hide = await read($, hidden)
-    if (hide !== null || e.props.hasSurvey || lists.length === 0 || e.props.maxRows < 2) return next(e)
+    if (hide !== null || e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
     const parts = $.ui.resolve(e)
-    const { Box } = parts
+    const { Box, Text } = parts
     const columns = e.props.bodyColumns
     const index = Math.max(0, lists.findIndex(one => one.path === path))
     const list = lists[index] as List
-    const first = shownPath !== list.path
-    if (first) {
+    if (shownPath !== list.path) {
       shownPath = list.path
       expanded = false
     }
     const rows = expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
-    const widths = columnsOf(rows, columns)
-    // Claude Code scrolls the entire tree. Reveal active work once after the first draw of a list.
-    // Updates of that list then leave the person's scroll position alone.
-    const to = first && initialScroll(rows, e.props.maxRows)
-    if (to) {
-      $.clock.after(50, () => {
-        if (shownPath === list.path && !expanded) return $.ui.scroll({ in: e.requestId, to })
-      })
-    }
     return (
       <Box flexDirection="column" width={columns}>
         <Box key="top" width={columns}>{topLineOf($, parts, index, columns)}</Box>
-        {rows.map((row, at) => rowOf(parts, columns, row, at, widths))}
+        {bodyOf(parts, rows, lines, columns)}
+        <Text key="bottom" color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
       </Box>
     )
   })
 
+  // The box above the question dialog and above a permission prompt.
+  on('ui.render', { component: 'AskUserQuestion' }, withFrame)
   on('ui.render', { component: 'Ask' }, withFrame)
 
   // /band hides the band and the frame above a dialog, or shows them again. With no list, with an argument, or while

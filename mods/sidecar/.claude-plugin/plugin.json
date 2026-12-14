@@ -1,6 +1,6 @@
 {
   "name": "sidecar",
-  "description": "Show plans and long documents in compact tabs beside the chat and unfinished tasks above the prompt",
+  "description": "Show plans and long documents in tabs beside the chat and unfinished tasks above the prompt",
   "author": {
     "name": "Harrison Blair"
   },

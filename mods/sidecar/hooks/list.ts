@@ -170,15 +170,9 @@ export function planTasks(text: string) {
   return { tasks: rows.length, open: rows.filter(row => row.mark !== 'done').length }
 }
 
-// The header takes one line. If the list overflows, start at the first task in progress or the top of the list.
-export function initialScroll(rows: Row[], maxRows: number) {
-  if (rows.length + 1 <= maxRows) return undefined
-  const doing = rows.findIndex(row => row.mark === 'doing')
-  return doing < 0 ? 'start' : { key: `task-${doing}` }
-}
-
-// The widths of the agent and model columns use all rows in the current view, including rows outside the scroll window.
-// The two columns and the 1 cell between them use at most half of the available width.
+// The widths in cells of the agent column and of the model column of the band, from each row that is not hidden, also
+// the rows outside the part that the band shows. `inner` is the width between the borders. The two columns and the
+// 1 cell between them use at most half of it.
 // The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
 // The model column gets the rest. A list with no model has no model column and no cell between the columns.
 export function columnsOf(rows: Row[], inner: number) {
@@ -275,7 +269,7 @@ export function nextHidden(count: number, shown: number[], view: number) {
   return hidden.find(index => index > view) ?? hidden[0] ?? view
 }
 
-// The part of a long list that the permission prompt shows: the first row, the row after the last row,
+// The part of a long list that the band and the box above a dialog show: the first row, the row after the last row,
 // the line `↑ n more` (up > 0), and the line `↓ n more, m in progress` (down > 0).
 type Part = { start: number; end: number; up: number; down: number; doing: number }
 
@@ -299,7 +293,7 @@ function focusOf(marks: Mark[]) {
 
 // The part of the rows that a body of `lines` lines shows. A row uses the lines that `costs` gives, else 1 line.
 // The lines `↑ n more` and `↓ n more` use 1 line each.
-function partOf(marks: Mark[], lines: number, costs: number[]): Part {
+export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part {
   const count = marks.length
   const cost = (from: number, to: number) => costIn(marks, costs, from, to)
   // The end of the rows from `start` that fit in `room` lines.
@@ -348,7 +342,7 @@ function partOf(marks: Mark[], lines: number, costs: number[]): Part {
 }
 
 // The texts of the lines `↑ n more` and `↓ n more, m in progress` of a part: '' for a line that the part does not have.
-function moreTexts(part: Part) {
+export function moreTexts(part: Part) {
   return {
     up: part.up > 0 ? `↑ ${part.up} more` : '',
     down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}` : '',
