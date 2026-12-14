@@ -3079,3 +3079,21 @@ test('C34: 37 columns, the same two lists: the counts and +1 need 1 cell more th
   expect((await frameOf(ui, 37))[0]).toBe(`╭─ Tasks 38/40 ── +1 ${'─'.repeat(11)} ▸ ─╮`)
   await ui.unmount()
 })
+
+test('C34: 38 and 39 columns, the same two lists: the whole control would leave no character of the name in view, so the control is the arrow alone', async ($, on) => {
+  twoLists(on, thirtyEightDone())
+  await started($)
+  for (const [columns, fill] of [[38, 12], [39, 13]] as const) {
+    const ui = await $.ui.mount(band(8, columns))
+    expect((await frameOf(ui, columns))[0]).toBe(`╭─ Tasks 38/40 ── +1 ${'─'.repeat(fill)} ▸ ─╮`)
+    await ui.unmount()
+  }
+})
+
+test('C34: 40 columns, the same two lists: the whole control leaves "T…" of the name in view and shows', async ($, on) => {
+  twoLists(on, thirtyEightDone())
+  await started($)
+  const ui = await $.ui.mount(band(8, 40))
+  expect((await frameOf(ui, 40))[0]).toBe('╭─ T… 38/40 ── +1 ── ▸ Show completed ─╮')
+  await ui.unmount()
+})

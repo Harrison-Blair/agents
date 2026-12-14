@@ -143,13 +143,17 @@ const TOP_FRAME = 3 + 4 + 3
 
 // The top line of the frame: a Button for each name that shows, the name in view in bold, and `+n` for the hidden
 // names, then the line, the control "Show completed" or "Hide completed", and the corner. A press on a name puts that
-// list in view. The control is its arrow alone below 34 columns, and when the top line with the whole control is wider
-// than the frame: the names with their counts and `+n` cannot be cut more than to the counts.
+// list in view. The control is its arrow alone below 34 columns, when the top line with the whole control is wider than
+// the frame (the names with their counts and `+n` cannot be cut more than to the counts), and when the whole control
+// leaves no character of the name in view: the name is cut to nothing or to "…" alone.
 function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: number, columns: number) {
   const arrow = expanded ? '▾' : '▸'
   const whole = arrow + (expanded ? ' Hide completed' : ' Show completed')
   const namesFor = (control: string) => namesOf(lists.map(labelOf), index, columns - TOP_FRAME - control.length)
-  const fits = columns >= 34 && namesCells(namesFor(whole)) <= columns - TOP_FRAME - whole.length
+  const names = namesFor(whole)
+  const label = names.labels[index] as string
+  const name = label.slice(0, label.lastIndexOf(' '))
+  const fits = columns >= 34 && namesCells(names) <= columns - TOP_FRAME - whole.length && name !== '' && name !== '…'
   const toggle = fits ? whole : arrow
   const { shown, hidden, labels } = namesFor(toggle)
   const show = (to: string) => update($, listInView, () => to)
