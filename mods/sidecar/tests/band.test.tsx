@@ -3031,3 +3031,51 @@ test('C32: 40 rows, the 20 even rows done and hidden, the part in the middle: �
   expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(['↑ 8 more', '□ Task 17', '□ Task 19', '● Task 21', '↓ 9 more'].map(line => sideOf(line, 56)))
   await ui.unmount()
 })
+
+// Two lists at the width of the control limit: "Tasks" with 40 rows, in view, and "Review notes".
+function twoLists(on: On, marks: Record<number, string>) {
+  return engine(on, { [`${BAND}/a.md`]: rowsUpTo(40, marks), [`${BAND}/b.md`]: REVIEW })
+}
+const thirtyEightDone = () => {
+  const marks: Record<number, string> = { 39: '~' }
+  for (let n = 1; n <= 38; n++) marks[n] = 'x'
+  return marks
+}
+
+test('C34: 34 columns, two lists, 38 of 40 rows done: the top line has 34 cells with the name, the count, +1, the arrow alone, and both corners', async ($, on) => {
+  twoLists(on, thirtyEightDone())
+  await started($)
+  const ui = await $.ui.mount(band(8, 34))
+  const lines = await frameOf(ui, 34)
+  expect(lines).toEqual([`╭─ Tasks 38/40 ── +1 ${'─'.repeat(8)} ▸ ─╮`, sideOf('● Task 39', 34), sideOf('□ Task 40', 34), bottomOf(34)])
+  expect(lines.map(line => cells(line))).toEqual([34, 34, 34, 34])
+  await ui.unmount()
+})
+
+test('C34: 34 columns, the same two lists with 40 open rows and a full body: at most maxRows lines, and the last is the bottom border', async ($, on) => {
+  twoLists(on, { 39: '~' })
+  await started($)
+  const ui = await $.ui.mount(band(8, 34))
+  const lines = await frameOf(ui, 34)
+  expect(lines[0]).toBe(`╭─ Tasks 0/40 ── +1 ${'─'.repeat(9)} ▸ ─╮`)
+  expect(lines.length).toBeLessThanOrEqual(8)
+  expect(lines.at(-1)).toBe(bottomOf(34))
+  expect(lines.every(line => cells(line) === 34)).toBe(true)
+  await ui.unmount()
+})
+
+test('C34: 33 columns, the same two lists: the same form of the top line', async ($, on) => {
+  twoLists(on, thirtyEightDone())
+  await started($)
+  const ui = await $.ui.mount(band(8, 33))
+  expect(await frameOf(ui, 33)).toEqual([`╭─ Tasks 38/40 ── +1 ${'─'.repeat(7)} ▸ ─╮`, sideOf('● Task 39', 33), sideOf('□ Task 40', 33), bottomOf(33)])
+  await ui.unmount()
+})
+
+test('C34: 37 columns, the same two lists: the counts and +1 need 1 cell more than the whole control leaves, so the control is the arrow alone', async ($, on) => {
+  twoLists(on, thirtyEightDone())
+  await started($)
+  const ui = await $.ui.mount(band(8, 37))
+  expect((await frameOf(ui, 37))[0]).toBe(`╭─ Tasks 38/40 ── +1 ${'─'.repeat(11)} ▸ ─╮`)
+  await ui.unmount()
+})
