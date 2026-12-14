@@ -479,7 +479,8 @@ Both views show the agent and model when the task includes them.
 **Show completed** is at the right end of the top line. Choose it to see the
 full list in its original order. **Hide completed** returns to unfinished work.
 A different list in view shows its unfinished work again. In a frame narrower
-than 34 columns, the arrow alone switches views. When all tasks are done, the
+than 34 columns, and when the top line with the whole control is wider than the
+frame, the arrow alone switches views. When all tasks are done, the
 frame keeps its top line with the count and its bottom line until the agent
 reports completion and clears the list.
 

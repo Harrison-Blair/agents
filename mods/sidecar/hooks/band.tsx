@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, columnsOf, dialogOf, isListFile, labelOf, MARKS, moreTexts, namesOf, nextHidden, parse, partOf, planOf } from './list'
+import { byFile, columnsOf, dialogOf, isListFile, labelOf, MARKS, moreTexts, namesCells, namesOf, nextHidden, parse, partOf, planOf } from './list'
 import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -143,11 +143,15 @@ const TOP_FRAME = 3 + 4 + 3
 
 // The top line of the frame: a Button for each name that shows, the name in view in bold, and `+n` for the hidden
 // names, then the line, the control "Show completed" or "Hide completed", and the corner. A press on a name puts that
-// list in view. Below 34 columns, the control is its arrow alone.
+// list in view. The control is its arrow alone below 34 columns, and when the top line with the whole control is wider
+// than the frame: the names with their counts and `+n` cannot be cut more than to the counts.
 function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: number, columns: number) {
   const arrow = expanded ? '▾' : '▸'
-  const toggle = columns < 34 ? arrow : arrow + (expanded ? ' Hide completed' : ' Show completed')
-  const { shown, hidden, labels } = namesOf(lists.map(labelOf), index, columns - TOP_FRAME - toggle.length)
+  const whole = arrow + (expanded ? ' Hide completed' : ' Show completed')
+  const namesFor = (control: string) => namesOf(lists.map(labelOf), index, columns - TOP_FRAME - control.length)
+  const fits = columns >= 34 && namesCells(namesFor(whole)) <= columns - TOP_FRAME - whole.length
+  const toggle = fits ? whole : arrow
+  const { shown, hidden, labels } = namesFor(toggle)
   const show = (to: string) => update($, listInView, () => to)
   const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
   shown.forEach((at, place) => {

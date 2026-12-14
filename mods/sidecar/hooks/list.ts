@@ -263,6 +263,12 @@ export function namesOf(labels: string[], view: number, columns: number) {
   return { shown: [view], hidden, labels: cut }
 }
 
+// The cells of the names that `namesOf` gives: the labels that show, the gaps between them, and `+n`.
+export function namesCells({ shown, hidden, labels }: { shown: number[]; hidden: number; labels: string[] }) {
+  return shown.reduce((sum, index) => sum + cellsOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
+    (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0)
+}
+
 // The list that a press on `+n` puts in view: the first hidden list after the list in view, else the first hidden list.
 export function nextHidden(count: number, shown: number[], view: number) {
   const hidden = [...Array(count).keys()].filter(index => !shown.includes(index))
