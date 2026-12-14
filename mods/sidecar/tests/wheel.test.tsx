@@ -168,3 +168,19 @@ test('a resize adds and removes only the overflow track, moving the tab targets 
   expect(await geometry()).toEqual([3, 3, 19, 3])
   await ui.unmount()
 })
+
+test('at 47 columns with 3 tabs, the row shows 1 tab and the bar, and the wheel over the tab lines moves the row by one tab', async ($, on) => {
+  const files = docsOf(3)
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(pane(47))
+  await ui.post({ rows: 40 }, { in: 'pane-ruler' })
+  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  expect([await row(), (await partsOf(ui)).tabRow?.props?.height]).toEqual([['Doc 2'], 4])
+  // The line of the titles (row 2) and the top border (row 1): the row moves by one tab, and the document stays at its top.
+  for (const [at, shown] of [[2, 'Doc 1'], [1, 'Doc 0']] as const) {
+    await wheelAt($, -1, at)
+    expect([at, await row(), await topOf(ui)]).toEqual([at, [shown], 0])
+  }
+  await ui.unmount()
+})

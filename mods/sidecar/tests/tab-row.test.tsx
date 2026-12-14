@@ -387,28 +387,29 @@ async function dragAt(ui: Mount, points: [number, number][]) {
 test('a drag moves a tab: the tabs change places while the pointer moves, and the order stays after the release', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
+  // A person drags a tab by its title: each press and move is on the line of the titles (row 1).
   // To the right, one place at a time. The press shows the tab.
-  await pointer({ type: 'down', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'down', x: titleX(0), y: 1, button: 'left', in: 'tab-row' })
   expect(await inView(ui)).toEqual(['Doc 0'])
-  await pointer({ type: 'move', x: titleX(0) + 15, y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(0) + 15, y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  await pointer({ type: 'move', x: titleX(1), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(1), y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 0', 'Doc 2', 'Doc 3'])
-  await pointer({ type: 'move', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(2), y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
-  await pointer({ type: 'up', x: titleX(2), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'up', x: titleX(2), y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
   // A move after the release moves nothing.
-  await pointer({ type: 'move', x: titleX(0), y: 0, button: 'left', in: 'tab-row' })
+  await pointer({ type: 'move', x: titleX(0), y: 1, button: 'left', in: 'tab-row' })
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
   // To the left, over two places in one move.
-  await dragAt(ui, [[titleX(3), 0], [titleX(1), 0]])
+  await dragAt(ui, [[titleX(3), 1], [titleX(1), 1]])
   expect(await row()).toEqual(['Doc 1', 'Doc 3', 'Doc 2', 'Doc 0'])
   // Back to the start place: the old order.
-  await dragAt(ui, [[titleX(1), 0], [titleX(3), 0], [titleX(1), 0]])
+  await dragAt(ui, [[titleX(1), 1], [titleX(3), 1], [titleX(1), 1]])
   expect(await row()).toEqual(['Doc 1', 'Doc 3', 'Doc 2', 'Doc 0'])
   // A press with no move shows the tab and moves nothing.
-  await dragAt(ui, [[titleX(2), 0]])
+  await dragAt(ui, [[titleX(2), 1]])
   expect(await row()).toEqual(['Doc 1', 'Doc 3', 'Doc 2', 'Doc 0'])
   expect(await inView(ui)).toEqual(['Doc 2'])
   await ui.unmount()
