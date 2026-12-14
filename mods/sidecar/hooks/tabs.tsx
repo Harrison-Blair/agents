@@ -40,8 +40,10 @@ function sizesOf({ tabs, first, count, room, columns }: Props) {
 type Sizes = ReturnType<typeof sizesOf>
 
 // The part of the tab row at a cell: "+", the title or the close mark of a tab, or nothing.
+// The three lines of the tabs start below the bar, when it shows.
 function partAt({ tabs, room }: Props, { span, hasBar }: Sizes, x: number, y: number) {
-  if (y !== (hasBar ? 1 : 0)) return undefined
+  const top = hasBar ? 1 : 0
+  if (y < top || y > top + 2) return undefined
   if (x >= 1 && x < START - 1) return { part: 'pick', path: PLUS }
   const index = Math.floor((x - START) / span)
   const tab = x >= START ? tabs[index] : undefined
@@ -73,7 +75,7 @@ function down(surface: ClientSurface<State>, props: Props, sizes: Sizes, e: { x:
   }
   const at = partAt(props, sizes, e.x, e.y)
   if (!at) return
-  // Only the title area starts a drag. After a press on "+" or on a close mark no move posts, so no move
+  // Only a title or a border starts a drag. After a press on "+" or on a close mark no move posts, so no move
   // post can replace the press.
   if (at.part !== 'show') return surface.post({ press: at.part, path: at.path })
   const number = drags + 1
@@ -101,7 +103,7 @@ function listen(surface: ClientSurface<State>, props: Props, sizes: Sizes) {
   })
 }
 
-// Each separator and each close mark is dim. The title in view ("+" with the selector) is bright, bold, and underlined,
+// Each border and each close mark is dim. The title in view ("+" with the selector) is bright, bold, and underlined,
 // and each other title is dim. The title that the keys chose has the accent color in the place of either.
 function titleStyle(path: string, { view, mark }: Props) {
   const color = path === mark ? ACCENT : path === view ? BRIGHT : undefined
@@ -123,12 +125,26 @@ function barRow({ Box, Text }: ClientElements, { track, thumb, thumbAt }: Sizes)
   )
 }
 
+// The top line of the tabs.
+function topLine({ Box, Text }: ClientElements, { tabs, room }: Props) {
+  return (
+    <Box>
+      <Text> </Text>
+      <Text dimColor>╭───╮ </Text>
+      {tabs.map(tab => (
+        <Text key={tab.path} dimColor>{`╭${'─'.repeat(room + 4)}╮ `}</Text>
+      ))}
+    </Box>
+  )
+}
+
 // The line of the titles: "+", then the title and the close mark of each tab. `isHover` names the part under the pointer.
 function titleLine({ Box, Text }: ClientElements, props: Props, isHover: (part: string, path: string) => boolean) {
   const { tabs, room } = props
   return (
     <Box>
-      <Text>  </Text>
+      <Text> </Text>
+      <Text dimColor>│</Text>
       <Text backgroundColor={isHover('pick', PLUS) ? HIGHLIGHT : undefined}>
         {' '}
         <Text {...titleStyle(PLUS, props)} backgroundColor={isHover('pick', PLUS) ? HIGHLIGHT : undefined}>
@@ -136,7 +152,7 @@ function titleLine({ Box, Text }: ClientElements, props: Props, isHover: (part: 
         </Text>
         {' '}
       </Text>
-      <Text>  </Text>
+      <Text dimColor>│ </Text>
       {tabs.map(tab => (
         <Box key={tab.path}>
           <Text dimColor>│ </Text>
@@ -147,15 +163,34 @@ function titleLine({ Box, Text }: ClientElements, props: Props, isHover: (part: 
           </Box>
           <Text> </Text>
           <Text dimColor backgroundColor={isHover('close', tab.path) ? HIGHLIGHT : undefined}>✕</Text>
-          <Text>   </Text>
+          <Text dimColor> │ </Text>
         </Box>
       ))}
     </Box>
   )
 }
 
-// The "+" tab is first. Each document gets a separator, its title room, the close mark and padding.
-// A press on the title area shows the tab, on "✕" closes it, and on "+" opens the selector.
+// The bottom line: open below the tab in view ("+" with the selector), closed below each other tab.
+function bottomLine({ Text }: ClientElements, { tabs, room, columns, view }: Props, { span }: Sizes) {
+  const isPicking = view === PLUS
+  const rest = Math.max(0, columns - START - tabs.length * span)
+  return (
+    <Text dimColor>
+      {[
+        '─',
+        isPicking ? '╯   ╰' : '┴───┴',
+        '─',
+        ...tabs.map(tab => `${tab.path === view ? `╯${' '.repeat(room + 4)}╰` : `┴${'─'.repeat(room + 4)}┴`}─`),
+        '─'.repeat(rest),
+      ].join('')}
+    </Text>
+  )
+}
+
+// The tab row: the bar when the tabs do not fit, then the three lines of the tabs.
+// The "+" tab is always first. Each document tab is the title room and six columns: "│ ", the title, " ✕ │".
+// One column follows each tab. The module counts no text width: Claude Code cuts each title in its box.
+// A press on a title or a border shows the tab, a press on "✕" closes it, a press on "+" opens the selector.
 // The bar above the tabs shows only when the tabs do not fit. It moves the row by whole tabs.
 // A drag of a title moves the tab. Each move posts the dragged path and the place of the pointer in the whole list,
 // read from the column only and kept between the first and the last tab of the row. The hook has the true list and
@@ -173,7 +208,9 @@ const Tabs: ClientModule<Props, State> = (props, surface) => {
   return (
     <Box flexDirection="column">
       {sizes.hasBar && barRow(surface.elements, sizes)}
+      {topLine(surface.elements, props)}
       {titleLine(surface.elements, props, isHover)}
+      {bottomLine(surface.elements, props, sizes)}
     </Box>
   )
 }

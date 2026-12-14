@@ -250,15 +250,20 @@ their order. A tab with another title shows its document as Markdown.
   in view, the pane also reads its file each second, so a change by a different
   program or session shows within 1 second. A file that cannot be read keeps
   its last text.
-- Tabs share a single row. The current title is bright, bold and underlined.
-  Other titles, separators and close marks are dim. The pointer highlights the
-  title of a tab. The tabs in the row share the row in equal parts, and the
-  row shows at most 4 tabs. A title has room for at least 12 columns: when 4
-  tabs give less, the row shows 3 tabs, then 2, then 1. A pane of 94 columns
-  gives a title room of 77 columns to 1 tab, 35 to 2 tabs, 21 to 3 tabs, and
-  14 to 4 tabs. A pane of 71 columns shows at most 3 tabs. A title that fits is
-  in the center of its room. A title that does not fit ends with `…`. A
-  Chinese, Japanese, or Korean character and most emoji use two columns.
+- The tabs look like the tabs of a browser, in 3 lines: the top border of each
+  tab, the titles between their side borders, and a line below the tabs. The
+  line is open below the tab in view, or below `+` while the selector is in
+  view. With no open tab, the 3 lines show `+` alone. A click on a title or a
+  border of a tab shows that tab. The current title is bright, bold and
+  underlined. Other titles, each border, each close mark, and the line below the
+  tabs are dim. The pointer highlights the title of a tab. The tabs in the row
+  share the row in equal parts, and the row shows at most 4 tabs. A title has
+  room for at least 12 columns: when 4 tabs give less, the row shows 3 tabs,
+  then 2, then 1. A pane of 94 columns gives a title room of 77 columns to 1
+  tab, 35 to 2 tabs, 21 to 3 tabs, and 14 to 4 tabs. A pane of 71 columns shows
+  at most 3 tabs. A title that fits is in the center of its room. A title that
+  does not fit ends with `…`. A Chinese, Japanese, or Korean character and most
+  emoji use two columns.
 - When more tabs are open than the row shows, a scroll bar above the tabs
   shows which part of the row is in view: a thin line, with a heavy line for
   the part in view. The row always shows one tab. In a pane that is too narrow
@@ -268,19 +273,20 @@ their order. A tab with another title shows its document as Markdown.
   its place. These tabs come into the row by themselves: a new tab, the tab
   that the keys choose (also the first one, at the first Tab), the tab that
   comes into view after a close, and the tab in view after a continue, a
-  resume, `/sidecar`, or a change of the terminal width. The bar takes no space
-  when all tabs fit.
-- When more tabs are open than the row shows, the wheel over the tabs or their
-  bar moves one tab per step. It stops at the first and the last tab.
-  When all tabs fit, the wheel there moves the document. Below the tab area, the
-  wheel and the scroll keys move the document.
-- Each tab has a close mark `✕` after its title. The pointer highlights the
-  mark and the title separately. A click on the mark closes only that tab, and
-  the file stays on disk. When the tab in view closes, the tab on its right
-  comes into view, else the tab on its left. The close of the last tab closes
-  the pane. While the selector is in view, a close keeps the selector in view:
-  the closed document joins the list at its place, and the pane stays open
-  also after the close of the last tab.
+  resume, `/sidecar`, or a change of the terminal width. The bar is a 4th line,
+  above the 3 lines of the tabs. It takes no space when all tabs fit.
+- When more tabs are open than the row shows, the wheel over the 3 lines of the
+  tabs or over their bar moves one tab per step. It stops at the first and the
+  last tab. When all tabs fit, the wheel there moves the document. Below the tab
+  area, the wheel and the scroll keys move the document.
+- Each tab has a close mark `✕` after its title. The pointer highlights the mark
+  and the title separately. A click on the mark, or in its column on the top
+  border or the line below, closes only that tab, and the file stays on disk.
+  When the tab in view closes, the tab on its right comes into view, else the
+  tab on its left. The close of the last tab closes the pane. While the selector
+  is in view, a close keeps the selector in view: the closed document joins the
+  list at its place, and the pane stays open also after the close of the last
+  tab.
 - A drag of a title moves its tab. The press shows the tab, and the tabs change
   places while the pointer moves, so the row shows the order that you get. The
   column of the pointer chooses the place, also when the pointer is above or

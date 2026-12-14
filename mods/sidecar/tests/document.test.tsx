@@ -54,9 +54,9 @@ test('the tab area stays at the first rows of the pane, and the document moves b
   for (const top of [0, 30]) {
     await scroll($, top)
     const { tabRow, cut, document, rest } = await partsOf(ui)
-    // The tab area is the first part of the pane: one row for all the tabs.
-    expect(tabRow?.props).toEqual({ height: 1, paddingLeft: 1 })
-    expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 1 })
+    // The tab area is the first part of the pane: the 3 lines of the tabs.
+    expect(tabRow?.props).toEqual({ height: 3, paddingLeft: 1 })
+    expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 3 })
     // The document shows in the 15 rows below the tab area, from the row `top`.
     expect(cut?.props).toMatchObject({ overflow: 'hidden', height: 15 })
     // The document is one section: one part, with mermaid-render's drawing and the ruler of the part.
@@ -65,7 +65,7 @@ test('the tab area stays at the first rows of the pane, and the document moves b
     // One more row than the window: Claude Code then sends an arrow key as a scroll step.
     expect(rest[0]).toEqual({ type: 'Box', props: { height: 1 } })
     // The scroll bar is beside the document: from the first row below the tab area to the last row of the pane.
-    expect(rest[1]?.props).toMatchObject({ position: 'absolute', top: 1, right: 0, width: 1 })
+    expect(rest[1]?.props).toMatchObject({ position: 'absolute', top: 3, right: 0, width: 1 })
     expect(rest[1]?.children?.[0]?.props).toMatchObject({ key: 'pane-bar', height: 15 })
   }
   // The window of Claude Code did not move.
@@ -85,14 +85,14 @@ test('the wheel, the page keys, Home, and End move the document', async ($, on) 
     ['wheel', 25, 28],
     // An arrow key asks for one row.
     ['key', 1, 29],
-    // A page key asks for the 16 rows of the window.
-    ['key', 16, 42],
-    // End asks for all 17 rows of the pane.
-    ['key', 17, 81],
+    // A page key asks for the 18 rows of the window.
+    ['key', 18, 42],
+    // End asks for all 19 rows of the pane.
+    ['key', 19, 81],
     ['wheel', 5, 81],
-    ['key', -16, 68],
+    ['key', -18, 68],
     // Home.
-    ['key', -17, 0],
+    ['key', -19, 0],
     ['key', -1, 0],
   ] as const) {
     await scroll($, by, from)
