@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { register } from '../hooks/register.tsx'
-import { FOLDER, PLAN, NOTES, pane, show, engine, textOf, linesOf, labelsOf, pressAt, press, START, THIRD, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, fourTabs, titleX } from './helpers'
+import { FOLDER, PLAN, NOTES, pane, show, engine, textOf, linesOf, labelsOf, pressAt, press, START, THIRD, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, fourTabs, titleX, partsOf, docsOf, titlesOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
 
 // The mobile app and VS Code have no `Client` element. They draw an empty Box for it.
@@ -26,15 +26,38 @@ test('each document has a tab, and a press shows that document', async ($, on) =
   const ui = await $.ui.mount(pane(60))
   // The "+" tab is the first tab. Each tab has its title and its close mark.
   expect(await labelsOf(ui)).toEqual(['+', 'Plan', '✕', 'Notes', '✕'])
-  const lines = await linesOf(ui)
-  expect(lines.map(line => line.columns)).toEqual([57])
-  expect(lines[0]?.parts.map(part => part.text)).toEqual([
-    '  ', ' ', '+', ' ', '  ', '│ ', 'Plan', ' ', '✕', '   ', '│ ', 'Notes', ' ', '✕', '   ',
-  ])
+  const texts = async (line: number) => (await linesOf(ui))[line]?.parts.map(part => part.text)
+  // The two tabs share the 57 columns of the document. After the "+" tab and its two columns (7), each tab has 25
+  // columns: a title room of 18, 6 columns of borders, spaces, and close mark, and one column after it.
+  // The tabs fit: the 3 lines of the tabs, with no bar.
+  expect(await texts(0)).toEqual([' ', '╭───╮ ', `╭${'─'.repeat(22)}╮ `, `╭${'─'.repeat(22)}╮ `])
+  expect(await texts(1)).toEqual([' ', '│', ' ', '+', ' ', '│ ', '│ ', 'Plan', ' ', '✕', ' │ ', '│ ', 'Notes', ' ', '✕', ' │ '])
+  // The tab in view is open to the document. The line fills the row.
+  expect(await texts(2)).toEqual([`─┴───┴─┴${'─'.repeat(22)}┴─╯${' '.repeat(22)}╰─`])
+  expect((await linesOf(ui)).map(line => line.columns)).toEqual([57, 57, 57])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The notes.')
   await press(ui, PLAN)
   expect(await inView(ui)).toEqual(['Plan'])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  // With the selector in view, the line is open below "+" and closed below the two tabs.
+  await press(ui, 'pick')
+  expect(await texts(2)).toEqual([`─╯   ╰─┴${'─'.repeat(22)}┴─┴${'─'.repeat(22)}┴─`])
+  await ui.unmount()
+})
+
+test('with no open tab, the 3 lines show "+" alone, open below it', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  const ui = await $.ui.mount(pane(60))
+  await press(ui, `close ${PLAN}`)
+  expect(await inView(ui)).toEqual(['+'])
+  const lines = await linesOf(ui)
+  expect(lines.map(line => line.parts.map(part => part.text).join(''))).toEqual([
+    ' ╭───╮ ',
+    ' │ + │ ',
+    `─╯   ╰─${'─'.repeat(50)}`,
+  ])
+  expect((await partsOf(ui)).tabRow?.props).toEqual({ height: 3, paddingLeft: 1 })
   await ui.unmount()
 })
 
@@ -45,12 +68,12 @@ test('the tabs in the row share the row in equal parts: title rooms 77, 35, 21, 
   const paths = Object.keys(files)
   const titles = ['Plan', 'A longer title of the second tab', 'C', 'D', 'E', 'F']
   // The pane of 94 columns has 91 columns for the tab row. The "+" tab and its two columns use 7. The tabs share the
-  // other 84 columns: each tab is its title room, 6 columns for the separator, padding, and close mark, and one column after it.
+  // other 84 columns: each tab is its title room, 6 columns of borders, spaces, and close mark, and one column after it.
   for (const [count, room] of [[1, 77], [2, 35], [3, 21], [4, 14]] as const) {
     await show($, paths[count - 1] as string, titles[count - 1] as string)
     const ui = await $.ui.mount(pane(94))
     const lines = await linesOf(ui)
-    const [middle] = lines
+    const [top, middle, bottom] = lines
     const boxes = (middle?.parts ?? []).filter(part => part.isBox)
     // Each title box has the same width, at the same distance from the box before it.
     expect(boxes.map(box => box.width)).toEqual(Array(count).fill(room))
@@ -60,16 +83,20 @@ test('the tabs in the row share the row in equal parts: title rooms 77, 35, 21, 
     // The close mark is at the right of each tab. The last tab ends at the last column of the row.
     const closes = (middle?.parts ?? []).filter(part => part.text === '✕').map(part => part.x)
     expect(closes).toEqual(boxes.map(box => box.x + room + 1))
-    expect(lines.map(line => line.columns)).toEqual([91])
+    // The tabs fit: the 3 lines of the tabs, with no bar.
+    expect(lines.map(line => line.columns)).toEqual([91, 91, 91])
+    expect([top?.parts[1]?.text, bottom?.parts[0]?.text.slice(0, 7)]).toEqual(['╭───╮ ', '─┴───┴─'])
     await ui.unmount()
   }
-  // With 5 and 6 tabs, the row shows 4 tabs with a title room of 14, and the bar.
+  // With 5 and 6 tabs, the row shows 4 tabs with a title room of 14, and the bar above the 3 lines of the tabs.
   for (const count of [5, 6]) {
     await show($, paths[count - 1] as string, titles[count - 1] as string)
     const ui = await $.ui.mount(pane(94))
-    const [bar, middle] = await linesOf(ui)
+    const lines = await linesOf(ui)
+    const [bar, top, middle] = lines
     expect((middle?.parts ?? []).filter(part => part.isBox).map(box => box.width)).toEqual(Array(4).fill(14))
-    expect(bar?.columns).toBe(91)
+    expect(lines.map(line => line.columns)).toEqual([91, 91, 91, 91])
+    expect([bar?.parts[1]?.text, top?.parts[1]?.text]).toEqual(['◀', '╭───╮ '])
     expect(await inView(ui)).toEqual([titles[count - 1]])
     await ui.unmount()
   }
@@ -86,10 +113,12 @@ test('at a pane of 71 columns the title rooms are 54, 23, and 13, and 4 or more 
     for (const path of paths.slice(0, count)) await show($, path, 'Doc')
     const ui = await $.ui.mount(pane(71))
     const lines = await linesOf(ui)
-    const middle = lines.at(-1)
+    const [top, middle] = lines.slice(-3)
     const boxes = (middle?.parts ?? []).filter(part => part.isBox)
-    expect([count, boxes.map(box => box.width), lines.at(-2)?.columns ?? 0]).toEqual([count, Array(shown).fill(room), bar])
-    expect(middle?.columns).toBe(7 + shown * (room + 7))
+    // The bar is a 4th line, above the 3 lines of the tabs.
+    const barColumns = lines.length === 4 ? lines[0]?.columns : 0
+    expect([count, boxes.map(box => box.width), barColumns, lines.length]).toEqual([count, Array(shown).fill(room), bar, bar ? 4 : 3])
+    expect(top?.columns).toBe(7 + shown * (room + 7))
     await ui.unmount()
   }
 })
@@ -106,7 +135,7 @@ test('the title of each tab is in the center of its title room', async ($, on) =
     const ui = await $.ui.mount(pane(109))
     const root = (await ui.find({ type: 'Box', in: 'tab-row' })) as Drawn
     // The line of the titles: each document tab is a Box, and the Box with a width in it is the title room.
-    const rooms = (root.children?.[0]?.children ?? [])
+    const rooms = (root.children?.[1]?.children ?? [])
       .flatMap(tab => (tab.type === 'Box' ? tab.children ?? [] : []))
       .filter(node => node.type === 'Box' && typeof node.props?.width === 'number')
     expect(rooms.map(one => textOf(one))).toEqual(titles.slice(0, count))
@@ -125,8 +154,22 @@ test('the row shows at most 4 tabs, and fewer tabs when a title room would be le
   // title room of 12. One column less gives 4 tabs a title room of 11, so the row shows 3. The same at 3 and at 2 tabs.
   for (const [columns, count] of [[200, 4], [86, 4], [85, 3], [67, 3], [66, 2], [48, 2], [47, 1]] as const) {
     const ui = await $.ui.mount(pane(columns))
-    const middle = (await linesOf(ui)).at(-1)
+    const middle = (await titlesOf(ui)).titles
     expect([columns, (middle?.parts ?? []).filter(part => part.isBox).length]).toEqual([columns, count])
+    await ui.unmount()
+  }
+})
+
+test('with 4 tabs, a pane of 86 columns shows the 4 tabs with no bar, and a pane of 85 columns 3 tabs and the bar', async ($, on) => {
+  const files = docsOf(4)
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  for (const [columns, count, hasBar] of [[86, 4, false], [85, 3, true]] as const) {
+    const ui = await $.ui.mount(pane(columns))
+    const lines = await linesOf(ui)
+    const titles = (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+    const isBar = lines.some(line => line.parts.some(part => part.text === '◀'))
+    expect([columns, titles.length, isBar]).toEqual([columns, count, hasBar])
     await ui.unmount()
   }
 })
@@ -137,14 +180,17 @@ test('a pane too narrow for one whole tab shows one narrower tab with its close 
   engine(on, files)
   for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   // The docked pane at its least width of 23 columns has 20 columns for the tab row. A tab needs 23 after the "+" tab.
-  // The one tab gets the 13 columns that are left: "│ " (columns 7 and 8), a title room of 6 (9 to 14), " ✕  " (15 to 18),
+  // The one tab gets the 13 columns that are left: "│ " (columns 7 and 8), a title room of 6 (9 to 14), " ✕ │" (15 to 18),
   // and one column after it (19).
   const ui = await $.ui.mount(pane(23))
   const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
   expect([await row(), await inView(ui)]).toEqual([['Doc 2'], ['Doc 2']])
-  const [bar, middle] = await linesOf(ui)
+  // The bar, then the 3 lines of the tabs.
+  const lines = await linesOf(ui)
+  const [bar, , middle] = lines
+  expect(lines.map(line => line.columns)).toEqual([20, 20, 20, 20])
   expect((middle?.parts ?? []).filter(part => part.isBox).map(box => [box.x, box.width])).toEqual([[9, 6]])
-  // The close mark and the trailing padding are in the row.
+  // The close mark and the right border are in the row.
   expect((middle?.parts ?? []).filter(part => part.text === '✕').map(part => part.x)).toEqual([16])
   expect(middle?.columns).toBe(20)
   // The bar: "◀" at column 7, a track of columns 8 to 18, "▶" at column 19. The thumb has 1 / 3 of the 11 columns
@@ -159,6 +205,22 @@ test('a pane too narrow for one whole tab shows one narrower tab with its close 
   expect(await row()).toEqual(['Doc 2'])
   await press(ui, 'pick')
   expect(await inView(ui)).toEqual(['+'])
+  await ui.unmount()
+})
+
+test('a pane of 23 columns with one tab shows one framed tab with a title room of 6', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'A long plan title')
+  const ui = await $.ui.mount(pane(23))
+  const lines = await linesOf(ui)
+  // The tab row has 20 columns: the "+" tab and its two columns (7), and the tab of 13: "│ ", a room of 6, " ✕ │".
+  expect(lines.map(line => line.parts.filter(part => !part.isBox).map(part => part.text).join(''))).toEqual([
+    ` ╭───╮ ╭${'─'.repeat(10)}╮ `,
+    ' │ + │ │  ✕ │ ',
+    `─┴───┴─╯${' '.repeat(10)}╰─`,
+  ])
+  expect(lines[1]?.parts.filter(part => part.isBox).map(box => [box.x, box.width, box.text])).toEqual([[9, 6, 'A long plan title']])
+  expect(lines.map(line => line.columns)).toEqual([20, 20, 20])
   await ui.unmount()
 })
 
@@ -251,7 +313,8 @@ test('tabs that do not fit slide by whole tabs, and a bar above them shows the p
   const ui = await $.ui.mount(pane(130))
   const lines = await linesOf(ui)
   for (const line of lines.slice(1)) expect(line.columns).toBeLessThanOrEqual(127)
-  expect(lines.map(line => line.columns)).toEqual([127, 127])
+  // The bar and the 3 lines of the tabs: 4 lines.
+  expect(lines.map(line => line.columns)).toEqual([127, 127, 127, 127])
   // The new tab is in view: the row shows the last 4 tabs, and the "+" tab stays first.
   expect(await labelsOf(ui)).toEqual(['+', ...[8, 9, 10, 11].flatMap(index => [`Document ${index}`, '✕'])])
   expect(await inView(ui)).toEqual(['Document 11'])
@@ -547,7 +610,7 @@ function docWrites(on: On) {
   return writes
 }
 
-test('quick moves: the last move decides the place, and a shake over a separator ends on the side of the pointer', async ($, on) => {
+test('quick moves: the last move decides the place, and a shake over a border ends on the side of the pointer', async ($, on) => {
   const writes = docWrites(on)
   const { ui, row } = await fourTabs($, on)
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
@@ -557,7 +620,7 @@ test('quick moves: the last move decides the place, and a shake over a separator
   await Promise.all([event('move', titleX(2)), event('move', titleX(1))])
   await event('up', titleX(1))
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  // A shake of 8 moves over the separator between place 1 and place 2 (columns 52 and 53), ending on each side.
+  // A shake of 8 moves over the border between place 1 and place 2 (columns 52 and 53), ending on each side.
   for (const [end, order] of [[52, ['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3']], [53, ['Doc 0', 'Doc 2', 'Doc 1', 'Doc 3']]] as const) {
     await event('down', titleX(1))
     const shake = [53, 52, 53, 52, 53, 52, 53, end]
@@ -639,7 +702,7 @@ test('during a drag and after the release, the part under the pointer has the hi
   await ui.unmount()
 })
 
-test('the column between two tabs belongs to the tab on its left, and the separator after it to the next tab', async ($, on) => {
+test('the column between two tabs belongs to the tab on its left, and the border column after it to the next tab', async ($, on) => {
   const { ui, row } = await fourTabs($, on)
   // Tab 1 starts at column 30. Column 29 is the gap after tab 0.
   await dragAt(ui, [[titleX(0), 0], [29, 0]])
@@ -871,5 +934,97 @@ test('after a post whose handling fails, the posts after it are still handled', 
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
   await dragAt(ui, [[titleX(0), 0], [titleX(2), 0]])
   expect(await row()).toEqual(['Doc 1', 'Doc 2', 'Doc 0', 'Doc 3'])
+  await ui.unmount()
+})
+
+// The column of "✕" of the tab `index` of the row, as the line of the titles draws it.
+async function closeX(ui: Mount, index: number) {
+  return ((await titlesOf(ui)).titles?.parts.filter(part => part.text === '✕')[index] as { x: number }).x
+}
+
+test('a press on each of the 3 lines of a tab: in a title column it shows the tab, in the column of "✕" it closes the tab', async ($, on) => {
+  const { ui, row } = await fourTabs($, on)
+  // The top border (line 0), the line of the titles (line 1), and the bottom line (line 2), in the column of a title.
+  for (const y of [0, 1, 2]) {
+    await pressAt(ui, titleX(y), y)
+    expect([y, await inView(ui)]).toEqual([y, [`Doc ${y}`]])
+  }
+  // The column of "✕" of the first tab, on each of the 3 lines.
+  for (const [y, left] of [[0, ['Doc 1', 'Doc 2', 'Doc 3']], [1, ['Doc 2', 'Doc 3']], [2, ['Doc 3']]] as const) {
+    await pressAt(ui, await closeX(ui, 0), y)
+    expect([y, await row()]).toEqual([y, left])
+  }
+  await ui.unmount()
+})
+
+test('with the bar, the 3 lines of the tabs start 1 row lower: a press on each of them shows or closes the tab', async ($, on) => {
+  const files = docsOf(7)
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(pane(103))
+  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  expect(await row()).toEqual(['Doc 3', 'Doc 4', 'Doc 5', 'Doc 6'])
+  for (const [y, index] of [[1, 0], [2, 1], [3, 2]] as const) {
+    await pressAt(ui, titleX(index), y)
+    expect([y, await inView(ui)]).toEqual([y, [`Doc ${3 + index}`]])
+  }
+  // Below the 3 lines, a press does nothing.
+  await pressAt(ui, titleX(0), 4)
+  expect([await row(), await inView(ui)]).toEqual([['Doc 3', 'Doc 4', 'Doc 5', 'Doc 6'], ['Doc 5']])
+  // The column of "✕" of Doc 6 on the bottom line closes it.
+  await pressAt(ui, await closeX(ui, 3), 3)
+  expect(await row()).toEqual(['Doc 2', 'Doc 3', 'Doc 4', 'Doc 5'])
+  await ui.unmount()
+})
+
+test('a long title and a title with characters of 2 columns keep the room of their tab, and the close marks stay in their columns', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'A title that is much longer than the room of its tab')
+  // 11 characters of 2 columns each: 22 columns, more than the room of 18.
+  await show($, NOTES, '計画と資料の一覧と説明')
+  const ui = await $.ui.mount(pane(60))
+  const middle = (await titlesOf(ui)).titles
+  const boxes = (middle?.parts ?? []).filter(part => part.isBox)
+  // Each title is in a box of the room of the tab, 18 columns. Claude Code cuts the title at the end of its box with "…".
+  expect(boxes.map(box => [box.x, box.width, box.props.wrap])).toEqual([[9, 18, 'truncate-end'], [34, 18, 'truncate-end']])
+  expect((middle?.parts ?? []).filter(part => part.text === '✕').map(part => part.x)).toEqual([28, 53])
+  expect(middle?.columns).toBe(57)
+  await ui.unmount()
+})
+
+test('the full window of /sidecar and the desktop app draw the same 3 lines of the tabs as the docked pane', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' })
+  await show($, PLAN, 'Plan')
+  await show($, NOTES, 'Notes')
+  const textsOf = async (ui: Mount) => (await linesOf(ui as never)).map(line => line.parts.map(part => part.text).join(''))
+  const docked = await $.ui.mount(pane(60))
+  const expected = await textsOf(docked)
+  expect(expected).toEqual([
+    ` ╭───╮ ╭${'─'.repeat(22)}╮ ╭${'─'.repeat(22)}╮ `,
+    ' │ + │ │ Plan ✕ │ │ Notes ✕ │ ',
+    `─┴───┴─┴${'─'.repeat(22)}┴─╯${' '.repeat(22)}╰─`,
+  ])
+  await docked.unmount()
+  for (const props of [fullPane(60), { ...pane(60), surface: 'desktop' } as const]) {
+    const ui = await $.ui.mount(props)
+    expect([props.surface, props.props.placement, await textsOf(ui)]).toEqual([props.surface, props.props.placement, expected])
+    expect((await partsOf(ui)).tabRow?.props).toEqual({ height: 3, paddingLeft: 1 })
+    await ui.unmount()
+  }
+})
+
+test('with the bar, the pointer over the bar lights no tab, and the pointer over a line of the tabs lights its title', async ($, on) => {
+  const files = docsOf(7)
+  engine(on, files)
+  for (const path of Object.keys(files)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+  const ui = await $.ui.mount(pane(103))
+  const lit = async () => (await linesOf(ui as never)).flatMap(line => line.parts).filter(part => part.props.backgroundColor === '#3d3558').map(part => part.text.trim())
+  const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
+  await pointer({ type: 'move', x: titleX(0), y: 0, in: 'tab-row' })
+  expect(await lit()).toEqual([])
+  for (const y of [1, 2, 3]) {
+    await pointer({ type: 'move', x: titleX(0), y, in: 'tab-row' })
+    expect([y, await lit()]).toEqual([y, ['Doc 3']])
+  }
   await ui.unmount()
 })

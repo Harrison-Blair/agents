@@ -16,7 +16,7 @@ export async function drag($: EngineInterface, path: string, to: number, number:
   await moveTab($, path, to, at => at >= drawn.first && at < drawn.first + drawn.fit)
 }
 
-// A press on the tab row: on "+" ('pick'), on a title or a separator ('show'), or on a close mark ('close').
+// A press on the tab row: on "+" ('pick'), on a title or a border ('show'), or on a close mark ('close').
 // It gives the pane the keyboard when it can. The keyboard puts the ring on the tab row (`autoFocus`), before, during,
 // or after the press work. With the keys in the tab row, the mark is set after the press work, on what the work put in
 // view: the shown tab, "+" with the selector, or what is in view when the file of the tab is gone.

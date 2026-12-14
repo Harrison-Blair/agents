@@ -154,7 +154,7 @@ export function pane(bodyColumns: number) {
     plugin: 'sidecar', surface: 'terminal', component: 'Pane', requestId: 'sidecar',
     props: {
       title: 'Sidecar', isFocused: false, bodyColumns, placement: 'dock',
-      scroll: { offset: 0, bodyRows: 16 }, view: {},
+      scroll: { offset: 0, bodyRows: 18 }, view: {},
     },
   } as const
 }
@@ -211,7 +211,7 @@ export async function topOf(ui: Mount) {
 
 // One drawn part of a line of the tab row: its first column, its text, its columns, and the props of its text.
 // A Box with a width is one part of that width: Claude Code cuts the text in it. Each other character is one column,
-// as each separator is.
+// as each border character is.
 export type Part = { x: number; text: string; width: number; isBox: boolean; props: Record<string, unknown> }
 export function textOf(node: Drawn | string): string {
   return typeof node === 'string' ? node : (node.children ?? []).map(child => textOf(child as Drawn | string)).join('')
@@ -238,15 +238,22 @@ export function partsOfLine(line: Drawn) {
   return { parts, columns: x }
 }
 
-// The optional bar, then the titles.
+// The lines of the tab row as drawn: the bar when the tabs do not fit, the top borders, the titles, the bottom borders.
 export async function linesOf(ui: { find: (query: { type: string; in: string }) => Promise<unknown> }) {
   const root = (await ui.find({ type: 'Box', in: 'tab-row' })) as Drawn
   return (root.children ?? []).map(line => partsOfLine(line as Drawn))
 }
 
+// The line of the titles, the line with the "+" sign, and its row in the tab row.
+export async function titlesOf(ui: Mount) {
+  const lines = await linesOf(ui as never)
+  const y = lines.findIndex(line => line.parts.some(part => part.text === '+'))
+  return { y, titles: lines[y] }
+}
+
 // The marks of the tabs from the left: "+", each title, and each close mark.
 export async function labelsOf(ui: Mount) {
-  const titles = (await linesOf(ui as never)).at(-1)
+  const { titles } = await titlesOf(ui)
   return (titles?.parts ?? []).filter(part => part.isBox || /^(\+|✕)$/.test(part.text)).map(part => part.text.trim())
 }
 
@@ -260,9 +267,8 @@ export async function pressAt(ui: Mount, x: number, y: number) {
 // A press on the "+" tab ('pick'), on the title of a tab (its path), or on its close mark ('close ' and its path),
 // at the column where the tab row draws it.
 export async function press(ui: Mount, key: string) {
-  const lines = await linesOf(ui as never)
-  const y = lines.length - 1
-  const parts = lines[y]?.parts ?? []
+  const { y, titles } = await titlesOf(ui)
+  const parts = titles?.parts ?? []
   const row = (await (ui as never as { find: (query: object) => Promise<Drawn> }).find({ type: 'Client', key: 'tab-row' }))
   const tabs = ((row.props?.props ?? {}) as { tabs: { path: string }[] }).tabs
   if (key === 'pick') return pressAt(ui, (parts.find(part => part.text === '+') as Part).x, y)
@@ -273,8 +279,8 @@ export async function press(ui: Mount, key: string) {
   return pressAt(ui, (parts.find(part => part.x > title.x && part.text === '✕') as Part).x, y)
 }
 
-// The pane with a window of 16 rows, after the ruler measured a document of `rows` rows.
-// With all tabs in view, the tab row uses one line. The document has the other 15 rows.
+// The pane with a window of 18 rows, after the ruler measured a document of `rows` rows.
+// With all tabs in view, the tab row uses 3 lines. The document has the other 15 rows.
 export async function measured($: Engine, rows: number) {
   const ui = await $.ui.mount(pane(60))
   await ui.post({ rows }, { in: 'pane-ruler' })
@@ -282,10 +288,10 @@ export async function measured($: Engine, rows: number) {
 }
 
 // The wheel or a scroll key asks Claude Code to move the window of the pane by `by` rows.
-// A document that does not fit gives the pane 17 rows. Only the wheel gives the cell of the pointer.
+// A document that does not fit gives the pane 19 rows. Only the wheel gives the cell of the pointer.
 export function scroll($: Engine, by: number, from: 'wheel' | 'key' = 'wheel') {
   return $.ui.scroll({
-    component: 'Pane', requestId: 'sidecar', offset: by > 0 ? 1 : 0, by, bodyRows: 16, contentRows: 17,
+    component: 'Pane', requestId: 'sidecar', offset: by > 0 ? 1 : 0, by, bodyRows: 18, contentRows: 19,
     origin: { kind: 'person' }, ...(from === 'wheel' ? { pointer: { row: 10, column: 5 } } : {}),
   })
 }
@@ -373,7 +379,7 @@ export function stopKey(ui: Mount, key: string, stop: 'keys-tabs' | 'keys-rows' 
 
 // The tab that the keys chose: its "+" or its title has the accent color of the theme.
 export async function markedOf(ui: Mount) {
-  const titles = (await linesOf(ui as never)).at(-1)
+  const { titles } = await titlesOf(ui)
   return (titles?.parts ?? []).filter(part => (part.isBox || part.text === '+') && part.props.color === 'suggestion').map(part => part.text.trim())
 }
 

@@ -89,9 +89,9 @@ export function rowOf(count: number, width: number) {
   return { fit: Math.min(count, fit), room: roomOf(fit) }
 }
 
-// The title line, plus the track above it when some document tabs are out of view.
+// The three lines of the tabs, plus the bar above them when some document tabs are out of view.
 export function tabRowsOf(count: number, fit: number) {
-  return fit > 0 && count > fit ? 2 : 1
+  return fit > 0 && count > fit ? 4 : 3
 }
 
 // A title is one line of text. A control character (a line break, a tab character, an escape sequence) breaks the tab
