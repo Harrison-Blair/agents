@@ -320,22 +320,22 @@ test('R27, C43: a show with no place for an open tab keeps the position', async 
   await ui.unmount()
 })
 
-// The plan with a task table: the parts are "Plan: demo", "Overview", "Tasks", the table, and "Checks" below the table.
+// The plan with a task table: the parts are "Plan: demo", "Overview", "Tasks", the table, "Checks" below the table, and "Last".
 const TABLE_PLAN = [
   '# Plan: demo', '', '## Overview', '', 'Text.', '', '## Tasks', '', '- [ ] T1 One', '- [ ] T2 Two', '', '## Checks', '', 'Run.', '', '## Last', '', 'End.',
 ].join('\n')
 
-test('R25, R29, C45: in a plan tab with its task table, a heading below the table is the first row of the view', async ($, on) => {
+test('R9, R10, R25, R29, C45: in a plan tab with its task table, one empty row is above the table and one below it, and a heading below the table is the first row of the view', async ($, on) => {
   engine(on, { [PLAN]: TABLE_PLAN })
   expect((await showAt($, PLAN, 'Plan: demo', { heading: 'Checks' })).result).toBe('The display area shows "Plan: demo" at the heading "Checks". The plan has 2 open tasks.')
   const ui = await $.ui.mount(pane(60))
-  // Parts: "Plan: demo" 1 row, "Overview" 3 rows, "Tasks" 1 row, the table 3 rows (no empty row above it and below it),
-  // "Checks" 3 rows, "Last" 30 rows. The parts start at the rows 0, 2, 6, 7, 10, and 14.
-  const gaps = [0, 1, 1, 0, 0, 1]
+  // Parts: "Plan: demo" 1 row, "Overview" 3 rows, "Tasks" 1 row, the table 3 rows (one empty row above it and one below it),
+  // "Checks" 3 rows, "Last" 30 rows. The parts start at the rows 0, 2, 6, 8, 12, and 16.
+  const gaps = [0, 1, 1, 1, 1, 1]
   await measure(ui, [1, 3, 1, 3, 3, 30], gaps)
-  expect(await topOf(ui)).toBe(10)
+  expect(await topOf(ui)).toBe(12)
   expect((await tabsCall($, { action: 'view', path: PLAN, line: 16 })).result).toBe(`The tab ${PLAN} is in view at the heading "Last".`)
-  expect(await topOf(ui)).toBe(14)
+  expect(await topOf(ui)).toBe(16)
   // The parts of the drawing: their empty rows above, and the first part of the table is its header row.
   const boxes = await partBoxes(ui)
   expect(boxes.map(one => one.props?.marginTop)).toEqual(gaps)
@@ -393,13 +393,44 @@ test('R29: a quote with 3 spaces is a quote, with 4 spaces it is text; a heading
   await ui.unmount()
 })
 
-test('R29: in a plan tab the other lines of the section draw below the table with no empty row, as the text after the section', async ($, on) => {
+test('R9, R10, R29, C11: in a plan tab one empty row is above the other lines of the section and one below them', async ($, on) => {
   engine(on, { [PLAN]: ['# Plan: x', '## Tasks', '- [ ] T1', 'Between.', '## After', 'End.', '## Last'].join('\n') })
   await show($, PLAN, 'Plan: x')
   const ui = await $.ui.mount(pane(60))
-  // "Tasks" is directly below a heading, and "Last" directly below text.
-  expect((await partBoxes(ui)).map(one => one.props?.marginTop)).toEqual([0, 1, 0, 0, 0, 0])
+  // The parts: "Plan: x", "Tasks", the table, "Between.", "After", "Last". "After" and "Last" are directly below text: only
+  // "After", the first section below the table, has an empty row above it.
+  const gaps = [0, 1, 1, 1, 1, 0]
+  expect((await partBoxes(ui)).map(one => one.props?.marginTop)).toEqual(gaps)
+  // The parts start at the rows 0, 2, 4, 7, 9, and 11.
+  await measure(ui, [1, 1, 2, 1, 2, 30], gaps)
+  expect((await tabsCall($, { action: 'view', path: PLAN, heading: 'After' })).result).toBe(`The tab ${PLAN} is in view at the heading "After".`)
+  expect(await topOf(ui)).toBe(9)
   await ui.unmount()
+})
+
+test('R9: in a plan tab a heading directly below the last task line has one empty row above it', async ($, on) => {
+  engine(on, { [PLAN]: ['# Plan: x', '', '## Tasks', '- [ ] T1', '## After', 'End.'].join('\n') })
+  await show($, PLAN, 'Plan: x')
+  const ui = await $.ui.mount(pane(60))
+  expect((await partBoxes(ui)).map(one => one.props?.marginTop)).toEqual([0, 1, 1, 1])
+  await ui.unmount()
+})
+
+test('R9, C12: in a plan tab with the section "Tasks" at the end, no empty row is below the last part', async ($, on) => {
+  const files: Record<string, string> = {}
+  engine(on, files)
+  // The table is the last part, also with blank lines below the task lines. Then the other text of the section is the last part.
+  for (const [end, gaps] of [['', [0, 1, 1]], ['\n', [0, 1, 1]], ['\n\n\n', [0, 1, 1]], ['\n\nBelow.\n', [0, 1, 1, 1]]] as const) {
+    files[PLAN] = `# Plan: x\n\n## Tasks\n\n- [ ] T1${end}`
+    await show($, PLAN, 'Plan: x')
+    const ui = await $.ui.mount(pane(60))
+    const boxes = await partBoxes(ui)
+    expect(boxes.map(one => one.props?.marginTop)).toEqual([...gaps])
+    // The last child of each part is its ruler. The table has its header row and 1 task row, and no row below them.
+    expect(boxes[2]?.children?.map(one => one.props?.key)).toEqual(['header', 'task 0', undefined])
+    expect(boxes.map(one => [one.props?.marginBottom, one.props?.paddingBottom])).toEqual(gaps.map(() => [undefined, undefined]))
+    await ui.unmount()
+  }
 })
 
 test('R26: a press on a different tab ends the target; a press on the tab in view keeps it', async ($, on) => {
