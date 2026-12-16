@@ -8,7 +8,7 @@ End with one consolidated plan: a feature spec. Make its size fit the work.
 
 A plan always has Tasks, Overview, Result, Requirements, Files, Checks, and Delivery. It has User flows, Cases, Out of scope, Design, and Decisions only when they have content. Put the sections in this sequence. Write the section Tasks last.
 
-1. **Tasks.** Write one line for each substantial result that can be checked separately. Use `- [ ] T1 <result> :: <agent> (<model>)`. Take the owner and model from "Delivery". For a planner without an agent name, use `planner`. Keep each result in one row through review and fixes. Leave questions, approval, agent handoffs, and routine steps out of Tasks. Keep the full sequence in "Delivery" and the verification in "Checks".
+1. **Tasks.** Write one line for each substantial result that can be checked separately. Use `- [ ] T1 <result> :: <agent> (<model>)`. Take the owner and model from "Delivery". For a planner without an agent name, use `planner`. Below each task that has a reviewer, write one review row: `  - [ ] Review :: <reviewer> (<model>)`. When two or more tasks go into one pull request and the plan has a reviewer, the last row is `- [ ] Integration review :: <reviewer> (<model>)`. Use the same review row for each round. Leave questions, approval, other agent handoffs, and routine steps out of Tasks. Keep the full sequence in "Delivery" and the verification in "Checks".
 2. **Overview.** The goal and the change, in a few sentences.
 3. **Result.** What the user gets: the output, a sketch, or a capture. Show it before approval.
 4. **User flows.** Each flow as numbered steps, from what the user does to what the user sees.
@@ -47,9 +47,18 @@ If so, revise the check. If the expected result needs a decision of USER, show t
 
 "Delivery" shows the steps as a flow. Draw a diagram as [mermaid](../../mermaid/SKILL.md) describes. When the harness cannot draw, write one line with arrows, for example `Build → Review → Pull request → Merge (USER)`.
 
-Then give a table with one line for each agent: agent, model, and steps. USER is one line, with the steps of USER. When the planner builds, the table has the planner and USER. "Delivery" also states:
+Then give a table with one line for each agent: agent, model, and steps. USER is one line, with the steps of USER. By default, agents build: the table has the coordinator, each builder, each reviewer, and USER. When the planner builds, the table has the planner and USER. "Delivery" also states:
 
-- **End state.** Where the work ends: local changes, a commit, a push, a pull request, or a merge.
+- **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
+
+  1. The work changes no repository: the place of the result.
+  2. The work belongs to an open pull request: a push to that pull request.
+  3. The repository has a GitHub remote: a new open pull request.
+  4. The repository has no GitHub remote: a commit.
+
+  A remote that the session cannot access does not change the end state. Keep the pull request as the end state, and tell USER what prevents it.
+
+  Do not end at uncommitted changes unless USER asks for that. USER merges.
 - **After the end.** The steps after the end of the work, for example an install or a release. If there are none, say so.
 - **Effective model.** Name the model of each agent. Name the inherited model when known. Mark unknown models as unknown. Bring meaningful model changes to USER as design decisions.
 - **Timing.** For each task, name its owner, expected result, and check. List only the prerequisites it needs to start. Identify each by task number and required result, or name the decision or external event. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
@@ -69,7 +78,8 @@ Hypothetical example:
 # Plan: Retry limit 5
 
 ## Tasks
-- [ ] T1 Change the limit, run the tests, and commit :: planner (claude-opus-5-5)
+- [ ] T1 Change the limit and run the tests :: builder (claude-opus-5-5)
+  - [ ] Review :: reviewer (gpt-6.3-astra)
 ## Overview
 The upload retries a failed request 3 times. Change the limit to 5.
 ## Result
@@ -77,7 +87,7 @@ A failed upload stops after 5 tries in place of 3.
 ## Requirements
 - R1. `MAX_RETRIES` in `upload/client.py` is 5.
 ## Delivery
-Edit → Test → Commit. The planner builds it. The work ends at a local commit. No steps after it.
+Build → Review → Pull request → Merge (USER). A builder (claude-opus-5-5) edits, tests, and opens the pull request. A reviewer of another model family checks the change before the push. The work ends at an open pull request. After the end, USER merges.
 
 ---
 
@@ -97,14 +107,16 @@ After the consolidated plan, ask USER to choose one action. Keep these numbers.
 - For a short plan, use [Ask in rounds](../SKILL.md#ask-in-rounds). Present the actions once.
 - For a document pane, see [Plan approval](claude-code.md#plan-approval).
 
-1. **Approve: agents build it.** Read [coordinate](../../coordinate/SKILL.md) by its link. Start it with the approved plan. The mode ends with that plan.
+1. **Approve: agents build it.** Load the skill [coordinate](../../coordinate/SKILL.md) with the skill tool of the harness. If the harness cannot load it, read it by its link. Start the dispatch mode with the approved plan, or continue it.
 2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".
 3. **Approve and stop.** Keep the plan and start no work. Tell USER that no work is running.
 4. **Give feedback.** Get the feedback of USER. Revise the plan and present these actions again.
 
+Mark action 1 as recommended, also for a small change. If the harness cannot start agents, recommend action 2.
+
 Do not offer an action that the active mode or the harness does not permit. Say why it is not offered.
 
-USER can choose a build action that differs from the executor that "Delivery" shows. Then write "Delivery" again for that choice, and show it to USER before the work starts. Give each agent a model by the model rule, and mark it "pick of the planner". Do not ask for a second approval.
+USER can choose a build action that differs from the executor that "Delivery" shows. Then write "Delivery" and Tasks again for that choice, and show them to USER before the work starts. Give each agent a model by the model rule, and mark it "pick of the planner". Do not ask for a second approval.
 
 Treat free text as the response of USER. An approval with added text approves the plan with that change. Say your reading in one line, then continue. If the number and the text disagree, ask which action USER wants.
 

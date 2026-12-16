@@ -36,8 +36,11 @@ If USER types "Why replace either file?", explain the reason. Keep the other ans
 
 Follow [Ask for approval](feature-spec.md#ask-for-approval). If the plan needs scrolling, leave the dialog closed. Do the same if the pane is unavailable or the plan's fit is unknown. In chat, give the approval actions and mention `/sidecar` if USER needs it to read the plan. Open the dialog only on request when the tool permits it.
 
+For action 1, load `hb:coordinate` with the Skill tool. Do not read its file with a shell command in its place.
+
 ## Plans
 
+- Claude Code can add a prompt text that asks for the plan in `plan-for-review.md`. Unless USER asks for the built-in sidebar, do not write that file. Show the plan in Sidecar.
 - The skill `sidecar:pane` gives the title of a plan. Show the plan once. Revise the same file in place.
 - A plan has the section `## Tasks` with one line per substantial result. Load `sidecar:tasks` before writing the section. It gives the row format and determines whether the work also needs a list above the prompt. A one-task plan still has this section.
 - For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the state of the task list. It gives the number of open tasks, or it says that no task is open, or that the plan has no task list. It counts only the task lines of the section `## Tasks`. A task line in progress (`[~]`) counts as open.

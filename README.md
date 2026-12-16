@@ -528,9 +528,10 @@ reports completion and clears the list.
   or the work has at least two substantial results you can check separately.
   This applies to research and implementation. Claude Code plan mode and
   sessions without a scratchpad directory skip the list.
-- Questions, approvals, and handoffs get no rows. A task such as “Build the
-  six boards” stays in progress through review and fixes. The coordinator
-  marks it complete after verification.
+- Questions, approvals, and handoffs get no rows. In a plan, a review gets a
+  nested row below its task, with the reviewer and its model. A task such as
+  “Build the six boards” stays in progress through review and fixes. The
+  coordinator marks it complete after verification.
 - A plan can have a single task without opening the band. When an approved
   plan needs a list, the agent reuses the planning list or creates one with
   just the heading and the `plan:` line. Workers update the plan directly.

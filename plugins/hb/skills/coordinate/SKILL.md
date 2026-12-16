@@ -1,15 +1,25 @@
 ---
 name: coordinate
-description: Use when USER explicitly invokes coordinate to plan an objective and delegate delivery to agents.
+description: Plan an objective with USER and delegate its delivery to agents. Use when USER explicitly invokes coordinate, or chooses that agents build an approved plan of interrogate.
 ---
 
 # Coordinate
 
-Coordinate work from invocation until USER explicitly releases this mode. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits. When interrogate starts this skill with an approved plan, the mode ends with that plan.
+Coordinate work from invocation until USER explicitly releases this mode. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits.
 
 `USER` is the person who directs the session. An update and the completion report are chat messages to USER: there "You" is USER. A task spec and a report of a worker are documents: they name each party.
 
 Act as a dispatch coordinator. You may inspect files, run commands, plan work, track results, and communicate with USER. Delegate all project changes and implementation checks to workers. If a required worker is unavailable, stop the affected work and report the blocker.
+
+## Show the mode
+
+This mode is the dispatch mode. It stays on after a plan is complete, also when interrogate started it.
+
+- When the mode starts, send USER this line in chat before the next tool call: `Dispatch mode: on. Plan: <name>. Say "stop dispatch mode" to end it.` Before a plan exists, write `Plan: none yet`.
+- While the mode is on, start each message to USER about a change of state with `Dispatch:`. This includes a short message between two tool calls, for example about a blocker.
+- When a plan is complete, end the completion report with `Dispatch mode stays on.`
+- When USER stops the mode, write `Dispatch mode: off.` Name each agent that still works.
+- USER can choose that this session builds a plan. Then this session builds that plan only, and the mode stays on.
 
 ## Plan
 
@@ -132,17 +142,23 @@ Send USER an update at each change of state. These are the changes of state:
 
 Use this form:
 
-- The first line is the flow of "Delivery", with a mark on each step: `✔` done, `●` running, no mark not started.
+- The first line is `Dispatch:` and the flow of "Delivery", with a mark on each step: `✔` done, `●` running, no mark not started.
 - **New:** what changed, with its proof.
 - **Now:** what runs, with its ETA. For each waiting task, name the prerequisite or capacity it needs.
 - **You:** what USER must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for USER as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
-Track each substantial result in one plan row. Keep the row at `[~]` through checks, independent review, and fixes. Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after verifying the result and completing all required reviews. A build report must also pass the gate. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
+A short message about a change of state also starts with `Dispatch:`.
+
+Track each substantial result in one plan row, with its review row below it. Keep the task row at `[~]` through checks, independent review, and fixes.
+
+Only the coordinator changes a review row. Mark it `[~]` when the reviewer starts. Keep it at `[~]` through fix rounds, and write the name and the model of each new reviewer in it. Mark it `[x]` when a round has no actionable findings. Then mark the task row `[x]`.
+
+Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after verifying the result and completing all required reviews. A build report must also pass the gate. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
 
 Hypothetical example:
 
 ```text
-T1 build ✔ → T1 review ● → T2 build → T2 review → Integration
+Dispatch: T1 build ✔ → T1 review ● → T2 build → T2 review → Integration
 - New: T1 built in 12 min. 96 tests pass.
 - Now: T1 review round 1. ETA 14:20 to 14:30 CET. T2 waits for T1's reviewed interface.
 - You: nothing now. Later: the merge.
@@ -152,7 +168,7 @@ The completion report has the same first line, then the bullets **Changed**, **P
 
 ## Before you send
 
-- Does each update have the line of steps and the bullets New, Now with an ETA, and You?
+- Does each update start with `Dispatch:`, and does it have the line of steps and the bullets New, Now with an ETA, and You?
 - Does each agent have a model by the rule of its role, and does the plan name it?
 - Does "Delivery" name each step that you take after the work? A step that it does not name needs a question.
 - Did the builder report pass the gate before a reviewer started?
