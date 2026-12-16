@@ -237,7 +237,9 @@ In the pane, a tab whose title starts with `Plan: ` shows the section
 header row (Task, Agent, Model) and one row for each task line, with the marks,
 indents, columns, colors, and strikethrough of the expanded [band](#band). The widths of the columns come from all task lines of the
 section. The other lines of the section show as Markdown below the table, in
-their order. A tab with another title shows its document as Markdown.
+their order. One empty row is above the table, one is between the table and
+these lines, and one is above the next section. A tab with another title shows
+its document as Markdown.
 
 - Claude writes each new document as a file in `~/.claude/sidecar/<project>/`.
   `<project>` is the name that Claude Code gives the project in
