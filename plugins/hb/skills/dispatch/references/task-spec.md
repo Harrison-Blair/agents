@@ -85,7 +85,7 @@ The builder checks and improves its own work before a reviewer starts:
 
 1. Reread the full change against the plan.
 2. Try the smallest and the largest case.
-3. Remove text and code that the plan does not need.
+3. Remove text and code of your change that the plan does not need. In the functions that you changed, report older code that has no use.
 4. Search for sentences elsewhere that the change made false, for example in a README. Correct them.
 5. Run the checks again after the last edit.
 
