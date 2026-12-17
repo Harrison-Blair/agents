@@ -45,7 +45,7 @@ The glossaries are hard rules in both modes:
 | Simple tenses | Use the infinitive, the imperative, and the simple present, past, and future. Use a past participle only as an adjective or in a permitted passive. "We received the report." | `We have received the report.` Do not use the present perfect or another compound form. Use an "-ing" form only as a technical noun or as a part of one. |
 | Verb, not noun | "Analyze the log." | `Perform an analysis of the log.` |
 | No phrasal verbs | "Detach the panel." "Start the job." | `Take off the panel.` `Spin up the job.` The two words together do not predict the meaning. |
-| One instruction in each sentence | "Open the file. Read line 3. Check if it matches." | `Open the file and read line 3, then check if it matches.` |
+| One instruction in each sentence | "Open the file. Read line 3." | `Open the file and read line 3.` |
 | Sentence length | 20 words or fewer in a procedure or an instruction. 25 words or fewer in a description. | Long sentences with many clauses. |
 | No semicolons | Write separate sentences. | Any semicolon. Other marks are permitted. An em dash often shows a sentence to split. |
 | Noun clusters | 3 words or fewer: "fuel pump valve" | `high pressure fuel pump inlet valve assembly` |

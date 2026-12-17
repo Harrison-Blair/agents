@@ -71,7 +71,7 @@ Once the upstream job has completed and assuming no errors were raised, the down
 - 36 words, over the 20-word instruction cap.
 
 **After:**
-> When the upstream job is complete and no errors occurred, the downstream agent should use the output artifact. Warning: partial artifacts sometimes occur under timeout conditions.
+> When the upstream job is complete and no errors were raised, the downstream agent should use the output artifact. Warning: partial artifacts sometimes occur under timeout conditions.
 
 Two deliberate calls worth stating rather than hiding:
 - "should proceed to consume" became "should use". "Should" stays, because the source recommends the action and does not command it.
@@ -87,7 +87,7 @@ Our caching layer is designed to slot seamlessly into your existing stack with m
 **Violations flagged:**
 - Marketing adjectives and claims without measurement (`seamlessly`, "minimal friction", "dramatically").
 - Semicolon joining two separate ideas.
-- Nominalization and soft phrasing ("slot into", "leverages").
+- Soft phrasing ("slot into", "leverages").
 - 34 words, over the 25-word descriptive cap.
 
 **After:**
