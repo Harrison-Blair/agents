@@ -6,12 +6,12 @@ Each row shows one rule.
 
 | Rule | Before | After | Why |
 |---|---|---|---|
-| One meaning per word | `Verify the system.` / `Check the connections.` / `Confirm receipt.` | "Make sure the system is correct." (one approved term used consistently) | Three near-synonyms force the reader to guess whether they mean the same action. |
+| One meaning per word | `Send the report each day. Transmit the report before noon.` | "Send the report each day. Send the report before noon." | Two verbs for one action force the reader to guess whether they mean the same action. |
 | One part of speech per word | `Oil the valve.` | "Apply oil to the valve." | If "oil" is approved only as a noun, using it as a verb breaks the one-word-one-role guarantee. |
 | Precise verb meaning | `Follow the safety instructions.` | "Obey the safety instructions." | "Follow" can mean "come after" or "obey" — STE picks the unambiguous one. |
 | Simple tense only | `We have received the technical reports from HQ.` | "We received the technical reports from HQ." | Present perfect adds a second parse ("received, and still relevant now?") that simple past avoids. |
 | Verb, not noun | `Perform an inspection of the filter.` | "Inspect the filter." | The noun form hides the action and adds a filler verb that carries no meaning. |
-| No phrasal verbs | `Take off the access panel.` | "Remove the access panel." | "Take off" also means "depart" and "deduct" — the two words together do not predict the meaning. |
+| No phrasal verbs | `Take off the access panel.` | "Detach the access panel." | "Take off" also means "depart" and "deduct" — the two words together do not predict the meaning. |
 
 ## Part 2 — Applied to Agent Output
 
@@ -34,7 +34,7 @@ This tool will attempt to synchronize state across the various backends that hav
 Note what is *not* flagged: "will attempt to" and "may resolve". Those are hedges, not violations. The tool is not promised to succeed, and the rewrite must not promise it either.
 
 **After:**
-> The tool tries to synchronize state across the configured backends. If it finds a conflict, it may resolve the conflict automatically. This depends on the configured strategy. If the tool does not resolve the conflict, it reports the conflict for manual review.
+> The tool tries to synchronize state across the configured backends. If a conflict is detected, the tool may resolve it automatically. This depends on the configured strategy. If the tool does not resolve the conflict, it reports the conflict for manual review.
 
 The last sentence branches on whether the conflict was resolved, not on what the strategy allows. That is what "or otherwise" meant in the original: the fallback covers a permitted resolution that still did not happen.
 
@@ -52,9 +52,9 @@ An error may have occurred while processing your request due to a possible misma
 Not flagged: "may have occurred" and "could be caused by". The message is written by a system that does not know what went wrong. Both hedges are accurate reporting of that ignorance.
 
 **After:**
-> An error may have occurred during the processing of your request. A possible cause is a mismatch in the expected data format. An outdated client version could cause this mismatch.
+> An error may have occurred while your request was processed. A possible cause is a mismatch in the expected data format. An outdated client version could cause this mismatch.
 
-**This example is the reason the modality rule exists**. A wrong rewrite changes the first sentence to "An error occurred", and the third to "an outdated client **is the most common cause**". Both are wrong. The first asserts an error the system only suspects. The second invents a frequency claim that appears nowhere in the input. A rewrite that supplies a cause, a frequency, or a mechanism has stopped being a rewrite.
+**This example is the reason the modality rule exists**. A wrong rewrite changes the first sentence to "An error occurred", and the third to "an outdated client **is the most common cause**". Both are wrong. The first asserts an error the system only suspects. The second invents a frequency claim that appears nowhere in the input. A rewrite that supplies a cause, a frequency, or a mechanism is not a rewrite.
 
 Note also that "may have occurred" keeps a compound verb form that the simple-tense rule would otherwise remove. **When the tense rule and the modality rule conflict, modality wins** — dropping the auxiliary here would delete the uncertainty along with the tense.
 
@@ -71,10 +71,10 @@ Once the upstream job has completed and assuming no errors were raised, the down
 - 36 words, over the 20-word instruction cap.
 
 **After:**
-> Wait until the upstream job is complete. If the job raised no errors, read the output artifact. Warning: a timeout sometimes produces a partial artifact.
+> When the upstream job is complete and no errors occurred, the downstream agent should use the output artifact. Warning: partial artifacts sometimes occur under timeout conditions.
 
 Two deliberate calls worth stating rather than hiding:
-- "should proceed to consume" became the imperative "read". STE permits this for instructions, where a recommendation addressed to the executing agent is a command. Do not make the same move in descriptive text.
+- "should proceed to consume" became "should use". "Should" stays, because the source recommends the action and does not command it.
 - The source does not say what to do about a partial artifact. The rewrite does not say it either, because a new instruction is not a rewrite.
 
 ### Example D — README prose (STE-flavored mode)
@@ -87,13 +87,13 @@ Our caching layer is designed to slot seamlessly into your existing stack with m
 **Violations flagged:**
 - Marketing adjectives and claims without measurement (`seamlessly`, "minimal friction", "dramatically").
 - Semicolon joining two separate ideas.
-- Nominalization and soft phrasing ("is designed to slot into", "leverages").
+- Nominalization and soft phrasing ("slot into", "leverages").
 - 34 words, over the 25-word descriptive cap.
 
 **After:**
-> We designed our caching layer for your existing stack, with no vendor lock-in. It uses semantic similarity to reduce the cache misses that LLM workloads traditionally have.
+> Our caching layer is designed to fit into your existing stack with no vendor lock-in. It uses semantic similarity to reduce the cache misses that are traditionally a problem for LLM workloads.
 
-Flavored mode kept the explanatory rhythm and did not force one fixed term per concept. It still cut the marketing adjectives, the semicolon, and the length.
+Flavored mode kept the explanatory rhythm and did not force one term per concept. It still cut the marketing adjectives, the semicolon, and the length.
 
 ## How to Read These Examples
 
