@@ -2,25 +2,25 @@
 
 ## Write the plan
 
-End with one consolidated plan: a feature spec. Make its size fit the work. Write each behavior one time. Use these sections in sequence. Only Design can be absent.
+End with one consolidated plan, a feature spec, of a size that fits the work. Write each behavior one time. Use these sections in sequence. Only Design can be absent.
 
-1. **Tasks.** Write it last, with one line for each substantial result that has its own check. Use `- [ ] T1 <result> :: <agent> (<model>)`, with the owner and model from "Delivery". For a planner without an agent name, use `planner`. Below each task that has a reviewer, write `  - [ ] Review :: <reviewer> (<model>)` as its one review row for all rounds. When two or more tasks go into one pull request and the plan has a reviewer, write `- [ ] Integration review :: <reviewer> (<model>)` as the last row. Leave questions, approval, other agent handoffs, and routine steps out of Tasks.
+1. **Tasks.** Write it last, one line for each substantial result with its own check. Use `- [ ] T1 <result> :: <agent> (<model>)`, as in "Delivery", with `planner` for a planner without an agent name. Below each task that has a reviewer, write `  - [ ] Review :: <reviewer> (<model>)` as its one review row for all rounds. When two or more tasks go into one pull request and the plan has a reviewer, write `- [ ] Integration review :: <reviewer> (<model>)` as the last row. Leave out questions, approval, handoffs, and routine steps.
 2. **Goal.** What USER wants and why, in a few sentences.
-3. **Result.** Show today beside after. Then write "Goes away:" with a list of what USER loses, or with "nothing". For a visual change, today is a real capture and after is a sketch. A picture stays a file: give its path, and open it for USER before approval.
-4. **Requirements.** Use R1, R2, and so on. Each is one plain sentence about one behavior, with one or more examples and one check directly below. The check covers each example. A rule that accepts or refuses an input has one accepted example at its limit and one refused example. A flow with several steps is an example of its requirement. Include existing behavior that the change must keep.
-5. **Out of scope.** Each case that the plan does not handle, with one line of reason. USER can move a case into the plan.
+3. **Result.** Show today beside after, then "Goes away:" with what USER loses, or "nothing". For a visual change, use a real capture and a sketch, as files. Give their paths, and open them for USER before approval.
+4. **Requirements.** R1, R2, and so on. Each is one plain sentence about one behavior, with examples and one check that covers them directly below. An input rule has an accepted example at its limit and a refused one. A flow with steps is an example of its requirement. Include existing behavior to keep.
+5. **Out of scope.** Each unhandled case, with one line of reason. USER can move a case into the plan.
 6. **Delivery.** See [Delivery](#delivery).
-7. **Choices.** Write three parts. **Decisions of USER** has each decision of USER. **Calls of the planner** has each assumption that affects the plan, with its reason. **Unknown** has each open question. Mark an unknown that blocks the work.
-8. A line, and this text: "The sections above this line are for USER, except Tasks. They change only with USER. In Choices, this applies only to Decisions of USER. The planner reports each other change." When the planner has an agent name, add it in parentheses.
-9. **Design.** Where each part goes, as [Design](#design) describes.
-10. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
+7. **Choices.** Three parts. **Decisions of USER**. **Calls of the planner**: each assumption that affects the plan, with its reason. **Unknown**: each open question, marked if it blocks work.
+8. A line, and this text: "The sections above this line are for USER, except Tasks. They change only with USER. In Choices, this applies only to Decisions of USER. The planner reports each other change." Add the agent name of the planner, if it has one, in parentheses.
+9. **Design.** See [Design](#design).
+10. **Files.** A table: file, change (new, edit, move, or delete), description, task.
 11. **Checks.** The checks for the whole work, for example the full test command.
 
-After approval, correct a wrong call of the planner without a question and report it. Do not remove a check or make it weaker without USER.
+After approval, correct a wrong call of the planner and report it, with no question. Do not remove or weaken a check without USER.
 
 ## Design
 
-"Design" meets these five criteria:
+"Design" meets these criteria:
 
 1. Each rule or fact has one place.
 2. Each part has one job, and its name says the job.
@@ -30,39 +30,45 @@ After approval, correct a wrong call of the planner without a question and repor
 
 ## Definition of done
 
-The requirements with their examples and checks, and the section Checks, are the definition of done. Each check names what the user can observe.
+The requirements, their examples and checks, and the section Checks define done. Each check names what the user can observe.
 
 ## Test the draft
 
-Before the gap finder starts, correct each problem that you find:
+Before the gap finder starts, correct each problem:
 
-1. For each requirement, what happens on cancel, on failure, with an empty input, and on a second use? Add a missing result as an example, or ask USER when it needs a choice.
-2. For each check, name one wrong result that the user would notice. Examples are a changed or new file, a wrong error, and a missing sentence. Make sure that the check shows it, on a representative caller, record, or session. Correct a check that does not.
+1. For each requirement, what happens on cancel, failure, empty input, and second use? Add a missing result as an example, or ask USER for a choice.
+2. For each check, name one wrong result that the user would notice, such as a wrong error or a changed file. Correct a check that does not show it on a representative caller or record.
 3. Is each decision of USER in a requirement?
+
+### Sample sessions
+
+A sample session is a new agent that runs only to test a text or a feature. A check uses one only when a wrong result is severe or breaks the main flow. Severe means that the result can lose work, publish something, or open a security hole. Each other check uses a command, a test, or a read of the reviewer.
+
+A task has at most 3 runs of a sample session in total, with repeats and runs of a reviewer. Use a cheaper model than that of the builder, when one exists, as a pick of the planner. A check that tests a model uses that model. A rule of the project that asks for more runs has priority, and the plan names it. More runs need a yes of USER.
 
 ## Delivery
 
-"Delivery" shows the steps as a flow: a diagram, as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
+"Delivery" shows a [mermaid](../../mermaid/SKILL.md) diagram of the steps, or one line for one sequence or a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
 
-Give a table of agent, model, and steps, one row per agent and one for USER. By default, agents build. Include the coordinator, builders, reviewers and helpers. When the planner builds, include the planner. "Delivery" also states:
+Give a table of agent, model, and steps: one row for USER and one for each agent, also helpers and a planner that builds. Name each model, also an inherited one, or mark it as unknown. By default, agents build. "Delivery" also states:
 
-- **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
+- **End state.** Where the work ends: as USER says, or else the first line that applies:
 
   1. The work changes no repository: the place of the result.
   2. The work belongs to an open pull request: a push to that pull request.
   3. The repository has a GitHub remote: a new open pull request.
   4. The repository has no GitHub remote: a commit.
 
-  If the remote is inaccessible, keep the chosen end state and tell USER what prevents it.
+  If the remote is inaccessible, keep the end state and tell USER why.
 
   Do not end at uncommitted changes unless USER asks for that. USER merges, unless USER asks for a [later end](#later-end).
 - **Issue.** Only for a request from a GitHub issue: the last pull request has the line `Closes #<number>`. No commit message and no earlier pull request has such a closing word.
-- **After the end.** The later steps, or "nothing". Examples are the checks of USER, the merge by USER, an install, and a release.
-- **Model.** Name the model of each agent, also an inherited model. Mark an unknown model as unknown.
-- **Timing.** For each task, list only the prerequisites that it needs to start. Name the task number and the result, or the decision or outside event. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
-- **Conditional work.** State what starts it. Include the read-only helpers of each worker, their scope, and their agent slots.
+- **After the end.** The later steps, such as the merge by USER or a release, or "nothing".
+- **Timing.** For each task, list only what it needs to start: a task number and its result, a decision, or an outside event. Show which tasks can run together. For overlapping edits, name the sections, who combines them, and the combined check.
+- **Sample sessions.** Give the count of [sample sessions](#sample-sessions) for each task.
+- **Conditional work.** State what starts it. Include each worker's read-only helpers, their scope, and agent slots.
 
-Fill in each standing answer from the request, the instructions, or the memory of USER. Mark each model that you chose by a rule as "pick of the planner". Ask only about missing choices that need USER.
+Fill in standing answers from the request, instructions, or memory of USER. Mark each model chosen by a rule as "pick of the planner". Ask only for missing choices that need USER.
 
 The approved "Delivery" authorizes each step that it gives to an agent, for example a push and a pull request. Each other step needs a question.
 
@@ -83,7 +89,7 @@ An approved end before "merged" gives no permission to merge. When USER asks for
 
 ## Small change
 
-A change is small when its plan has one requirement that changes only a value or a label. A new rule, condition, or command is not small. Only a small change has this short form, no gap finder, and no question about later work. Write one or two lines for each section, except Requirements, Delivery, and Files.
+A change is small when its one requirement changes only a value or a label, with no new rule, condition, or command. Only it has this short form, no gap finder, and no question about later work. Write one or two lines for each section but Requirements, Delivery, and Files.
 
 For example:
 
@@ -96,7 +102,7 @@ For example:
 ## Goal
 A short network fault must not stop an upload.
 ## Result
-Today an upload stops after 3 tries, and after the change, after 5. Goes away: nothing.
+Today an upload stops after 3 tries, then 5. Goes away: nothing.
 ## Requirements
 **R1. An upload stops after 5 failed tries.**
 - Example: try 5 succeeds. The upload is complete.
@@ -109,12 +115,12 @@ Build → Review → Pull request → Merge (USER)
 
 | Agent | Model | Steps |
 | --- | --- | --- |
-| coordinator | claude-fable-5-2 | Brief, report check |
+| coordinator | claude-sonnet-5-5 | Brief, report check |
 | builder | claude-opus-5-5 | Edit, tests, pull request |
 | reviewer | gpt-6.3-astra | Review before the push |
 | USER | | Merge |
 
-The work ends at an open pull request. After the end, USER merges.
+The work ends at an open pull request. Sample sessions: 0. After the end, USER merges.
 ## Choices
 Decisions of USER: the limit is 5. Calls of the planner: the two models.
 
@@ -127,7 +133,7 @@ Decisions of USER: the limit is 5. Calls of the planner: the two models.
 | --- | --- | --- | --- |
 | `upload/client.py` | edit | The limit. | T1 |
 ## Checks
-1. The full test command passes.
+1. Tests pass.
 ```
 
 ## Ask for approval

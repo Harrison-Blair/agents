@@ -1,6 +1,6 @@
 # Task spec
 
-A task spec is the brief of one task that has its own agent. Make each task spec self-contained. A worker does not get your context.
+A task spec is the brief of one task with its own agent. A worker does not get your context, so make each spec self-contained.
 
 ## One task
 
@@ -9,15 +9,15 @@ A feature with one task has no separate task spec. Give its builder the approved
 ## Read-only helpers
 
 Tell each worker to report newly available independent work immediately and continue its own assignment.
-Within the scope and slots assigned in Delivery, a worker may start helpers for independent research or read-only checks.
+Within the scope and slots of Delivery, a worker may start helpers for independent research or read-only checks.
 If the harness prevents this, refer the work to the coordinator.
 
 Give each helper its question, relevant decisions, sources, required evidence, and these rules in its brief:
 
 > Work read-only. Change no files or plan rows. Start no agents. Report only to the parent worker. Do not act as the independent reviewer.
 
-The parent immediately relays starts, decisions needed, and results to the coordinator.
-The parent releases each helper slot after use or as soon as it is unnecessary. Tell the coordinator immediately.
+The parent immediately relays starts, needed decisions, and results to the coordinator.
+The parent releases each helper slot as soon as it is unnecessary, and tells the coordinator.
 The parent keeps responsibility for the task and its evidence.
 
 ## Form
@@ -63,16 +63,18 @@ Feature spec: <the path of the approved plan>. This task covers <R1 to R5>.
 - **Files.** Name the files or sections the worker owns, including tests and callers. Name what to leave unchanged. For shared files, include the integration owner and combined check.
 - **Detailed requirements.** The details that the plan does not give. Say that the worker writes no code for the items in "Out of scope" of the plan.
 - **Examples to prove.** The worker gives evidence for each example of its requirements. An older plan can have a section "Cases". Then copy the lines of that section that this task covers, and the worker gives evidence for each case.
-- **Known facts.** The established facts that the worker would otherwise find again. Give the worker the plan path, its task row, and the list path if one exists. The worker starts its task with `[~]` and keeps that mark through fixes. Only the coordinator marks it `[x]`. Edit only the assigned line. Do not rewrite or empty the shared file. Do not make a separate list. If the task spec cites an approved plan or decision, include it or give its path. In each follow-up message or task spec, repeat every decision that USER made so far. Name each item that USER removed and each item to keep. For a new worktree, state the untracked setup that the work needs and the command that makes it.
-- **Interfaces.** Name the prerequisites from Delivery and where to find each required result. Name the tasks that use this worker's result. Give the names, the signatures, the file formats, and the task that owns each one.
-- **Checks before review.** Name the focused checks for this task and any stricter project or plan requirements. Include the text of [Own pass](#own-pass) for each builder. Give the baseline and integration workers the full suite commands.
-- **Return.** Concrete evidence such as command output, test results, and `file:line` references. Also the open findings and decisions with recommendations, and the work that remains. Also a "Not verified" list of each check that the worker could not run.
-- **Rules.** Work within the task spec and existing authorization. Run the assigned checks before the report. Decide only mechanical details. Return every other design decision to the coordinator with a recommendation. Address reports to the coordinator, not USER. For a fix, include the text of [Fixes](#fixes). A builder that opens a pull request or pushes to one follows [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. Before it pushes a fix that changes behavior, it reports the fix and waits for the review. In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.
+- **Known facts.** The facts that the worker would otherwise find again. Give the worker the plan path, its task row, and the list path if one exists. The worker starts its task with `[~]` and keeps that mark through fixes. Only the coordinator marks it `[x]`. Edit only the assigned line. Do not rewrite or empty the shared file. Do not make a separate list. If the task spec cites an approved plan or decision, include it or give its path. In each follow-up message or task spec, repeat every decision of USER, with each item to remove or keep. For a new worktree, state the needed untracked setup and its command.
+- **Interfaces.** Name the prerequisites from Delivery, where to find each result, and the tasks that use this result. Give the names, signatures, file formats, and owner tasks.
+- **Checks before review.** Name the focused checks and any stricter requirements of the project or plan. Include [Own pass](#own-pass) for each builder. Give the baseline and integration workers the suite commands.
+- **Return.** Each builder or reviewer report starts with a summary of at most 200 words. It has the result, checks, open points, and decisions. Then give evidence such as command output, test results, and `file:line` references. Add the open findings, the decisions with recommendations, and the work that remains. Add a "Not verified" list of each check the worker could not run.
+- **Rules.** Work within the task spec and existing authorization. Run the assigned checks before the report. Decide only mechanical details. Return every other design decision to the coordinator with a recommendation. Address reports to the coordinator, not USER. For a fix, include the text of [Fixes](#fixes). A builder that opens a pull request or pushes to one follows [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. Before it pushes a fix that changes behavior, it reports the fix and waits for its check. In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.
 
 ## Checks before review
 
-Before task review, run focused checks for every assigned example and affected behavior. Then do the [own pass](#own-pass).
-After a fix, check the affected examples again. Include these results in the report:
+Before the first task review, run focused checks for every assigned example and affected behavior. Then do the [own pass](#own-pass).
+After a fix, run the checks that [Fixes](#fixes) names.
+Put the count and the rule of [sample sessions](../../interrogate/references/feature-spec.md#sample-sessions) in the spec. A builder that needs more asks the coordinator, who asks USER.
+Include these results in the report:
 
 1. **Examples.** Give one line for each example: its test or planned check, and the result. For a regression, show the test failing before the fix and passing after it.
 2. **Code.** Include the [break table](#break-table). For complex or consequential new behavior, break it deliberately and show that the test fails. Restore the behavior and show that the test passes.
@@ -87,7 +89,7 @@ The builder checks and improves its own work before a reviewer starts:
 2. Try the smallest and the largest case.
 3. Remove text and code of your change that the plan does not need. In the functions that you changed, report older code that has no use.
 4. Search for sentences elsewhere that the change made false, for example in a README. Correct them.
-5. Run the checks again after the last edit.
+5. Run the project checks again after the last edit.
 
 The report has a part **Own pass**. It lists what this pass changed, or says "changed nothing".
 
@@ -99,18 +101,19 @@ A fix covers each place that has the same problem:
 2. Search for each other place, path, and input with that cause.
 3. Fix the places in your scope. Report the others to the coordinator, who assigns them.
 4. In the report, list each place with its result: fixed, already correct, or out of scope.
+5. Run the project checks. Repeat a sample session only when the fix changed the behavior that this sample shows.
 
 ### Break table
 
-The table has one line for each match expression, limit, and condition that the change adds or changes. A match expression with two or more parts has one line for each part. Examples of parts are a prefix, a count of digits, and the start of the line. Use these columns:
+The table has one line for each match expression, limit, and condition that the change adds or changes. Each part of a match expression, such as a prefix, has its own line. Use these columns:
 
 - The expression, limit, or condition.
 - The narrower break, and the test that fails.
 - The wider break, and the test that fails.
 
-Each removed rule has its own line: the rule, and the test that fails. An empty cell is a gap: add a test, or report why no test can see the change. When a break in one direction is not possible, write the reason in that cell. For example, the start of the line has no narrower form.
+Each removed rule has its own line: the rule, and the test that fails. An empty cell is a gap: add a test, or report why no test can see the change. When a break in one direction is not possible, write the reason in that cell.
 
-A removed rule shows that a test sees the rule. A narrower or wider break shows that a test sees the limit. Hypothetical example:
+Hypothetical example:
 
 | Expression, limit, or condition | Narrower break: test that fails | Wider break: test that fails |
 | --- | --- | --- |
@@ -126,6 +129,6 @@ The spec of a reviewer has the same form, with these differences:
 - **Overview.** Specify task review, integration review or a fix round. Include the corresponding scope from [Check and stop](../SKILL.md#check-and-stop).
 - **Files.** The commit range or the diff to review, and the scratch checkout of the reviewer.
 - **Known facts.** The report of the builder. For integration, include the baseline and the full suite results for the combined version. The reviewer reads the task row and leaves it unchanged. The reviewer creates no list. In a fix round, add each earlier finding with its failure case. Add why the earlier check missed it, and how to check for that failure after the fix.
-- **Checks before review.** None. The reviewer checks the examples and the gate of the builder.
+- **Checks before review.** None. The reviewer checks the examples and the gate of the builder. A sample session of the reviewer counts for the task.
 - **Return.** Each actionable finding with its failure case, the most severe first. For each earlier finding: closed or open, with the evidence.
 - **Rules.** The rule for an actionable finding and the permission for a scratch checkout, as [dispatch](../SKILL.md#check-and-stop) gives them. The reviewer does not implement the work.
