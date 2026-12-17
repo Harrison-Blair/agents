@@ -118,7 +118,7 @@ Label current and proposed behavior. Use the same names in all sketches. Use mor
 
 ## Ask in rounds
 
-Ask at most three related, independent questions in one call, or the smaller limit of the tool. Ask one question when its answer can change or remove the others. After each reply, check the other questions.
+Group up to three related, independent questions in one call, or the smaller limit of the tool. Ask one question when its answer can change or remove the others. After each reply, check the other questions.
 
 1. When the harness has a question tool and permits its use, put each question in it, also an open question, a permission, and [plan approval](references/feature-spec.md#ask-for-approval). For Claude Code, read [its instructions](references/claude-code.md) before the first round. If the tool has no descriptions, compare the options in the question.
 2. Otherwise, ask in chat. Number the options and give an example reply, such as `3: 1, 4: 2 with the old name`.
@@ -135,8 +135,8 @@ USER can answer with a number, a label, an acceptance such as `rec good`, or oth
 
 - **A number with a requested change** selects the option with that change. State the change before dependent work.
 - **An answer to an open question** can have suggestions and own items. Record each.
-- **A note that disagrees with the selected option** has priority. Tell USER.
-- **An answer with no card number** can fit two cards. Then ask which one.
+- **A note that disagrees with the selected option** has priority. Tell USER. For an approval, ask first.
+- **An answer with no card number** can fit two cards. Ask which one.
 - **A question or objection**, even with a selected option, leaves that choice open. Explain in chat before you ask again. Apply an explicit correction directly.
 - **A rejection of the premise** removes the decision and its dependent questions. Keep the other answers. Ask about the new goal only if unclear.
 - **A partial answer** settles only the answered items.

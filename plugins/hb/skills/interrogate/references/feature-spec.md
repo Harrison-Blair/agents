@@ -42,9 +42,9 @@ Before the gap finder starts, correct each problem that you find:
 
 ## Delivery
 
-"Delivery" shows the steps as a flow. Draw a diagram as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
+"Delivery" shows the steps as a flow: a diagram, as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
 
-Then give a table with the agent, the model, and the steps, one line for each agent and for USER. By default, agents build: the table has the coordinator, each builder, each reviewer, and USER. When the planner builds, the table has the planner and USER. "Delivery" also states:
+Then give a table of agent, model, and steps. By default, agents build: one line for the coordinator, each builder, each reviewer, and USER. When the planner builds, one line for the planner and one for USER. "Delivery" also states:
 
 - **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
 
@@ -53,10 +53,10 @@ Then give a table with the agent, the model, and the steps, one line for each ag
   3. The repository has a GitHub remote: a new open pull request.
   4. The repository has no GitHub remote: a commit.
 
-  A remote that the session cannot access does not change the end state. Keep the pull request as the end state, and tell USER what prevents it.
+  When the session cannot access the remote, keep the pull request as the end state, and tell USER what prevents it.
 
   Do not end at uncommitted changes unless USER asks for that. USER merges.
-- **After the end.** The later steps, for example an install or a release, or "nothing".
+- **After the end.** The later steps, or "nothing". Examples are the checks of USER, the merge by USER, an install, and a release.
 - **Model.** Name the model of each agent, also an inherited model. Mark an unknown model as unknown.
 - **Timing.** For each task, list only the prerequisites that it needs to start. Name the task number and the result, or the decision or outside event. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
 - **Conditional work.** State what starts it. Include the read-only helpers of each worker, their scope, and their agent slots.
@@ -80,7 +80,7 @@ For example:
 ## Goal
 A short network fault must not stop an upload.
 ## Result
-Today an upload stops after 3 tries. After the change, it stops after 5 tries. Goes away: nothing.
+Today an upload stops after 3 tries, and after the change, after 5. Goes away: nothing.
 ## Requirements
 **R1. An upload stops after 5 failed tries.**
 - Example: try 5 succeeds. The upload is complete.
@@ -98,7 +98,7 @@ Build → Review → Pull request → Merge (USER)
 | reviewer | gpt-6.3-astra | Review before the push |
 | USER | | Merge |
 
-The work ends at an open pull request. After the end: nothing.
+The work ends at an open pull request. After the end, USER merges.
 ## Choices
 Decisions of USER: the limit is 5. Calls of the planner: the two models.
 
@@ -118,7 +118,7 @@ Decisions of USER: the limit is 5. Calls of the planner: the two models.
 
 When a pane shows the plan, name it in one chat line. Without a pane, write the plan in chat. Then ask USER to choose one action, also for a long plan, as [Ask in rounds](../SKILL.md#ask-in-rounds) describes. Do not repeat the plan in the question.
 
-Show only the actions that the active mode and the harness permit, with their numbers, in sequence. Say why an action is absent.
+Offer only the actions that the active mode and the harness permit. Number them from 1 in this sequence. Say why an action is absent. A number means the list that USER saw last.
 
 In a dialog, say in the question that USER can close it to read the plan. A close is no approval and no rejection. After a close, write one chat line: the approval is open, with its numbered actions.
 
@@ -127,10 +127,10 @@ In a dialog, say in the question that USER can close it to read the plan. A clos
 3. **Approve and stop.** Keep the plan and start no work. Tell USER that no work is running.
 4. **Give feedback.** The text field takes the feedback. If it has no text, ask for the feedback. Then revise the plan. If a requirement changes, [test the draft](#test-the-draft) again. Start a new gap finder only when the feedback adds a requirement, or when a small change is not small now. Then present these actions again.
 
-Recommend action 1, also for a small change. Before you ask, check that this session has a tool that starts agents. If it has none, leave out action 1 and recommend action 2.
+Before you ask, check that this session has a tool that starts agents. Recommend the first action that you offer, also for a small change.
 
 When USER chooses a build action that "Delivery" does not show, write "Delivery" and Tasks again, and show them to USER before the work starts. Give each agent a model by the model rule. Do not ask for a second approval.
 
-Treat free text as the response of USER. An approval with added text approves the plan with that change. Say your reading in one line, then continue. If the number and the text disagree, ask which action USER wants.
+Treat free text as the response of USER. An approval with added text approves the plan with that change. Say your reading in one line, then continue. If the selected action and the text disagree, ask which action USER wants before any work.
 
 After approval, do not ask again about a point that the plan settles.

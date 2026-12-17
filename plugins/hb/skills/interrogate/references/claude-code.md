@@ -20,7 +20,7 @@ The dialog takes the keyboard and mouse wheel from the pane. A narrow terminal c
 
 Put the permitted actions of [Ask for approval](feature-spec.md#ask-for-approval) in one `AskUserQuestion` dialog, each label with its number. If the pane is closed, say in the question that `/sidecar` opens the plan.
 
-For action 1, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command.
+When agents build it, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command.
 
 ## Plans
 
