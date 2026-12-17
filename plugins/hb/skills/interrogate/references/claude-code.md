@@ -1,6 +1,6 @@
 # Claude Code
 
-Use this file in Claude Code. The mod `sidecar` shows a document in a pane beside the chat. Use the rules about the pane when the tool `mcp__sidecar__show` is available.
+The mod `sidecar` shows a document in a pane beside the chat. The rules about the pane apply when the tool `mcp__sidecar__show` is available.
 
 ## Tools
 
@@ -8,25 +8,24 @@ Use this file in Claude Code. The mod `sidecar` shows a document in a pane besid
 
 ## Questions
 
-Use the built-in `AskUserQuestion` dialog when [Ask in rounds](../SKILL.md#ask-in-rounds) permits it. Put related, independent questions in the same call.
+Use the built-in `AskUserQuestion` dialog when [Ask in rounds](../SKILL.md#ask-in-rounds) permits it.
 
 - Give each question a short header. Put the situation, the evidence, and the question together in the question text.
 - Use short option labels. Mark the recommendation. Give the benefit, the cost, and the reason for the recommendation in the `description`.
 - When an option has a visual comparison, use its `preview` if available. Include the essential difference in the description.
-- Read notes and typed answers before you accept a selection.
 
 The dialog takes the keyboard and mouse wheel from the pane. A narrow terminal can hide the document. Check that each question makes sense with the pane closed.
 
 ## Plan approval
 
-Put the four actions of [Ask for approval](feature-spec.md#ask-for-approval) in one `AskUserQuestion` dialog. If the pane is closed, say in the question that `/sidecar` opens the plan.
+Put the permitted actions of [Ask for approval](feature-spec.md#ask-for-approval) in one `AskUserQuestion` dialog, each label with its number. If the pane is closed, say in the question that `/sidecar` opens the plan.
 
-For action 1, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command in its place.
+For action 1, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command.
 
 ## Plans
 
 - Claude Code can add a prompt text that asks for the plan in `plan-for-review.md`. Unless USER asks for the built-in sidebar, do not write that file. Show the plan in Sidecar.
-- The skill `sidecar:pane` gives the title of a plan. Show the plan once. Revise the same file in place.
+- The skill `sidecar:pane` gives the title of a plan. Show the plan once.
 - A plan has the section `## Tasks`, also with one task. Load `sidecar:tasks` before you write it. That skill gives the row format and says when the work also needs a list above the prompt. Keep questions, planning rounds, and approval out of the list.
-- The reply of `mcp__sidecar__show` gives the number of open tasks of a plan. It counts only the task lines of the section `## Tasks`. A row in progress (`[~]`) and a review row count as open.
-- After an edit of a task, do not call `mcp__sidecar__show` again. Sidecar refreshes the document automatically. The call can reopen the pane or interrupt a search.
+- For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the number of open tasks. It counts only the task lines of the section `## Tasks`, and no line in a fenced code block. A row in progress (`[~]`) and a review row are open.
+- After an edit of a task, do not call `mcp__sidecar__show` again. Sidecar refreshes the document. The call can reopen the pane or interrupt a search.

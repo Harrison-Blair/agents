@@ -112,7 +112,7 @@ Use a fresh independent reviewer for each round. A reviewer must not implement t
 A fix gets a new reviewer only when it changes behavior. Behavior is what the product does, or what an instruction tells an agent to do.
 
 - **The fix changes behavior.** A fresh reviewer checks the fix, the affected behavior, and the closure of each earlier finding. When the round also has other fixes, the same reviewer checks them.
-- **No fix of the round changes behavior.** Examples are a missing test and a text correction. Check the change and the proof yourself. Start no new round.
+- **No fix of the round changes behavior.** Examples are a missing test, a text correction, and a spelling correction in an instruction. Check the change and the proof yourself. Start no new round.
 
 The review closes when each finding is closed, by a clean round or by you. Count rounds separately for each task and for integration.
 If a fix for a finding of round 3 or later needs a new reviewer, stop that review before the fix.
@@ -128,7 +128,7 @@ A reviewer may change a scratch checkout of its own, such as a detached worktree
 
 If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings.
 
-Check ordinary prose yourself. New or changed instructions, including those in `SKILL.md` and `AGENTS.md`, require independent review.
+Check ordinary prose yourself. New or changed instructions, including those in `SKILL.md` and `AGENTS.md`, require independent review when the change gets its first review. For a fix, the rules above decide.
 
 If independent review is unavailable, state that limitation. Check the work yourself and report the verification performed. Do not claim independent verification.
 
@@ -153,13 +153,11 @@ Use this form:
 - **Now:** what runs, with its ETA. For each waiting task, name the prerequisite or capacity it needs.
 - **You:** what USER must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for USER as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
 
-A short message about a change of state also starts with `Dispatch:`.
-
 Track each substantial result in one plan row, with its review row below it. Keep the task row at `[~]` through checks, independent review, and fixes.
 
 Only the coordinator changes a review row. Mark it `[~]` when the reviewer starts. Keep it at `[~]` through fix rounds, and write the name and the model of each new reviewer in it. Mark it `[x]` when the review closes, as [Check and stop](#check-and-stop) describes. Then mark the task row `[x]`.
 
-Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after it checks the result. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
+Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after it checks the result, the gate passes for a build, and each required review is complete. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
 
 Hypothetical example:
 

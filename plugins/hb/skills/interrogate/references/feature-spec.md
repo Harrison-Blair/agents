@@ -1,15 +1,13 @@
 # Feature spec
 
-Use this file when no meaningful choice remains.
-
 ## Write the plan
 
-End with one consolidated plan: a feature spec. Make its size fit the work. Write each behavior one time. Use these sections in this sequence. Only Design can be absent.
+End with one consolidated plan: a feature spec. Make its size fit the work. Write each behavior one time. Use these sections in sequence. Only Design can be absent.
 
-1. **Tasks.** Write this section last. Write one line for each substantial result that has its own check. Use `- [ ] T1 <result> :: <agent> (<model>)`, with the owner and model from "Delivery". For a planner without an agent name, use `planner`. Below each task that has a reviewer, write `  - [ ] Review :: <reviewer> (<model>)` as its one review row for all rounds. Two or more tasks can go into one pull request. When that plan has a reviewer, write `- [ ] Integration review :: <reviewer> (<model>)` as the last row. Leave questions, approval, other agent handoffs, and routine steps out of Tasks.
+1. **Tasks.** Write it last, with one line for each substantial result that has its own check. Use `- [ ] T1 <result> :: <agent> (<model>)`, with the owner and model from "Delivery". For a planner without an agent name, use `planner`. Below each task that has a reviewer, write `  - [ ] Review :: <reviewer> (<model>)` as its one review row for all rounds. When two or more tasks go into one pull request and the plan has a reviewer, write `- [ ] Integration review :: <reviewer> (<model>)` as the last row. Leave questions, approval, other agent handoffs, and routine steps out of Tasks.
 2. **Goal.** What USER wants and why, in a few sentences.
 3. **Result.** Show today beside after. Then write "Goes away:" with a list of what USER loses, or with "nothing". For a visual change, today is a real capture and after is a sketch. A picture stays a file: give its path, and open it for USER before approval.
-4. **Requirements.** Use R1, R2, and so on. Each requirement is one plain sentence about one behavior, with one or more examples and one check directly below. The check covers each example. A rule that accepts or refuses an input has one accepted example at its limit and one refused example. A flow with several steps is an example of its requirement. Include existing behavior that the change must keep.
+4. **Requirements.** Use R1, R2, and so on. Each is one plain sentence about one behavior, with one or more examples and one check directly below. The check covers each example. A rule that accepts or refuses an input has one accepted example at its limit and one refused example. A flow with several steps is an example of its requirement. Include existing behavior that the change must keep.
 5. **Out of scope.** Each case that the plan does not handle, with one line of reason. USER can move a case into the plan.
 6. **Delivery.** See [Delivery](#delivery).
 7. **Choices.** Write three parts. **Decisions of USER** has each decision of USER. **Calls of the planner** has each assumption that affects the plan, with its reason. **Unknown** has each open question. Mark an unknown that blocks the work.
@@ -36,17 +34,17 @@ The requirements with their examples and checks, and the section Checks, are the
 
 ## Test the draft
 
-Test your own draft before the gap finder starts. Correct each problem that you find:
+Before the gap finder starts, correct each problem that you find:
 
-1. For each requirement, what happens on cancel, on failure, with an empty input, and on a second use? Add a missing result as an example. If it needs a choice of USER, ask.
-2. Does each check fail when the behavior is wrong? Try it on a representative caller, record, or session.
+1. For each requirement, what happens on cancel, on failure, with an empty input, and on a second use? Add a missing result as an example, or ask USER when it needs a choice.
+2. For each check, name one wrong result that the user would notice. Examples are a changed or new file, a wrong error, and a missing sentence. Make sure that the check shows it, on a representative caller, record, or session. Correct a check that does not.
 3. Is each decision of USER in a requirement?
 
 ## Delivery
 
-"Delivery" shows the steps as a flow. Draw a diagram as [mermaid](../../mermaid/SKILL.md) describes, or write one line with arrows: `Build → Review → Pull request → Merge (USER)`.
+"Delivery" shows the steps as a flow. Draw a diagram as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
 
-Then give a table with one line for each agent: agent, model, and steps. USER is one line, with the steps of USER. By default, agents build: the table has the coordinator, each builder, each reviewer, and USER. When the planner builds, the table has the planner and USER. "Delivery" also states:
+Then give a table with the agent, the model, and the steps, one line for each agent and for USER. By default, agents build: the table has the coordinator, each builder, each reviewer, and USER. When the planner builds, the table has the planner and USER. "Delivery" also states:
 
 - **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
 
@@ -58,10 +56,10 @@ Then give a table with one line for each agent: agent, model, and steps. USER is
   A remote that the session cannot access does not change the end state. Keep the pull request as the end state, and tell USER what prevents it.
 
   Do not end at uncommitted changes unless USER asks for that. USER merges.
-- **After the end.** The steps after the end of the work, for example an install or a release. If there are none, say so.
+- **After the end.** The later steps, for example an install or a release, or "nothing".
 - **Model.** Name the model of each agent, also an inherited model. Mark an unknown model as unknown.
-- **Timing.** For each task, list only the prerequisites that it needs to start, by task number and result. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
-- **Conditional work.** State what starts it. Include the read-only helpers that a worker can start, their scope, and their agent slots.
+- **Timing.** For each task, list only the prerequisites that it needs to start. Name the task number and the result, or the decision or outside event. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
+- **Conditional work.** State what starts it. Include the read-only helpers of each worker, their scope, and their agent slots.
 
 Fill in each standing answer from the request, the instructions, or the memory of USER. Mark each model that you chose by a rule as "pick of the planner". Ask only about missing choices that need USER.
 
@@ -69,9 +67,9 @@ The approved "Delivery" authorizes each step that it names, for example a push a
 
 ## Small change
 
-A change is small when its plan has one requirement that changes only a value or a label. A new rule, condition, or command is not small. Only a small change has this short form, no gap finder, and no question about later work. Write one or two lines for each section.
+A change is small when its plan has one requirement that changes only a value or a label. A new rule, condition, or command is not small. Only a small change has this short form, no gap finder, and no question about later work. Write one or two lines for each section, except Requirements, Delivery, and Files.
 
-Hypothetical example:
+For example:
 
 ```markdown
 # Plan: Retry limit 5
@@ -91,7 +89,16 @@ Today an upload stops after 3 tries. After the change, it stops after 5 tries. G
 ## Out of scope
 The wait between two tries. No log shows a problem with it.
 ## Delivery
-Build → Review → Pull request → Merge (USER). A builder (claude-opus-5-5) edits, tests, and opens the pull request. A reviewer (gpt-6.3-astra) checks the change before the push. The work ends at an open pull request. After the end, USER merges.
+Build → Review → Pull request → Merge (USER)
+
+| Agent | Model | Steps |
+| --- | --- | --- |
+| coordinator | claude-fable-5-2 | Brief, report check |
+| builder | claude-opus-5-5 | Edit, tests, pull request |
+| reviewer | gpt-6.3-astra | Review before the push |
+| USER | | Merge |
+
+The work ends at an open pull request. After the end: nothing.
 ## Choices
 Decisions of USER: the limit is 5. Calls of the planner: the two models.
 
@@ -109,20 +116,20 @@ Decisions of USER: the limit is 5. Calls of the planner: the two models.
 
 ## Ask for approval
 
-Show the plan, and give a short summary of it in chat. Then ask USER to choose one action, also for a long plan. Use the question tool as [Ask in rounds](../SKILL.md#ask-in-rounds) describes. Keep these numbers and this sequence. Do not repeat the plan in the question.
+When a pane shows the plan, name it in one chat line. Without a pane, write the plan in chat. Then ask USER to choose one action, also for a long plan, as [Ask in rounds](../SKILL.md#ask-in-rounds) describes. Do not repeat the plan in the question.
 
-Say in the question that USER can close the dialog to read the plan. A close is no approval and no rejection: the approval stays open. Accept a number in chat, or open the dialog again when USER asks.
+Show only the actions that the active mode and the harness permit, with their numbers, in sequence. Say why an action is absent.
+
+In a dialog, say in the question that USER can close it to read the plan. A close is no approval and no rejection. After a close, write one chat line: the approval is open, with its numbered actions.
 
 1. **Approve: agents build it.** Load the skill [dispatch](../../dispatch/SKILL.md) with the skill tool of the harness. If the harness cannot load it, read it by its link. Start the dispatch mode with the approved plan, or continue it.
-2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".
+2. **Approve: this session builds it.** Start the work in this session and continue to the end state of "Delivery".
 3. **Approve and stop.** Keep the plan and start no work. Tell USER that no work is running.
-4. **Give feedback.** The text field takes the feedback. Revise the plan and present these actions again.
+4. **Give feedback.** The text field takes the feedback. If it has no text, ask for the feedback. Then revise the plan. If a requirement changes, [test the draft](#test-the-draft) again. Start a new gap finder only when the feedback adds a requirement, or when a small change is not small now. Then present these actions again.
 
-Mark action 1 as recommended, also for a small change. If the harness cannot start agents, recommend action 2.
+Recommend action 1, also for a small change. Before you ask, check that this session has a tool that starts agents. If it has none, leave out action 1 and recommend action 2.
 
-Do not offer an action that the active mode or the harness does not permit. Say why it is not offered.
-
-USER can choose a build action that differs from the executor that "Delivery" shows. Then write "Delivery" and Tasks again for that choice, and show them to USER before the work starts. Give each agent a model by the model rule. Do not ask for a second approval.
+When USER chooses a build action that "Delivery" does not show, write "Delivery" and Tasks again, and show them to USER before the work starts. Give each agent a model by the model rule. Do not ask for a second approval.
 
 Treat free text as the response of USER. An approval with added text approves the plan with that change. Say your reading in one line, then continue. If the number and the text disagree, ask which action USER wants.
 
