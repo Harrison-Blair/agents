@@ -43,7 +43,8 @@ def changed_files(repo_dir, base, head):
             raise ValueError("The supplied SHA must identify a commit")
     merge_base = git(repo_dir, "merge-base", base, head).decode().strip()
     require_sha(merge_base)
-    args = ("--find-renames", merge_base, head, "--")
+    # A Git setting of the person must not hide a file.
+    args = ("--no-relative", "--ignore-submodules=none", "--find-renames", merge_base, head, "--")
     status_tokens = git(repo_dir, "diff", "--name-status", "-z", *args).split(b"\0")
     statuses = {}
     i = 0
