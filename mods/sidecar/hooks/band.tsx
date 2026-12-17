@@ -9,6 +9,9 @@ const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 // Claude Code keeps it over a reload of the mod. A variable of the module does not stay over a reload.
 const hidden = atom({ plugin: 'sidecar', key: 'hidden' } as const, null)
 
+// The band folder for which "Show completed" is on, or '' while it is off. Claude Code keeps it over a reload of the mod.
+const completedIn = atom({ plugin: 'sidecar', key: 'completed' } as const, '')
+
 // The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
 export const BAND_LINES = {
   hidden: 'the band is hidden. A new list or /band shows it again.',
@@ -31,8 +34,6 @@ let listsFolder = ''
 let isInteractive = false
 // Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
 let isCollapsed = false
-// Expanding the list reveals completed rows. One choice for all lists of the session.
-let expanded = false
 
 // Read each list file of the band folder. A file that cannot be read is skipped.
 // A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
@@ -64,8 +65,9 @@ async function readBand($: EngineInterface) {
   if (folder !== listsFolder) {
     listsFolder = folder
     lists = []
-    expanded = false
     $.ui.invalidate('ui.render')
+    // A different folder turns "Show completed" off. After a reload of the mod, the first read finds the same folder.
+    await update($, completedIn, now => (now === folder ? now : ''))
   }
   const found = await readLists($, { folder, separator })
   // A path in view that is not in this folder counts as no list in view.
@@ -146,7 +148,7 @@ const TOP_FRAME = 3 + 4 + 3
 // list in view. The control is its arrow alone below 34 columns, when the top line with the whole control is wider than
 // the frame (the names with their counts and `+n` cannot be cut more than to the counts), and when the whole control
 // leaves no character of the name in view: the name is cut to nothing or to "…" alone.
-function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: number, columns: number) {
+function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: number, columns: number, expanded: boolean) {
   const arrow = expanded ? '▾' : '▸'
   const whole = arrow + (expanded ? ' Hide completed' : ' Show completed')
   const namesFor = (control: string) => namesOf(lists.map(labelOf), index, columns - TOP_FRAME - control.length)
@@ -179,10 +181,7 @@ function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: numb
   )
   top.push(<Text key="fill end" color="subtle"> </Text>)
   top.push(
-    <Button key="completed" plain label={toggle} dimColor onPress={() => {
-      expanded = !expanded
-      $.ui.invalidate('ui.render')
-    }} />,
+    <Button key="completed" plain label={toggle} dimColor onPress={() => update($, completedIn, now => (now === listsFolder ? '' : listsFolder))} />,
   )
   top.push(<Text key="corner end" color="subtle"> ─╮</Text>)
   return top
@@ -287,16 +286,18 @@ export function registerBand(on: On) {
     // The draw reads the view and the hide first. After those waits, it looks at the lists: a read can change them during a wait.
     const path = await read($, listInView)
     const hide = await read($, hidden)
+    const completed = await read($, completedIn)
     if (hide !== null || e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
     const parts = $.ui.resolve(e)
     const { Box, Text } = parts
     const columns = e.props.bodyColumns
     const index = Math.max(0, lists.findIndex(one => one.path === path))
     const list = lists[index] as List
+    const expanded = completed === listsFolder
     const rows = expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
     return (
       <Box flexDirection="column" width={columns}>
-        <Box key="top" width={columns}>{topLineOf($, parts, index, columns)}</Box>
+        <Box key="top" width={columns}>{topLineOf($, parts, index, columns, expanded)}</Box>
         {bodyOf(parts, rows, lines, columns)}
         <Text key="bottom" color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
       </Box>
