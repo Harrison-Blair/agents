@@ -38,9 +38,6 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 2. Call `mcp__sidecar__show` with the absolute `path` of the file and a short `title`.
 3. In the chat, write one line that names the document.
 
-For plan approval, leave the pane scrollable if the plan needs scrolling or its fit is unknown.
-Give the approval actions in chat. Open the dialog only on request in this case.
-
 ## Claude Code: the place
 
 A place opens a document at a section. `mcp__sidecar__show` and the action `view` of `mcp__sidecar__tabs` take a place.

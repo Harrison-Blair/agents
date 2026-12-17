@@ -207,9 +207,9 @@ copy in chat is needed. Routine assumptions appear in the plan.
 
 Use the text field to suggest an alternative, ask for an example, or challenge
 the premise. Review a group before submitting it. Claude keeps settled answers
-and revisits only the choices that still apply. If the plan needs scrolling,
-Claude lists the approval actions in chat and leaves the plan scrollable.
-Ask for the dialog to open it.
+and revisits only the choices that still apply. Claude asks for the approval of a
+plan in the dialog, also when the plan is long. Close the dialog to read and scroll the
+plan. Then reply with a number in chat, or ask for the dialog again.
 
 #### Reading a document
 

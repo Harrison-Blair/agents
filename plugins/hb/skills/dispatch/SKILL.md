@@ -180,5 +180,5 @@ The completion report has the same first line, then the bullets **Changed**, **P
 - Did the builder report pass the gate, with its own pass, before a reviewer started?
 - Is each task spec self-contained, with each decision of USER so far?
 - Is each decision for USER a decision card, and not a line in an update?
-- Does each question follow [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds), including the rule for approval of a long plan?
+- Does each question follow [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds), also the approval of a plan?
 - Is each term and label of a report explained where it first appears?

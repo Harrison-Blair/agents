@@ -109,16 +109,14 @@ Decisions of USER: the limit is 5. Calls of the planner: the two models.
 
 ## Ask for approval
 
-After the consolidated plan, ask USER to choose one action. Keep these numbers.
+Show the plan, and give a short summary of it in chat. Then ask USER to choose one action, also for a long plan. Use the question tool as [Ask in rounds](../SKILL.md#ask-in-rounds) describes. Keep these numbers and this sequence. Do not repeat the plan in the question.
 
-- If the plan needs scrolling, give the actions in chat. Wait for a reply. Open the dialog only if USER requests it.
-- For a short plan, use [Ask in rounds](../SKILL.md#ask-in-rounds).
-- For Claude Code, see [Plan approval](claude-code.md#plan-approval).
+Say in the question that USER can close the dialog to read the plan. A close is no approval and no rejection: the approval stays open. Accept a number in chat, or open the dialog again when USER asks.
 
 1. **Approve: agents build it.** Load the skill [dispatch](../../dispatch/SKILL.md) with the skill tool of the harness. If the harness cannot load it, read it by its link. Start the dispatch mode with the approved plan, or continue it.
 2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".
 3. **Approve and stop.** Keep the plan and start no work. Tell USER that no work is running.
-4. **Give feedback.** Get the feedback of USER. Revise the plan and present these actions again.
+4. **Give feedback.** The text field takes the feedback. Revise the plan and present these actions again.
 
 Mark action 1 as recommended, also for a small change. If the harness cannot start agents, recommend action 2.
 
