@@ -403,18 +403,18 @@ test('C13: the last list in view goes away: the list before it comes in view', a
 })
 
 test('C14: a write through a temporary file and a rename keeps the view; the band ignores a.md~', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n' })
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n- [ ] z\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
   await ui.press({ key: `${BAND}/b.md` })
   // The tool writes b.md~, then renames it over b.md.
-  seen.files[`${BAND}/b.md~`] = '# B\n- [x] b\n'
+  seen.files[`${BAND}/b.md~`] = '# B\n- [x] b\n- [ ] z\n'
   await clock.advance(1000)
-  expect(await namesOf(ui)).toEqual(['A 0/1', 'B 0/1'])
-  seen.files[`${BAND}/b.md`] = '# B\n- [x] b\n'
+  expect(await namesOf(ui)).toEqual(['A 0/1', 'B 0/2'])
+  seen.files[`${BAND}/b.md`] = '# B\n- [x] b\n- [ ] z\n'
   delete seen.files[`${BAND}/b.md~`]
   await clock.advance(1000)
-  expect(await inViewOf(ui)).toEqual(['B 1/1'])
+  expect(await inViewOf(ui)).toEqual(['B 1/2'])
   await ui.unmount()
 })
 
@@ -535,19 +535,19 @@ test('C10: a list shows, then the band folder goes away: the frame goes', async 
 })
 
 test('R3: a change of a file shows at the read 1000 ms after the last read, not before', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n- [ ] z\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 40))
-  seen.files[`${BAND}/a.md`] = '# A\n- [x] a\n'
+  seen.files[`${BAND}/a.md`] = '# A\n- [x] a\n- [ ] z\n'
   await clock.advance(999)
-  expect(await inViewOf(ui)).toEqual(['A 0/1'])
+  expect(await inViewOf(ui)).toEqual(['A 0/2'])
   await clock.advance(1)
-  expect(await inViewOf(ui)).toEqual(['A 1/1'])
+  expect(await inViewOf(ui)).toEqual(['A 1/2'])
   await ui.unmount()
 })
 
 test('R3: a read that finds no change asks for no new draw and writes no view; a read that finds a change asks for one draw', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n' })
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n- [ ] z\n' })
   let draws = 0
   let writes = 0
   on('ui.invalidate', ($, e, next) => {
@@ -564,7 +564,7 @@ test('R3: a read that finds no change asks for no new draw and writes no view; a
   writes = 0
   await clock.advance(1000)
   expect({ draws, writes }).toEqual({ draws: 0, writes: 0 })
-  seen.files[`${BAND}/a.md`] = '# A\n- [x] a\n'
+  seen.files[`${BAND}/a.md`] = '# A\n- [x] a\n- [ ] z\n'
   await clock.advance(1000)
   expect({ draws, writes }).toEqual({ draws: 1, writes: 0 })
   await ui.press({ key: `${BAND}/a.md` })
@@ -714,15 +714,15 @@ test('C66: a late write of the view from a read of the old session keeps the lis
 })
 
 test('C20: after a reload of the mod (session.start again) the timer reads, and the view stays', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n' })
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [ ] a\n', [`${BAND}/b.md`]: '# B\n- [ ] b\n- [ ] z\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 60))
   await ui.press({ key: `${BAND}/b.md` })
   await started($)
-  expect(await inViewOf(ui)).toEqual(['B 0/1'])
-  seen.files[`${BAND}/b.md`] = '# B\n- [x] b\n'
+  expect(await inViewOf(ui)).toEqual(['B 0/2'])
+  seen.files[`${BAND}/b.md`] = '# B\n- [x] b\n- [ ] z\n'
   await clock.advance(1000)
-  expect(await inViewOf(ui)).toEqual(['B 1/1'])
+  expect(await inViewOf(ui)).toEqual(['B 1/2'])
   await ui.unmount()
 })
 
@@ -770,16 +770,16 @@ test('C28: 30 rows, rows 1 to 9 done, row 10 in progress, 5 body lines: the rows
 // A body line of 56 columns.
 const line56 = (text: string) => `│ ${text}${' '.repeat(52 - cells(text))} │`
 
-test('C29: 30 rows, each row done, 5 body lines: the two lines of the frame; after "Show completed" ↑ 26 more and the rows 27 to 30', async ($, on) => {
+test('C29: 30 rows, each row done but the last, 5 body lines: the open row; after "Show completed" ↑ 26 more and the rows 27 to 30', async ($, on) => {
   const marks: Record<number, string> = {}
-  for (let n = 1; n <= 30; n++) marks[n] = 'x'
+  for (let n = 1; n <= 29; n++) marks[n] = 'x'
   engine(on, { [`${BAND}/tasks.md`]: thirty(marks) })
   await started($)
   const ui = await $.ui.mount(band(7, 56))
-  expect(await frameOf(ui, 56)).toEqual([frameTop('Tasks 30/30', SHOW, 56), bottomOf(56)])
+  expect(await frameOf(ui, 56)).toEqual([frameTop('Tasks 29/30', SHOW, 56), line56('□ Task 30'), bottomOf(56)])
   await ui.press({ key: 'completed' })
   expect((await frameOf(ui, 56)).slice(1, -1)).toEqual(
-    [line56('↑ 26 more'), line56('✔ Task 27'), line56('✔ Task 28'), line56('✔ Task 29'), line56('✔ Task 30')],
+    [line56('↑ 26 more'), line56('✔ Task 27'), line56('✔ Task 28'), line56('✔ Task 29'), line56('□ Task 30')],
   )
   await ui.unmount()
 })
@@ -893,19 +893,6 @@ test('C55: after "Show completed", rows in progress come in view before an open 
   await ui.unmount()
   ui = await $.ui.mount(band(6, 56))
   expect(await frameOf(ui, 56)).toEqual(RESULT_SIX_TASKS)
-  await ui.unmount()
-})
-
-test('C18: an all-done list is the top line with the count and the control, and the bottom line, until the list disappears', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: '# Tasks\n- [x] First\n- [x] Last\n' })
-  await started($)
-  const ui = await $.ui.mount(band(7, 56))
-  expect(await frameOf(ui, 56)).toEqual([frameTop('Tasks 2/2', SHOW, 56), bottomOf(56)])
-  await ui.press({ key: 'completed' })
-  expect((await frameOf(ui, 56)).slice(1, -1)).toEqual([sideOf('✔ First', 56), sideOf('✔ Last', 56)])
-  seen.files[`${BAND}/tasks.md`] = ''
-  await clock.advance(1000)
-  expect(await frameOf(ui, 56)).toEqual([])
   await ui.unmount()
 })
 
@@ -2813,15 +2800,76 @@ function rowsUpTo(count: number, marks: Record<number, string>, notes: Record<nu
   return lines.join('\n')
 }
 
-test('R11: "Show completed" goes off when a different list comes in view', async ($, on) => {
+test('R7: "Show completed" stays on and off when the user switches lists', async ($, on) => {
   engine(on, { [`${BAND}/a.md`]: '# A\n- [x] a1\n- [ ] a2\n', [`${BAND}/b.md`]: '# B\n- [x] b1\n- [ ] b2\n' })
   await started($)
   const ui = await $.ui.mount(band(15, 40))
+  const view = async () => [(await ui.find({ key: 'completed' }))?.text, ...(await frameOf(ui, 40)).slice(1, -1)]
   await ui.press({ key: 'completed' })
-  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([sideOf('✔ a1', 40), sideOf('□ a2', 40)])
+  expect(await view()).toEqual([HIDE, sideOf('✔ a1', 40), sideOf('□ a2', 40)])
   await ui.press({ key: `${BAND}/b.md` })
+  expect(await view()).toEqual([HIDE, sideOf('✔ b1', 40), sideOf('□ b2', 40)])
+  await ui.press({ key: 'completed' })
+  expect(await view()).toEqual([SHOW, sideOf('□ b2', 40)])
+  await ui.press({ key: `${BAND}/a.md` })
+  expect(await view()).toEqual([SHOW, sideOf('□ a2', 40)])
+  await ui.unmount()
+})
+
+test('R7: after /clear, "Show completed" is off again', async ($, on) => {
+  const second = '/tmp/claude-1000/s/555555555555/scratchpad'
+  const { seen } = engine(on, { [`${BAND}/a.md`]: '# A\n- [x] a1\n- [ ] a2\n', [`${second}/band/x.md`]: '# X\n- [x] x1\n- [ ] x2\n' })
+  seen.folders.add(`${second}/band`)
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  await ui.press({ key: 'completed' })
+  seen.scratchpad = second
+  await $.session.load({ messages: [] })
   expect((await ui.find({ key: 'completed' }))?.text).toBe(SHOW)
-  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([sideOf('□ b2', 40)])
+  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([sideOf('□ x2', 40)])
+  await ui.unmount()
+})
+
+test('R8: the list in view closes when its last task is done, also with "Show completed" on, and the next list shows', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [x] a1\n- [ ] a2\n', [`${BAND}/b.md`]: '# B\n- [ ] b1\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  await ui.press({ key: 'completed' })
+  seen.files[`${BAND}/a.md`] = '# A\n- [x] a1\n- [x] a2\n'
+  await clock.advance(1000)
+  expect(await namesOf(ui)).toEqual(['B 0/1'])
+  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([sideOf('□ b1', 40)])
+  expect(seen.changes).toEqual([])
+  await ui.unmount()
+})
+
+test('R8: with the only list finished, there is no band, no box above a dialog, and no list for /band; an added open task shows the list again', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: '# A\n- [x] a1\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await frameOf(ui, 40)).toEqual([])
+  expect(await linesOf(await $.ui.mount(QUESTION))).toEqual([])
+  expect(await runBand($)).toEqual(NO_LIST)
+  seen.files[`${BAND}/a.md`] = '# A\n- [x] a1\n- [ ] a2\n'
+  await clock.advance(1000)
+  expect(await frameOf(ui, 40)).toEqual([frameTop('A 1/2', SHOW, 40), sideOf('□ a2', 40), bottomOf(40)])
+  expect(seen.changes).toEqual([])
+  await ui.unmount()
+})
+
+test('R8: a list that names a plan closes when all task lines of the plan are done', async ($, on) => {
+  const plan = '/home/u/plan.md'
+  const { seen, clock } = engine(on, {
+    [`${BAND}/a.md`]: `# A\nplan: ${plan}\n- [ ] Own row of the list file\n`,
+    [plan]: '# Plan\n\n## Tasks\n- [x] T1\n- [ ] T2\n',
+  })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect(await namesOf(ui)).toEqual(['A 1/2'])
+  seen.files[plan] = '# Plan\n\n## Tasks\n- [x] T1\n- [x] T2\n'
+  await clock.advance(1000)
+  expect(await frameOf(ui, 40)).toEqual([])
+  expect(seen.changes).toEqual([])
   await ui.unmount()
 })
 

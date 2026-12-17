@@ -37,5 +37,5 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 
 - To write a list file with no content, use the Write tool. Do not use a shell command.
 - USER can hide the band with the command `/band`. A new list file shows the band again.
-- By default the band shows unfinished tasks. **Show completed** also shows finished tasks. A long list shows the part around the task in focus.
+- By default the band shows unfinished tasks. **Show completed** also shows finished tasks, and the choice applies to all lists of the session. The band does not show a list when each of its tasks is done. A long list shows the part around the task in focus.
 - A question dialog and a permission prompt show the task list in a box above the dialog. Claude Code cuts the top of the box above a tall question dialog.

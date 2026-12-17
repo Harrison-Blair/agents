@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, columnsOf, dialogOf, isListFile, labelOf, MARKS, moreTexts, namesCells, namesOf, nextHidden, parse, partOf, planOf } from './list'
+import { byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, namesCells, namesOf, nextHidden, parse, partOf, planOf } from './list'
 import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -31,12 +31,12 @@ let listsFolder = ''
 let isInteractive = false
 // Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
 let isCollapsed = false
-// Expanding the list reveals completed rows.
+// Expanding the list reveals completed rows. One choice for all lists of the session.
 let expanded = false
-let shownPath = ''
 
 // Read each list file of the band folder. A file that cannot be read is skipped.
 // A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
+// A finished list is left out: the view, the names, and the hide use the lists that stay.
 async function readLists($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
   const entries = await $.fs.list(folder).catch(() => [])
   const found = await Promise.all(
@@ -52,7 +52,7 @@ async function readLists($: EngineInterface, { folder, separator }: { folder: st
         return planText === undefined ? undefined : parse(path, entry.name, text, planText)
       }),
   )
-  return byFile(found.filter((one): one is List => one !== undefined))
+  return byFile(found.filter((one): one is List => one !== undefined && !isFinished(one)))
 }
 
 // Read the lists and keep the view. The first list comes in view. When the list in view goes away,
@@ -64,6 +64,7 @@ async function readBand($: EngineInterface) {
   if (folder !== listsFolder) {
     listsFolder = folder
     lists = []
+    expanded = false
     $.ui.invalidate('ui.render')
   }
   const found = await readLists($, { folder, separator })
@@ -85,7 +86,6 @@ async function readBand($: EngineInterface) {
   // A read of a folder that is no longer the folder of the session is dropped. This check is after the last wait.
   if (folder !== listsFolder) return
   if (JSON.stringify(found) === JSON.stringify(lists)) return
-  if (!found.some(list => list.path === shownPath)) shownPath = ''
   lists = found
   $.ui.invalidate('ui.render')
 }
@@ -293,10 +293,6 @@ export function registerBand(on: On) {
     const columns = e.props.bodyColumns
     const index = Math.max(0, lists.findIndex(one => one.path === path))
     const list = lists[index] as List
-    if (shownPath !== list.path) {
-      shownPath = list.path
-      expanded = false
-    }
     const rows = expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
     return (
       <Box flexDirection="column" width={columns}>

@@ -164,6 +164,11 @@ export function parse(path: string, file: string, text: string, plan?: string): 
   return { path, file, name: clean(name ?? file.replace(/\.md$/i, '')), rows }
 }
 
+// A list is finished when each of its rows is done. The band does not show a finished list.
+export function isFinished(list: List) {
+  return list.rows.every(row => row.mark === 'done')
+}
+
 // The count of the task lines of the `## Tasks` section of a plan, and of its open task lines. `[~]` is open.
 export function planTasks(text: string) {
   const rows = planRows(text)
