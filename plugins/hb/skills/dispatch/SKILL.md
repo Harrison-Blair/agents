@@ -96,7 +96,7 @@ Share that baseline across the tasks of that version and environment.
 Record the version, environment, commands, results and existing failures.
 Keep stricter checks and timing requirements from the project or the approved plan.
 
-Read the summary of each report. Then read only the parts of the report and the changed lines that the gate and the fix rules name. Read more only for an open point. Do not print a full report, a full file, or an unrelated diff into your context.
+Read the summary of each report, and the changed lines that the gate and the fix rules name. Read a result of an example only for an open point or a spot check. Do not print a full report, a full file, or an unrelated diff into your context.
 
 Before each task review, check the builder's report against [Checks before review](references/task-spec.md#checks-before-review).
 Compare the break table and each reason for an impossible break with the changed code.
@@ -121,7 +121,7 @@ A review has at most 2 rounds. Round 1 reviews the work. The one exception is th
 - **A fix of round 1 changes behavior.** Round 2 runs. A fresh reviewer checks the fix, the affected behavior, and the closure of each earlier finding. When the round also has other fixes, the same reviewer checks them.
 - **No fix of the round changes behavior.** Examples are a missing test, a text correction, and a spelling correction in an instruction. Check the change and the proof yourself. Start no new round.
 
-After round 2, the builder still fixes each finding that is [severe](../interrogate/references/feature-spec.md#sample-sessions), that fails an example of the plan, or that breaks the main flow. A fresh reviewer checks only a fix for a severe finding, and only that fix and the behavior that it affects. Check each other fix by its changed lines. Each other open finding goes into the pull request text under "Known limits", or into the completion report when there is no pull request. Then continue with no card.
+After round 2, the builder still fixes each finding that is [severe](../interrogate/references/feature-spec.md#sample-sessions), that fails an example of the plan, or that breaks the main flow. A fresh reviewer checks only a fix for a severe finding, and only that fix and the behavior that it affects. Check each other fix by its changed lines. Each other open finding goes into the pull request text under "Known limits". Give the known limits to the builder for that text. A plan with no pull request has them in the completion report. Then continue with no card.
 
 The review closes when each finding is closed, by a clean round or by you, or is a known limit. Count rounds separately for each task and for integration.
 
@@ -153,7 +153,7 @@ Write to USER only at these times:
 - The ETA of the plan moves by more than a third.
 - USER asks.
 
-A change of a role or a model that needs no decision of USER waits for the next message. A research start gets no message of its own. The task list shows starts, reports, and review rounds.
+A change of a role or a model that needs no decision of USER waits for the next message. A research start gets no message of its own. The task list shows starts and review rounds.
 
 Use this form:
 
