@@ -34,7 +34,7 @@ This tool will attempt to synchronize state across the various backends that hav
 Note what is *not* flagged: "will attempt to" and "may resolve". Those are hedges, not violations. The tool is not promised to succeed, and the rewrite must not promise it either.
 
 **After:**
-> The tool tries to synchronize state across the configured backends. If it finds a conflict, it reads the configured strategy. If the strategy allows automatic resolution, the tool may resolve the conflict without a user. If the tool does not resolve the conflict, it reports the conflict for manual review.
+> The tool tries to synchronize state across the configured backends. If it finds a conflict, it may resolve the conflict automatically. This depends on the configured strategy. If the tool does not resolve the conflict, it reports the conflict for manual review.
 
 The last sentence branches on whether the conflict was resolved, not on what the strategy allows. That is what "or otherwise" meant in the original: the fallback covers a permitted resolution that still did not happen.
 
@@ -52,11 +52,11 @@ An error may have occurred while processing your request due to a possible misma
 Not flagged: "may have occurred" and "could be caused by". The message is written by a system that does not know what went wrong. Both hedges are accurate reporting of that ignorance.
 
 **After:**
-> Your request may have failed. The cause may be a data format that does not match what the server expects. An outdated client can cause this mismatch. Check your client version.
+> An error may have occurred during the processing of your request. A possible cause is a mismatch in the expected data format. An outdated client version could cause this mismatch.
 
-**This example is the reason the modality rule exists**. A wrong rewrite changes the first sentence to "The request failed", and the third to "an outdated client **is the most common cause**". Both read better. Both are wrong. The first asserts a failure the system only suspects. The second invents a frequency claim that appears nowhere in the input. A rewrite that supplies a cause, a frequency, or a mechanism has stopped being a rewrite.
+**This example is the reason the modality rule exists**. A wrong rewrite changes the first sentence to "An error occurred", and the third to "an outdated client **is the most common cause**". Both are wrong. The first asserts an error the system only suspects. The second invents a frequency claim that appears nowhere in the input. A rewrite that supplies a cause, a frequency, or a mechanism has stopped being a rewrite.
 
-Note also that "may have failed" keeps a compound verb form that the simple-tense rule would otherwise remove. **When the tense rule and the modality rule conflict, modality wins** — dropping the auxiliary here would delete the uncertainty along with the tense.
+Note also that "may have occurred" keeps a compound verb form that the simple-tense rule would otherwise remove. **When the tense rule and the modality rule conflict, modality wins** — dropping the auxiliary here would delete the uncertainty along with the tense.
 
 ### Example C — Inter-agent instruction
 
@@ -71,11 +71,11 @@ Once the upstream job has completed and assuming no errors were raised, the down
 - 36 words, over the 20-word instruction cap.
 
 **After:**
-> Wait for the upstream job to finish with no errors. Then read the output artifact. Warning: a timeout can produce a partial artifact. Check that the artifact is complete before you use it.
+> Wait until the upstream job is complete. If the job raised no errors, read the output artifact. Warning: a timeout sometimes produces a partial artifact.
 
 Two deliberate calls worth stating rather than hiding:
 - "should proceed to consume" became the imperative "read". STE permits this for instructions, where a recommendation addressed to the executing agent is a command. Do not make the same move in descriptive text.
-- The final sentence is **new**. The original warned about partial artifacts without saying what to do about it. Adding the check makes the warning actionable, but it is added content, so it is called out here rather than passed off as a rewrite. If the source's silence was deliberate, drop the sentence.
+- The source does not say what to do about a partial artifact. The rewrite does not say it either, because a new instruction is not a rewrite.
 
 ### Example D — README prose (STE-flavored mode)
 
@@ -91,7 +91,7 @@ Our caching layer is designed to slot seamlessly into your existing stack with m
 - 34 words, over the 25-word descriptive cap.
 
 **After:**
-> A normal cache matches requests by exact text, so a small change in wording causes a cache miss. This cache compares the meaning of a new prompt against the prompts it already holds. It runs alongside your current stack and stores no data outside it.
+> We designed our caching layer for your existing stack, with no vendor lock-in. It uses semantic similarity to reduce the cache misses that LLM workloads traditionally have.
 
 Flavored mode kept the explanatory rhythm and did not force one fixed term per concept. It still cut the marketing adjectives, the semicolon, and the length.
 
