@@ -1,0 +1,4 @@
+interface:
+  display_name: "Write a GitHub Issue"
+  short_description: "Draft an issue that an agent can start from"
+  default_prompt: "Use $gh-issue to write an issue for my idea. Show me the draft before you publish it."
