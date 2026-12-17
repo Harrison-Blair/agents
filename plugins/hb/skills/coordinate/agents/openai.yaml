@@ -1,6 +1,0 @@
-interface:
-  display_name: "Coordinate"
-  short_description: "Coordinate delegated work through independent verification"
-  default_prompt: "Use $coordinate to delegate delivery and verification in this session until I release the mode. Bring meaningful design choices to me in small groups. Record routine assumptions in the plan."
-policy:
-  allow_implicit_invocation: false

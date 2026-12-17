@@ -37,7 +37,7 @@ Do not change these parts of the input:
 - A link. This includes the link text and the target.
 - A file path and a name.
 - A table cell that contains only a dash.
-- A form that a skill, a template of the repository, or an instruction of USER prescribes. Examples are a decision card of `interrogate` with `**Recommend 1:**`, an update of `coordinate` with `**New:**`, and a required heading of a pull request template.
+- A form that a skill, a template of the repository, or an instruction of USER prescribes. Examples are a decision card of `interrogate` with `**Recommend 1:**`, an update of `dispatch` with `**New:**`, and a required heading of a pull request template.
 
 Text that an agent reads as instructions follows [asd-ste100](../asd-ste100/SKILL.md) first. Examples are a skill, an instruction file of an agent, a task brief, and a tool description.
 When a fix from a list and a rule of `asd-ste100` do not agree, use the rule of `asd-ste100`.

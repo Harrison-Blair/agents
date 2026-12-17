@@ -107,4 +107,4 @@ The spec of a reviewer has the same form, with these differences:
 - **Known facts.** The report of the builder. For integration, include the baseline and the full suite results for the combined version. The reviewer reads the task row and leaves it unchanged. The reviewer creates no list. In a fix round, add each earlier finding with its failure case. Add why the earlier check missed it, and how to check for that failure after the fix.
 - **Checks before review.** None. The reviewer checks the cases and the gate of the builder.
 - **Return.** Each actionable finding with its failure case, the most severe first. For each earlier finding: closed or open, with the evidence.
-- **Rules.** The rule for an actionable finding and the permission for a scratch checkout, as [coordinate](../SKILL.md#check-and-stop) gives them. The reviewer does not implement the work.
+- **Rules.** The rule for an actionable finding and the permission for a scratch checkout, as [dispatch](../SKILL.md#check-and-stop) gives them. The reviewer does not implement the work.

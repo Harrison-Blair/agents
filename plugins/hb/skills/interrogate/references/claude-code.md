@@ -1,6 +1,6 @@
 # Claude Code document pane
 
-In Claude Code, the pane of the mod `sidecar` shows a document beside the chat. The Claude Code manifest of `hb` declares `sidecar` as a dependency. Use this file when the tool `mcp__sidecar__show` is available. The skills `interrogate` and `coordinate` use it.
+In Claude Code, the pane of the mod `sidecar` shows a document beside the chat. The Claude Code manifest of `hb` declares `sidecar` as a dependency. Use this file when the tool `mcp__sidecar__show` is available. The skills `interrogate` and `dispatch` use it.
 
 ## Tools
 
@@ -36,7 +36,7 @@ If USER types "Why replace either file?", explain the reason. Keep the other ans
 
 Follow [Ask for approval](feature-spec.md#ask-for-approval). If the plan needs scrolling, leave the dialog closed. Do the same if the pane is unavailable or the plan's fit is unknown. In chat, give the approval actions and mention `/sidecar` if USER needs it to read the plan. Open the dialog only on request when the tool permits it.
 
-For action 1, load `hb:coordinate` with the Skill tool. Do not read its file with a shell command in its place.
+For action 1, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command in its place.
 
 ## Plans
 

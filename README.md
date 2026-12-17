@@ -41,7 +41,7 @@ it for Claude Code and for Codex.
 | Harness | What the plugin gives |
 | --- | --- |
 | Claude Code | The 11 skills in `plugins/hb/skills/`, the color theme [Urple](#theme), and its dependencies: `mermaid-render`, the mod that draws [Mermaid diagrams](#mermaid-diagrams), and `sidecar`, the mod that shows documents in a [display area](#sidecar) and [task lists](#band) above the prompt. |
-| Codex | The skills. Codex shows 8 of them to the model. It does not show `hb:coordinate`, `hb:guru-patterns`, and `hb:guru-refactor`. |
+| Codex | The skills. Codex shows 8 of them to the model. It does not show `hb:dispatch`, `hb:guru-patterns`, and `hb:guru-refactor`. |
 
 A skill from the plugin has the prefix `hb:`, for example `hb:interrogate`.
 Codex gives the same prefix to a skill that it reads from a link in
@@ -91,7 +91,7 @@ Limits:
   Windows, and whether a Codex install gets a later commit.
   The install from a local path is tested, with Claude Code 2.1.311 and 2.1.328
   and with codex-cli 0.170.0.
-- Codex shows 8 skills to the model. It does not show `hb:coordinate`, `hb:guru-patterns`,
+- Codex shows 8 skills to the model. It does not show `hb:dispatch`, `hb:guru-patterns`,
   and `hb:guru-refactor`.
 - Claude Code loads a plugin in place when its catalog is a local path, so a
   pull of the clone updates the plugin. Codex copies the plugin to its cache.
@@ -187,7 +187,7 @@ substantial results to track. The description of each skill
 also says when to load it, so Claude can find the skills without the global
 instructions. The description of the tool gives the document folder of the
 project and tells Claude to load `sidecar:pane`. The mod adds no text to the
-system prompt. The skills `interrogate` and `coordinate` keep the plan in one tab.
+system prompt. The skills `interrogate` and `dispatch` keep the plan in one tab.
 They edit the same file as decisions and tasks change. Progress updates leave
 the current document, search, or closed pane alone.
 

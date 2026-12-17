@@ -1,0 +1,6 @@
+interface:
+  display_name: "Dispatch"
+  short_description: "Plan items with USER and send agents to build them"
+  default_prompt: "Use $dispatch to delegate delivery and verification in this session until I release the mode. Bring meaningful design choices to me in small groups. Record routine assumptions in the plan."
+policy:
+  allow_implicit_invocation: false
