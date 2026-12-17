@@ -2816,6 +2816,17 @@ test('R7: "Show completed" stays on and off when the user switches lists', async
   await ui.unmount()
 })
 
+test('R7: "Show completed" is a value that Claude Code keeps over a reload of the mod: a new module reads it', async ($, on) => {
+  engine(on, { [`${BAND}/a.md`]: '# A\n- [x] a1\n- [ ] a2\n' })
+  // The state that Claude Code holds from before the reload.
+  on('state.get', ($, e, next) => (e.plugin === 'sidecar' && e.key === 'completed' ? { value: { value: BAND, version: 0 } } : next(e)))
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect((await ui.find({ key: 'completed' }))?.text).toBe(HIDE)
+  expect((await frameOf(ui, 40)).slice(1, -1)).toEqual([sideOf('✔ a1', 40), sideOf('□ a2', 40)])
+  await ui.unmount()
+})
+
 test('R7: after /clear, "Show completed" is off again', async ($, on) => {
   const second = '/tmp/claude-1000/s/555555555555/scratchpad'
   const { seen } = engine(on, { [`${BAND}/a.md`]: '# A\n- [x] a1\n- [ ] a2\n', [`${second}/band/x.md`]: '# X\n- [x] x1\n- [ ] x2\n' })
