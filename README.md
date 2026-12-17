@@ -6,6 +6,11 @@ One setup command installs it, and each machine then keeps itself up to date.
 
 ## Install
 
+Setup replaces two statusline settings without a question. If they are yours, save a copy first:
+
+- `status_line` below `[tui]` in `~/.codex/config.toml`. Each update replaces it too.
+- A statusline in Claude Code or Cursor that runs `~/.claude/statusline-command.sh`. The script stays.
+
 You need Git. On Linux, macOS, or Windows in Git Bash, run:
 
 ```sh
@@ -24,9 +29,9 @@ The command also links [global/AGENTS.md](global/AGENTS.md), the owner's rules f
 
 Before you run it:
 
-- Start each agent once. Setup skips an agent that has no settings folder yet.
+- Start each agent once. Setup skips most steps for an agent that has no settings folder yet.
 - Update Claude Code to 2.1.334 or later. The display area and the task list are tested from that version.
-- Install Python 3.11 or later if you want the statusline.
+- Install Python 3.11 or later for the statusline. The diagrams and the removal of the Claude Code plugin need Python too.
 
 After setup, restart the agents that are open.
 In Codex, also run `/hooks` and trust the new hook. Until you do this, a Codex session does not start an update.
@@ -83,7 +88,7 @@ You also get these parts:
 
 ## Update
 
-With the full setup, each agent updates the clone when a session starts. To update by hand, run this command, which prints only warnings:
+With the full setup, each agent updates the clone when a session starts. To update by hand, run the command below. It pulls at most about once a minute, so it can skip the pull right after a session starts.
 
 ```sh
 ~/source/agents/scripts/setup.sh --sync
@@ -103,11 +108,11 @@ If you have only the plugin, update it yourself:
 
 ## Add your own skills
 
-A skill is a folder with a `SKILL.md` file.
+A skill is a folder with a `SKILL.md` file. The file starts with a `name` and a `description`, as in [this example](plugins/hb/skills/guru-patterns/SKILL.md).
 
 - For all agents on one machine, put the folder in `~/.agents/skills/`. Run the update command above to add it to Claude Code at once.
-- For one agent, use `~/.claude/skills/`, `~/.codex/skills/`, `~/.cursor/skills/`, or `~/.pi/agent/skills/`.
-- For all your machines, fork this repository and run setup from a clone of your fork. Put the folder in `plugins/hb/skills/`, then commit and push.
+- For one agent, use `~/.claude/skills/`, `~/.codex/skills/`, `~/.cursor/skills/`, or `~/.pi/agent/skills/`. Other agents can also read these folders.
+- For all your machines, fork this repository before you install, and run setup from a clone of your fork. If you already have a clone, run `git remote set-url origin <URL of your fork>` in it. Put the folder in `plugins/hb/skills/`, then commit and push.
 
 [AGENTS.md](AGENTS.md) has the rules and the checks for a change to this repository.
 
@@ -117,18 +122,20 @@ A skill is a folder with a `SKILL.md` file.
 ~/source/agents/scripts/setup.sh --uninstall
 ```
 
-This keeps the clone, your own skills, the documents in `~/.claude/sidecar/`, and the statusline setting in `~/.codex/config.toml`.
+With Claude Code, the output can say that the plugin stays or is left as it is. Then run the command again in a shell where `claude` and Python work.
 
-If you installed only the plugin, run `claude plugin marketplace remove harrison-blair` or `codex plugin remove hb@harrison-blair`.
-Run the first of these also when the uninstall says `claude not on PATH`.
+The uninstall keeps the clone, your own skills, the documents in `~/.claude/sidecar/`, and the statusline setting in `~/.codex/config.toml`. Put your own setting back there by hand.
+
+If you never ran setup and have only the plugin, run `claude plugin marketplace remove harrison-blair` or `codex plugin remove hb@harrison-blair`.
+The first command removes each plugin of that catalog and its saved data.
 
 ## Problems
 
 | Problem | Fix |
 | --- | --- |
 | Updates stopped, with no message. | The clone probably has local changes or commits that block the pull. Run `git pull` in the clone and read the error. |
-| Setup says that `harrison-blair` is already added from a different source. | Run `claude plugin marketplace remove harrison-blair`, then run setup again. The command uninstalls the plugins of that catalog and deletes their saved data. |
+| Setup says that `harrison-blair` is already added from a different source. | If the source is another clone, run `scripts/setup.sh --uninstall` in that clone. If it is GitHub, run `claude plugin marketplace remove harrison-blair`, which removes each plugin of that catalog and its saved data. Then run setup again. |
 | Setup says `claude not on PATH`. | Open a shell in which the command `claude` works, then run setup again. If you do not use Claude Code, ignore the line. |
 | Setup leaves your `AGENTS.md` or `CLAUDE.md` untouched. | Setup never replaces your own file. To use the shared instructions, move your file away and run setup again. |
-| Setup keeps your custom statusline. | Run `scripts/setup.sh --force` from the clone to replace it. |
+| Setup keeps your custom statusline in Claude Code or Cursor. | Save a copy if you want it back later. Then run `scripts/setup.sh --force` from the clone to replace it. |
 | The display area does not open beside the chat. | Make the terminal at least 110 columns wide and run `/sidecar`. On a narrower terminal, `/sidecar` opens it in the full window. |
