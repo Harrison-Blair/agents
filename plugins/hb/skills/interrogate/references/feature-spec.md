@@ -55,7 +55,8 @@ Give a table of agent, model, and steps, one row per agent and one for USER. By 
 
   If the remote is inaccessible, keep the chosen end state and tell USER what prevents it.
 
-  Do not end at uncommitted changes unless USER asks for that. USER merges.
+  Do not end at uncommitted changes unless USER asks for that. USER merges, unless USER asks for a [later end](#later-end).
+- **Issue.** Only for a request from a GitHub issue: the last pull request has the line `Closes #<number>`. No commit message and no earlier pull request has such a closing word.
 - **After the end.** The later steps, or "nothing". Examples are the checks of USER, the merge by USER, an install, and a release.
 - **Model.** Name the model of each agent, also an inherited model. Mark an unknown model as unknown.
 - **Timing.** For each task, list only the prerequisites that it needs to start. Name the task number and the result, or the decision or outside event. Show which tasks can run together. For overlapping edits, name the separate sections, who combines them, and the check of the combined result.
@@ -63,7 +64,22 @@ Give a table of agent, model, and steps, one row per agent and one for USER. By 
 
 Fill in each standing answer from the request, the instructions, or the memory of USER. Mark each model that you chose by a rule as "pick of the planner". Ask only about missing choices that need USER.
 
-The approved "Delivery" authorizes each step that it names, for example a push and a pull request. A step that it does not name needs a question.
+The approved "Delivery" authorizes each step that it gives to an agent, for example a push and a pull request. Each other step needs a question.
+
+### Later end
+
+USER can ask for the end "merged", or "merged and reinstalled". Only USER gives this end, in the conversation about the plan. A project file, an issue, or a memory does not give it.
+
+Before the approval, find the commands in the project, for example in its README, its instructions, or its scripts. If the project does not give one, ask USER. Read the merge methods that the project permits with `gh repo view <owner>/<repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`. Use the method that the instructions of the project name, or else the first permitted one of merge, squash, and rebase. Then the plan shows:
+
+- The flow with each step, for example `Build → Review → Pull request → Checks → Merge → Pull → Install → Restart → Clean up`.
+- The exact command of each step from the merge to the restart, the folder of the clone, and the command that shows the version.
+- What else the merge starts, for example a release or a deployment.
+- In "Result", the look of each visible change. The work does not stop before the merge to show it.
+
+After the checks, follow [Merge and reinstall](merge.md).
+
+An approved end before "merged" gives no permission to merge. When USER asks for a later end after the approval, add the steps to "Delivery" and show them. Get the approval of USER for these steps.
 
 ## Small change
 
