@@ -3,6 +3,8 @@
 Use the bundled [helper](../scripts/pr_evidence.py) for full-PR statistics and GitHub verification evidence.
 It requires Python 3.11+, Git, and authenticated `gh` access. It does not run tests or publish changes.
 Run it from the resolved skill directory, or use its absolute path.
+For the GitHub server of a company, set `GH_HOST` to its host. Give `--repo` without the host.
+Without Python 3.11+, follow [Without Python](#without-python).
 
 ## Collect
 
@@ -66,3 +68,17 @@ Add available local results and specific evidence gaps before the Verification b
 Do not run checks or wait for pending CI to populate the body. Visual capture follows its separate workflow.
 The evidence is a snapshot when this skill runs. It does not update continuously as CI progresses.
 Remove temporary snapshots, category maps, and reports after publishing or returning the requested draft.
+
+## Without Python
+
+Read the statistics with Git. This works before and after the creation of the PR. Then write the two expandable sections yourself:
+
+```sh
+git merge-base <full-base-sha> <full-head-sha>
+git diff-tree -r -M --numstat <merge-base> <full-head-sha>
+```
+
+- Assign each file to one category, as [Classify and report](#classify-and-report) describes. A `-` in place of a number marks a binary file.
+- For an existing PR, read the checks with `gh pr view <PR> --repo <OWNER/REPO> --json statusCheckRollup`. For a new PR, do this after you create it.
+- Under Verification, write that the helper did not run because Python is not available.
+- Publish as for each other PR: `gh pr create` for a new PR, `gh pr edit` for an existing PR.
