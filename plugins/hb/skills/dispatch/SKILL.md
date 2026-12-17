@@ -23,7 +23,7 @@ This mode is the dispatch mode. It stays on after a plan is complete, also when 
 
 ## Plan
 
-Load [interrogate](../interrogate/SKILL.md) for each new item. Use it to develop the plan with USER. It starts the research and the first questions together.
+Load [interrogate](../interrogate/SKILL.md) for each new item, also for a GitHub issue. Use it to develop the plan with USER. It starts the research and the first questions together.
 
 Use [Choose what to ask](../interrogate/SKILL.md#choose-what-to-ask) for meaningful decisions. Get the approval of USER before implementation. If USER changes an approved decision, update the affected plan before dependent work continues.
 
@@ -56,7 +56,7 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 - After you start a worker, check that it runs and received its task spec. Then report it as working.
 - If a worker report is late, read the worker's pane or record yourself. Do not ask USER to relay reports.
 - Before you stop, remove, or take control of an agent, pane, or process, check that this session started it.
-- Stop a worker when its work passes review or you abandon the task. Keep the builder for fixes unless review needs its only slot. Stop each reviewer after its report.
+- Stop a worker when its work passes review or you abandon the task. Keep the builder for fixes unless review needs its only slot. A builder that opens or updates a pull request stays until its checks pass, and until the merge when you do it. Stop each reviewer after its report.
 - Before you stop work because of a failure, check the failure a second time with a different method.
 - Before asking USER to decide how to fix a defect, complete the defect investigation in [defect decisions](../interrogate/references/defect-decisions.md) of interrogate.
   Get missing evidence from the worker, reviewer, or project records. Include the relevant finding and recommendation in the decision card.
@@ -64,7 +64,9 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 
 When a worker returns a decision, pause only the dependent work. Resolve routine details yourself. Bring meaningful choices to USER through [interrogate](../interrogate/SKILL.md#ask-in-rounds).
 
-Invocation authorizes local commits for work directed under this mode. Delegate commits to a worker after the relevant checks and review pass. Exclude unrelated pre-existing changes. Ask USER before a checkpoint commit for blocked work. Get separate authorization for pushes and publication. An approved "Delivery" that names a push or a publication is that authorization.
+Invocation authorizes local commits for work directed under this mode. Delegate commits to a worker after the relevant checks and review pass. Exclude unrelated pre-existing changes. Ask USER before a checkpoint commit for blocked work. Get separate authorization for each push, publication, merge, and install. An approved "Delivery" that gives the step to an agent is that authorization.
+
+The approved end can be "merged" or later, with the merge given to you in "Delivery". Then do the steps of [Merge and reinstall](../interrogate/references/merge.md) yourself after the checks pass. A worker still makes each change of a file.
 
 ## Start ready work
 
@@ -143,6 +145,7 @@ Send USER an update at each change of state. These are the changes of state:
 - A builder report arrives.
 - The gate sends work back to the builder.
 - A review starts, or a review round ends.
+- The checks of a pull request end, or a step after them ends.
 - A blocker occurs.
 - USER must make a decision.
 
@@ -174,7 +177,7 @@ The completion report has the same first line, then the bullets **Changed**, **P
 
 - Does each update start with `Dispatch:`, and does it have the line of steps and the bullets New, Now with an ETA, and You?
 - Does each agent have a model by the rule of its role, and does the plan name it?
-- Does "Delivery" name each step that you take after the work? A step that it does not name needs a question.
+- Does the approved "Delivery" give each step that you take after the work to an agent? Each other step needs a question.
 - Did the builder report pass the gate, with its own pass, before a reviewer started?
 - Is each task spec self-contained, with each decision of USER so far?
 - Is each decision for USER a decision card, and not a line in an update?
