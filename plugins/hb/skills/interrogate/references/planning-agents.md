@@ -1,38 +1,48 @@
 # Planning agents
 
-This file gives the briefs of the research agents and of the gap finder. Give each agent a model by the difficulty of its task, as the model rule of [dispatch](../../dispatch/SKILL.md#models) describes.
+Give each agent a model by the [model rule](../../dispatch/SKILL.md#models) of dispatch.
 
 ## Research
 
-Start one to three read-only agents by the size of the request. A small request gets one. Give each agent a different part, for example the code, the past work, or outside sources.
+Start one to three read-only agents by the size of the request. A small request gets one. Give each agent a different part, for example the code, the logs, the past work, or outside sources. Start an agent with no question to USER. Name each start in one chat line, also a later start. Continue the conversation while it works.
 
-Before the draft plan, the research answers these six questions. Divide them between the agents:
+Before the draft plan, the research answers these questions. Divide them between the agents:
 
 1. Where does the result run? Examples are harnesses, operating systems, machines, and web apps.
 2. In which states does it run? Examples are a restart, a second session, an empty list, and no network.
-3. Which forms can each input take? For each rule that accepts or refuses an input, name one form at the limit that the rule accepts. Also name one near form that the rule refuses.
+3. Which forms can each input take? Examples are a space at the start, a long value, and an empty value. For each rule that accepts or refuses an input, name one form at its limit that it accepts, and one near form that it refuses.
 4. Who else uses the changed thing? Examples are callers, other skills, tests, and documents.
 5. What exists already? Examples are a script, a scheduled job, and a setting that does part of the work.
-6. What does the result look like? Get the output or a capture of today for the section "Result" of the plan.
+6. What does the result look like? Get the output or a capture of today for the section "Result" of the plan. Put a picture beside the plan document, where it stays.
 
 Give each agent a brief with these parts:
 
 - The question, and the decision that needs the answer.
 - The paths, the sources, and the facts that you know.
-- The permission for a quick experiment in a scratch place. The agent changes no project file, and it removes its scratch files before it reports.
+- The permission and the rules for an [experiment](#experiments). The agent changes no project file.
 - The return: examples with their sources, and a list "Not verified". An example gives the input or the state, and what happens. A source is a file and line, a log, a command with its output, or the title, year, and link of an outside source.
 
-An answer with no source is not evidence. When a later fact needs more than about 2 minutes of work, start one more agent. Explain what an experiment tested, what it found, and how that affects the recommendation.
+An answer with no source is not evidence. When a later fact needs more than about 2 minutes of work, start one more agent.
+
+## Experiments
+
+These rules apply to the planner, each research agent, and the gap finder:
+
+- Stay within the authorization of the active task. Ask for more only when needed.
+- Work in a scratch place. Record the result, then remove the scratch files before the report. A picture for the plan is not a scratch file.
+- Say what you tested, what you found, and how that affects the recommendation.
+
+When words cannot settle a choice, propose a rough artifact that USER can inspect, for example a layout or a prototype.
 
 ## Gap finder
 
-After [your own test of the draft](feature-spec.md#test-the-draft), start one gap finder. It is a new agent that did not write the plan. A [small change](feature-spec.md#small-change) has no gap finder.
+After [your own test of the draft](feature-spec.md#test-the-draft), start one gap finder, except for a [small change](feature-spec.md#small-change). It is a new agent that did not write the plan.
 
 Give it:
 
 - The draft plan, the request of USER, and each decision of USER.
 - The paths of the project files, the logs, and the earlier plans that it needs.
-- A scratch place. It changes no project file and no plan file.
+- A scratch place, with the rules for an [experiment](#experiments). It changes no project file and no plan file.
 
 It looks for these kinds of gap:
 
@@ -47,13 +57,13 @@ It looks for these kinds of gap:
 Give it these rules:
 
 - Read the project files, not only the draft. Run the risky parts of the plan in the scratch place.
-- Report a gap only with a concrete, realistic situation and its evidence: a `file:line`, a quote, or the output of a test.
+- Report a gap only with a concrete, realistic situation and its evidence: a `file:line`, a quote, or the output of a test. Drop a suspicion that has none.
 - Do not report wording, style, or length. Do not propose a new feature.
 - For each gap, propose the smallest change: a new example, a changed requirement, or a line in "Out of scope".
 - Rank the gaps by what the user would notice, the most important first.
 
-Put each gap in the plan: in a requirement or in "Out of scope". When the answer is obvious, decide it, and report it under **Calls of the planner**. Ask USER only when a gap needs a choice of USER.
+Put each gap in a requirement or in "Out of scope". Decide an obvious answer and report it under **Calls of the planner**. Ask USER only when a gap needs a choice.
 
 ## No agents
 
-When the harness cannot start an agent, do the research and the search for gaps yourself, with the same questions, kinds, and rules. In "Choices", write that no independent gap finder ran.
+When the harness cannot start an agent, do the research and the search for gaps yourself, by the same rules. In "Choices", write that no independent gap finder ran.
