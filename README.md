@@ -193,7 +193,14 @@ the current document, search, or closed pane alone.
 
 #### Planning questions
 
-Claude groups two or three related choices when each can be answered independently.
+The skill `interrogate` starts research agents and the first questions together. The
+first questions are about your request, your goal, your priorities, and the limits. A
+question that depends on a fact waits for the research and shows the finding. If a
+finding contradicts one of your answers, Claude asks only that question again. Before you
+see the plan, a new agent looks for gaps in the draft. A plan that changes only one value
+or label has no such check.
+
+Claude groups up to three related choices when each can be answered independently.
 If one answer could change the next question, Claude waits. Each question in the
 built-in dialog includes the relevant facts and the tradeoffs. No extra tab or
 copy in chat is needed. Routine assumptions appear in the plan.
