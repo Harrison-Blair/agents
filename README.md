@@ -6,10 +6,8 @@ One setup command installs it, and each machine then keeps itself up to date.
 
 ## Install
 
-Setup replaces two statusline settings without a question. If they are yours, save a copy first:
-
-- `status_line` below `[tui]` in `~/.codex/config.toml`. Each update replaces it too.
-- A statusline in Claude Code or Cursor that runs `~/.claude/statusline-command.sh`. The script stays.
+Setup and each update replace a custom statusline in Codex (`[tui].status_line` in `~/.codex/config.toml`).
+They also replace one in Claude Code or Cursor that runs `~/.claude/statusline-command.sh`. Save a copy first if it is yours.
 
 You need Git. On Linux, macOS, or Windows in Git Bash, run:
 
