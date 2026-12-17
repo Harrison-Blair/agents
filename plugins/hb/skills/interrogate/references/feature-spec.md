@@ -107,7 +107,7 @@ After the consolidated plan, ask USER to choose one action. Keep these numbers.
 - For a short plan, use [Ask in rounds](../SKILL.md#ask-in-rounds). Present the actions once.
 - For a document pane, see [Plan approval](claude-code.md#plan-approval).
 
-1. **Approve: agents build it.** Load the skill [coordinate](../../coordinate/SKILL.md) with the skill tool of the harness. If the harness cannot load it, read it by its link. Start the dispatch mode with the approved plan, or continue it.
+1. **Approve: agents build it.** Load the skill [dispatch](../../dispatch/SKILL.md) with the skill tool of the harness. If the harness cannot load it, read it by its link. Start the dispatch mode with the approved plan, or continue it.
 2. **Approve: this session builds it.** Start the approved work in this session and continue to the end state of "Delivery".
 3. **Approve and stop.** Keep the plan and start no work. Tell USER that no work is running.
 4. **Give feedback.** Get the feedback of USER. Revise the plan and present these actions again.

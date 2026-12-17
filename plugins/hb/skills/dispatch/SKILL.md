@@ -1,9 +1,9 @@
 ---
-name: coordinate
-description: Plan an objective with USER and delegate its delivery to agents. Use when USER explicitly invokes coordinate, or chooses that agents build an approved plan of interrogate.
+name: dispatch
+description: Plan an objective with USER and delegate its delivery to agents. Use when USER explicitly invokes dispatch, or chooses that agents build an approved plan of interrogate.
 ---
 
-# Coordinate
+# Dispatch
 
 Coordinate work from invocation until USER explicitly releases this mode. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits.
 
@@ -69,7 +69,7 @@ When a worker returns a decision, pause only the dependent work. Resolve routine
 
 Invocation authorizes local commits for work directed under this mode. Delegate commits to a worker after the relevant checks and review pass. Exclude unrelated pre-existing changes. Ask USER before a checkpoint commit for blocked work. Get separate authorization for pushes and publication. An approved "Delivery" that names a push or a publication is that authorization.
 
-## Dispatch
+## Start ready work
 
 Check for ready work after each approval, answer, worker report, review result, new task, or change in capacity. Repeat this check before waiting.
 
