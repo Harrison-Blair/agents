@@ -2,7 +2,7 @@
 
 A portable statusline for AI coding agents: one shared config, rendered by
 Claude Code, Cursor, Codex, and Pi. The repo's `scripts/setup.sh` installs it and keeps it
-current (see the [top-level README](../README.md#statusline)). Requires Python
+current (see the [top-level README](../README.md)). Requires Python
 3.11 or newer (`python3`, for `tomllib`).
 
 ```
