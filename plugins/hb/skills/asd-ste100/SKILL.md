@@ -33,7 +33,7 @@ Both files use one Markdown table with the columns `Term | Meaning | Do not use`
 The glossaries are hard rules in both modes:
 
 - Use each term only with its glossary meaning.
-- Replace each "Do not use" word with its term. The exception is a literal name: a command, a flag, or an identifier. Put literal names in inline code.
+- Replace each "Do not use" word with its term. The exception is a literal name: a command, a flag, or an identifier. Put literal names in inline code. Also keep a word that has a different meaning from the term, as in `client version`. Suggest a glossary row for it.
 - Do not treat two glossary terms as synonyms. "Check" and "verify" can both be correct when the glossary gives them different meanings.
 - If a word needs a fixed meaning and no glossary defines it, suggest one glossary row. Do not change a glossary without the approval of USER.
 
