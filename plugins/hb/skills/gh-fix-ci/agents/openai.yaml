@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fix the Checks of a PR"
+  short_description: "Wait for PR checks and fix what the PR broke"
+  default_prompt: "Use $gh-fix-ci to wait for the checks of this branch's pull request and to fix each failure that it caused."
