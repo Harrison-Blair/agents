@@ -22,7 +22,7 @@ Honor explicit read-only or draft-only requests. Return their draft without publ
 For those requests, do not push asset branches. Use existing image URLs or describe unpublished captures in the draft.
 Treat “add photos” or “add screenshots” as a body requirement, not a PR identifier.
 Do not create a PR merely because an existing target cannot be resolved.
-Do not merge, wait for CI, or start continuous monitoring through this skill.
+Do not merge or wait for CI through this skill. See [Next step](#next-step).
 
 ## Capture and review
 
@@ -146,3 +146,8 @@ For a newly created PR, collect its initial CI evidence again and refresh the bo
 Inspect the rendered expandable sections and visual links when a viewer is available.
 Report the PR URL and fields changed. State any render check that remains unavailable.
 If publishing fails, report the error without claiming success or changing the target.
+
+## Next step
+
+After you create a PR or push to one, follow [gh-fix-ci](../gh-fix-ci/SKILL.md) until its checks end. Install it alongside this skill.
+Skip this step when USER limits the task, or when `gh-fix-ci` started this refresh.

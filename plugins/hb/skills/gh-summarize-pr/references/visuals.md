@@ -24,6 +24,13 @@ Create an asset commit without switching or changing the working tree of USER.
 Use Git plumbing or an isolated temporary checkout. Remove the temporary checkout afterward.
 
 For an existing asset branch, preserve its history and previous assets. Push normally without force or overwriting concurrent changes.
+Before the push, do the [check of the Git setup](../../gh-fix-ci/references/github-access.md#check-the-git-setup). In an unusual setup, push no assets. Report the setting, and continue without the new images.
+Push only the asset commit, with each part of this command. Without a part, a Git setting of USER can also publish other branches, tags, or submodules:
+
+```sh
+git push --no-follow-tags --no-recurse-submodules <remote> <asset-sha>:refs/heads/<asset-branch>
+```
+
 Check the remote state again if the push fails. Do not replace another writer's work.
 Keep the repository's access restrictions. Do not create public releases, tags, repositories, or external hosting for images.
 
