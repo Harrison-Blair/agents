@@ -108,6 +108,16 @@ class GitEvidenceTests(unittest.TestCase):
         app = next(file for file in data["files"] if file["path"] == "src/app.py")
         self.assertEqual((app["added"], app["removed"]), (2, 1))
 
+    def test_git_settings_do_not_hide_files(self):
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.head},lib")
+        self.git("commit", "-qm", "submodule")
+        self.git("config", "diff.ignoreSubmodules", "all")
+        self.git("config", "diff.relative", "true")
+        _, files = EVIDENCE.changed_files(self.root / "docs", self.base, self.git("rev-parse", "HEAD"))
+        paths = {file["path"] for file in files}
+        self.assertEqual(len(paths), 8)
+        self.assertLessEqual({"lib", "src/app.py"}, paths)
+
     def test_no_changes(self):
         result = EVIDENCE.report(self.collect(head=self.base), {})
         self.assertIn("No changed files.", result)
