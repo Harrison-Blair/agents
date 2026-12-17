@@ -44,7 +44,7 @@ Before the gap finder starts, correct each problem that you find:
 
 "Delivery" shows the steps as a flow: a diagram, as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
 
-Then give a table of agent, model, and steps. By default, agents build: one line for the coordinator, each builder, each reviewer, and USER. When the planner builds, one line for the planner and one for USER. "Delivery" also states:
+Then give a table of agent, model, and steps. By default, agents build: one line for the coordinator, each builder, each reviewer, each helper, and USER. When the planner builds, one line each for the planner and USER. "Delivery" also states:
 
 - **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
 
@@ -53,7 +53,7 @@ Then give a table of agent, model, and steps. By default, agents build: one line
   3. The repository has a GitHub remote: a new open pull request.
   4. The repository has no GitHub remote: a commit.
 
-  When the session cannot access the remote, keep the pull request as the end state, and tell USER what prevents it.
+  If the remote is inaccessible, keep the chosen end state and tell USER what prevents it.
 
   Do not end at uncommitted changes unless USER asks for that. USER merges.
 - **After the end.** The later steps, or "nothing". Examples are the checks of USER, the merge by USER, an install, and a release.
