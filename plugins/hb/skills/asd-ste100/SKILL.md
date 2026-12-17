@@ -12,14 +12,14 @@ Rewrite English text so that an agent, a system, or a non-native reader can read
 
 `USER` is the person who directs the session.
 
-Use these rules also while you write a prompt, a system message, or a tool description. Do not use them for creative, marketing, or persuasive copy.
+Use these rules also while you write a prompt, a system message, or a tool description. Do not use them for creative or marketing copy, or for text where voice, nuance, or persuasion is the point.
 
 ## Modes
 
 If USER does not name a mode, infer it from the type of the text.
 
 - **Strict:** for text where a wrong reading has a cost. Text that an agent reads as instructions is always Strict. Examples are agent profiles, `AGENTS.md`, `CLAUDE.md`, skills, task briefs, inter-agent messages, tool and function descriptions, and error messages. Procedures and safety text are also Strict. Apply every rule.
-- **STE-flavored:** for READMEs, pull request descriptions, changelogs, and explanatory prose. Enforce the structural rules and delete marketing adjectives. Flag a violation of a lexical rule, but do not enforce it, because prose needs some range of words.
+- **STE-flavored:** for READMEs, pull request descriptions, changelogs, and explanatory prose. Enforce the structural rules. Delete marketing adjectives. The lexical rules are only advice here, because prose needs some range of words. Flag a violation. Do not enforce the rule.
 
 ## Glossaries
 
@@ -33,61 +33,62 @@ Both files use one Markdown table with the columns `Term | Meaning | Do not use`
 The glossaries are hard rules in both modes:
 
 - Use each term only with its glossary meaning.
-- Replace each "Do not use" word with its term. Keep a literal name, such as a command or a flag, and put it in inline code.
-- Do not treat two glossary terms as synonyms. "Check" and "verify" can have different meanings.
+- Replace each "Do not use" word with its term. The exception is a literal name: a command, a flag, or an identifier. Put literal names in inline code.
+- Do not treat two glossary terms as synonyms. "Check" and "verify" can both be correct when the glossary gives them different meanings.
 - If a word needs a fixed meaning and no glossary defines it, suggest a one-line glossary entry. Do not change a glossary without the approval of USER.
 
 ## Structural rules
 
 | Rule | Do | Do not |
 |---|---|---|
-| Active voice | "The agent deletes the file." | `The file is deleted.` Passive voice is correct only in a description, when the actor is unknown or irrelevant. |
-| Simple tenses | Use the infinitive, the imperative, and the simple present, past, and future. Use a past participle only as an adjective. "We received the report." | `We have received the report.` Do not use an "-ing" form as a verb. It is correct in a technical noun. |
+| Active voice | "The agent deletes the file." | `The file is deleted.` Passive voice is correct only in a description, and only when the actor is unknown or irrelevant to the reader. |
+| Simple tenses | Use the infinitive, the imperative, and the simple present, past, and future. Use a past participle only as an adjective. "We received the report." | `We have received the report.` Do not use the present perfect or another compound form. Use an "-ing" form only as a technical noun or as a part of one. |
 | Verb, not noun | "Analyze the log." | `Perform an analysis of the log.` |
 | No phrasal verbs | "Remove the panel." "Start the job." | `Take off the panel.` `Spin up the job.` The two words together do not predict the meaning. |
 | One instruction in each sentence | "Open the file. Read line 3." | `Open the file and read line 3, then check if it matches.` |
 | Sentence length | 20 words or fewer in an instruction. 25 words or fewer in a description. | Many clauses. |
 | No semicolons | Write separate sentences. | Any semicolon. Other marks are permitted. An em dash often shows a sentence to split. |
-| Noun clusters | 3 nouns or fewer: "fuel pump valve" | `high pressure fuel pump inlet valve assembly` |
+| Noun clusters | 3 words or fewer: "fuel pump valve" | `high pressure fuel pump inlet valve assembly` |
 | No missing words | Keep the subject, the verb, and the article, also when the sentence gets longer. | `Files not backed up will be lost.` |
-| Modality | "The request may have failed" stays "may have failed". | Do not change a hedge to a fact, and do not add a certainty. |
+| Modality | "The request may have failed" stays "may have failed". | Do not make a hedge stronger or weaker. Do not change it to a fact. |
 | Paragraphs | One topic, and 6 sentences or fewer. | Two topics. |
-| Lists | Use a list for 3 or more steps, conditions, or items. | A sequence inside one sentence. |
+| Lists | Use a numbered or bulleted list for 3 or more steps or conditions, or for a complex enumeration. | A sequence inside one sentence. |
 | Safety instructions | Start with a clear command or condition. | A command in the middle of a sentence. |
 
-**Exception for tenses.** Keep a compound form when it is a hedge, or when the simple form loses information. Then flag it. `The job has completed` says that the output is available now. `The job completed` does not.
+**Exception for tenses.** Keep a compound form only when it is a hedge, or when the simple form loses information. Then flag it. `The job has completed` says that the output is available now. `The job completed` does not.
 
 ## Lexical rules
 
 | Rule | Do | Do not |
 |---|---|---|
-| One word, one meaning | Use one verb for one action each time, and the plainest common word. | Change between synonyms for the same action. |
-| One part of speech for each word | "Apply oil to the valve." | `Oil the valve.` |
+| One word, one meaning | Use each word with only one meaning. Use one verb for one action each time. Prefer the plainer, shorter, and more common word. | Change between synonyms for the same action. |
+| One part of speech for each word | "Apply oil to the valve." Prefer the noun form when both forms read equally well. | `Oil the valve.` |
 | Domain terms | Keep the necessary technical words. Define each uncommon one once. | Jargon with no definition. |
 
-This skill does not contain the official STE dictionary. Do not claim that a text complies with it. If USER needs the exact approved words, check each word against the official standard. USER can [request it](https://www.asd-ste100.org/STE_downloads.html).
+This skill does not contain the official STE dictionary. So the lexical rules are a preference for plain words. When you give reasons for a lexical change, say so. Do not claim or imply that a text complies with the dictionary or the standard. If the exact approved words matter, check each word against the official standard. USER can [request it](https://www.asd-ste100.org/STE_downloads.html).
 
 ## Scan for six habits
 
-1. **Synonym rotation.** One thing has several names: `the user`, `the customer`, and `the client`. Use one name.
+1. **Synonym rotation.** One thing has several names: `the user`, `the customer`, and `the client`. Use one name each time.
 2. **Hedge stacking.** Qualifiers hide the claim, as in `it is important to note that this may potentially help to improve`. State the claim with its hedge, or delete an empty claim.
 3. **Nominalization.** An action is a noun: `provides assistance to`. Use the verb.
 4. **Marketing adjectives.** Examples are `seamless`, `robust`, and `powerful`. Delete the word, or give the measurement that proves the claim.
 5. **Run-on sentences.** Semicolons or em dashes join ideas. Write one idea in each sentence.
-6. **Soft phrasal verbs.** Examples are `reach out` and `dive into`. Use "contact" and "read".
+6. **Soft phrasal verbs.** Examples are `reach out` and `dive into`. Use one plain verb, such as "contact" or "read".
 
 ## Process
 
-1. Pick the mode and load the glossaries.
-2. Read the full text for its meaning before you change it.
-3. Flag each violation and each habit. Run the [linter](#linter) for a first pass.
-4. Rewrite each flagged sentence:
-   - Keep each fact, number, condition, exception, and scope qualifier. If a shorter form loses one, keep the longer form and flag it, as [Output](#output) describes.
-   - Compare each hedge with the source. "May", "could", "sometimes", and "is likely to" carry the confidence of the writer.
+1. Pick the mode.
+2. Load the glossaries.
+3. Read the full text for its meaning before you change it.
+4. Read each sentence again. Flag each violation and each of the six habits. Run the [linter](#linter) for a first pass.
+5. Rewrite each flagged sentence. Keep its exact meaning:
+   - Keep each fact, number, cause, condition, exception, and scope qualifier. If a shorter form loses one, keep the longer form. Flag it as [Output](#output) describes.
+   - Keep each hedge at the strength of the source. "Is likely to fail" does not become "may fail". "May", "could", "sometimes", and "is likely to" carry the confidence of the writer.
    - Do not add a cause, a frequency, a mechanism, or another fact that the source does not state.
    - Stop when the sentence has one meaning. A shorter sentence is not the goal.
-5. If the text already obeys the rules, say so and do not change it.
-6. If the text has no content, say so. A rewrite corrects only the form.
+6. If the text already obeys the rules, say so. Do not change it.
+7. If the text has no content, say so. Do not polish it, because a rewrite corrects only the form.
 
 ## Output
 
@@ -106,7 +107,7 @@ When USER asks for the reasons, the changes, or a before/after view, give this t
 Mode: Strict. 2 violations found.
 ```
 
-Below the table, write one line for each thing that you did not simplify, with the reason.
+Below the table, write one line that names each thing that you did not simplify, with the reason.
 
 ## Linter
 
@@ -120,7 +121,7 @@ python3 SKILL_DIR/scripts/ste-lint.py --glossary SKILL_DIR/references/base-gloss
 - Give one or more files, or send the text on stdin.
 - Hard violations are semicolons, sentences of more than 25 words, phrasal verbs, nominalization, marketing adjectives, synonym rotation, and "Do not use" words. A list item that ends with "and" or "or" is also one.
 - Passive voice and compound tenses are advisory.
-- The exit status is 1 when the hard violations exceed `--baseline N`, by default 0.
+- The exit status is 1 when the hard violations exceed `--baseline N`, by default 0. Use a baseline for an existing document.
 - `--json` gives structured output. `--disable rule1,rule2` silences the named rules. `--selftest` tests the linter.
 - The linter skips code and never flags a hedge. A glossary file has violations, because it contains the banned words.
 
