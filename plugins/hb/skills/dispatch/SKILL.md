@@ -23,20 +23,17 @@ This mode is the dispatch mode. It stays on after a plan is complete, also when 
 
 ## Plan
 
-Load [interrogate](../interrogate/SKILL.md) for each objective. Use it to develop the plan with USER.
+Load [interrogate](../interrogate/SKILL.md) for each new item. Use it to develop the plan with USER. It starts the research and the first questions together.
 
-Investigate the request and the current state before asking questions. Identify the goal, constraints, dependencies, and acceptance criteria. Research feature options when evidence would help USER decide. Compare meaningful alternatives and explain their tradeoffs.
-
-Use [Choose what to ask](../interrogate/SKILL.md#choose-what-to-ask) for meaningful decisions. Decide routine details from project conventions. Record assumptions in the plan. Present a consolidated plan with testable acceptance criteria. Get the approval of USER before implementation. If USER changes an approved decision, update the affected plan before dependent work continues.
+Use [Choose what to ask](../interrogate/SKILL.md#choose-what-to-ask) for meaningful decisions. Get the approval of USER before implementation. If USER changes an approved decision, update the affected plan before dependent work continues.
 
 When interrogate starts this skill with an approved plan, do not plan again. Do not ask about a point that the plan settles. Write the task specs and start the work with no second approval.
 
-When you receive an approved plan, use its acceptance criteria as its definition of done, regardless of their heading.
-Check those criteria as the [feature spec](../interrogate/references/feature-spec.md#definition-of-done) of interrogate describes.
-If a missing criterion leaves the expected outcome unclear, settle that decision before you dispatch the affected work.
-Give each builder and reviewer the criteria that apply to its task.
+When you receive an approved plan, use its requirements, examples, and checks as its definition of done, regardless of their heading.
+Check them as the [feature spec](../interrogate/references/feature-spec.md#definition-of-done) of interrogate describes.
+If a missing example leaves the expected outcome unclear, settle that decision before you dispatch the affected work.
 
-Include the section "Delivery" in the consolidated plan, as the [feature spec](../interrogate/references/feature-spec.md#delivery) describes. Show the builders and independent reviewers, their dependencies, and parallel work. Show additional review rounds as conditional work. Do not predict how many rounds will be needed.
+Include the section "Delivery" in the consolidated plan, as the [feature spec](../interrogate/references/feature-spec.md#delivery) describes. Show additional review rounds as conditional work. Do not predict how many rounds will be needed.
 
 ## Models
 
@@ -62,7 +59,7 @@ Report changes to agent roles, models, or timing as they arise. State the effect
 - Stop a worker when its work passes review or you abandon the task. Keep the builder for fixes unless review needs its only slot. Stop each reviewer after its report.
 - Before you stop work because of a failure, check the failure a second time with a different method.
 - Before asking USER to decide how to fix a defect, complete the defect investigation in [defect decisions](../interrogate/references/defect-decisions.md) of interrogate.
-  Get any missing evidence from the worker, reviewer, or project records. Include the relevant finding and recommendation in the decision card.
+  Get missing evidence from the worker, reviewer, or project records. Include the relevant finding and recommendation in the decision card.
   For other findings, show the finding and your assessment. Combine questions about one decision.
 
 When a worker returns a decision, pause only the dependent work. Resolve routine details yourself. Bring meaningful choices to USER through [interrogate](../interrogate/SKILL.md#ask-in-rounds).
@@ -88,28 +85,37 @@ Give workers the [helper rules](references/task-spec.md#read-only-helpers) in th
 
 ## Task specs
 
-Give each task with its own agent a task spec, as [references/task-spec.md](references/task-spec.md) describes. Make each task spec self-contained. A worker does not get your context.
+Give each task with its own agent a task spec, as [references/task-spec.md](references/task-spec.md) describes.
 
 Before changes, delegate one full project suite run per distinct starting version and test environment.
-Share that baseline across all tasks with the same version and environment.
+Share that baseline across the tasks of that version and environment.
 Record the version, environment, commands, results and existing failures.
 Keep stricter checks and timing requirements from the project or the approved plan.
 
 Before each task review, check the builder's report against [Checks before review](references/task-spec.md#checks-before-review).
 Compare the break table and each reason for an impossible break with the changed code.
-A table of removed rules alone cannot prove a changed limit.
-If evidence is missing or focused checks reveal a regression, return the task to its builder before review.
+
+Return the report to its builder, and start no reviewer, when one of these conditions applies:
+
+- Evidence is missing, or a focused check shows a regression.
+- The report of a task has no part **Own pass**.
+- The report of a fix has no list of places.
 
 ## Check and stop
 
 Use a fresh independent reviewer for each round. A reviewer must not implement the work under review.
 
-- **Task review.** Start as soon as a builder passes the gate. Review the full task change against its assigned cases and criteria. Leave other tasks to their own reviews.
+- **Task review.** Start as soon as a builder passes the gate. Review the full task change against its assigned requirements and their examples. Leave other tasks to their own reviews.
 - **Integration review.** After task reviews, have a worker run the full suite on the combined result. Compare failures with the baseline and investigate any difference. Give the reviewer both results. Check interactions between tasks and the complete result against the approved plan.
-- **Fix rounds.** Delegate each fix and its focused checks. Require the builder to pass the gate again for the affected cases. Repeat the full suite after any change to the combined result. Have a fresh reviewer check the fix, affected behavior and closure of each earlier finding.
+- **Fix rounds.** Delegate each fix and its focused checks. Require the builder to follow [Fixes](references/task-spec.md#fixes) and to pass the gate again for the affected examples. Repeat the full suite after any change to the combined result.
 
-Count rounds separately for each task and for integration. Continue until a round finds no actionable findings.
-If round 3 or later has an actionable finding, including a test gap, stop that review.
+A fix gets a new reviewer only when it changes behavior. Behavior is what the product does, or what an instruction tells an agent to do.
+
+- **The fix changes behavior.** A fresh reviewer checks the fix, the affected behavior, and the closure of each earlier finding. When the round also has other fixes, the same reviewer checks them.
+- **No fix of the round changes behavior.** Examples are a missing test and a text correction. Check the change and the proof yourself. Start no new round.
+
+The review closes when each finding is closed, by a clean round or by you. Count rounds separately for each task and for integration.
+If a fix for a finding of round 3 or later needs a new reviewer, stop that review before the fix.
 Give USER one decision card with three options: correct the plan, accept the state, or continue.
 
 An actionable finding has a concrete, realistic failure case. It states the input or state, the wrong result, and why that input or state occurs in real use. Include this rule in each reviewer spec. Tell reviewers to drop a suspicion that has no such case. A structural recommendation needs no failure case, but it must state its concrete cost. Bring structural recommendations with meaningful tradeoffs to USER as design decisions. Do not delegate fixes for them.
@@ -118,13 +124,13 @@ Starting with the first actionable finding, record the failure case and explain 
 In the next reviewer spec, specify how to check for that failure after the fix.
 If the cause of the miss is unknown, say so and specify how to investigate it.
 
-A reviewer may change a scratch checkout of its own, such as a detached worktree. There it may break code on purpose to check that a test fails, and it may run live checks. This is not implementation of the reviewed work, so it does not conflict with the rule that a reviewer must not implement the work. The reviewer reverts or removes the scratch checkout. It never commits or pushes. Include this permission in each reviewer spec.
+A reviewer may change a scratch checkout of its own, such as a detached worktree. There it may break code on purpose to check that a test fails, and it may run live checks. This is not implementation of the reviewed work. The reviewer reverts or removes the scratch checkout. It never commits or pushes. Include this permission in each reviewer spec.
 
-If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings. Remain in coordination mode.
+If a finding needs a meaningful design decision, bring it to USER. If the same class of defect occurs in two review rounds, find a fix that removes the whole class. Bring that fix to USER as a design decision. Continue to review and fix the other findings.
 
-Check ordinary prose yourself. Instructions, including those in `SKILL.md` and `AGENTS.md`, require independent review.
+Check ordinary prose yourself. New or changed instructions, including those in `SKILL.md` and `AGENTS.md`, require independent review.
 
-If all reviewer slots are busy, queue the review. If independent review is unavailable, state that limitation. Check the work yourself and report the verification performed. Do not claim independent verification.
+If independent review is unavailable, state that limitation. Check the work yourself and report the verification performed. Do not claim independent verification.
 
 Report completion only after the final result meets the acceptance criteria and passes the required checks and reviews.
 Report each remaining limit and each agent's "Not verified" list. Ask USER only for checks that require USER.
@@ -151,9 +157,9 @@ A short message about a change of state also starts with `Dispatch:`.
 
 Track each substantial result in one plan row, with its review row below it. Keep the task row at `[~]` through checks, independent review, and fixes.
 
-Only the coordinator changes a review row. Mark it `[~]` when the reviewer starts. Keep it at `[~]` through fix rounds, and write the name and the model of each new reviewer in it. Mark it `[x]` when a round has no actionable findings. Then mark the task row `[x]`.
+Only the coordinator changes a review row. Mark it `[~]` when the reviewer starts. Keep it at `[~]` through fix rounds, and write the name and the model of each new reviewer in it. Mark it `[x]` when the review closes, as [Check and stop](#check-and-stop) describes. Then mark the task row `[x]`.
 
-Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after verifying the result and completing all required reviews. A build report must also pass the gate. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
+Record the findings in the reports. Give a separate row only to a result worth tracking on its own. Only the coordinator marks a row `[x]`, after it checks the result. For Claude Code, see the plans of [claude-code.md](../interrogate/references/claude-code.md#plans). When the skill `sidecar:tasks` is available, load it and also follow the [band rules](references/claude-code.md).
 
 Hypothetical example:
 
@@ -171,7 +177,7 @@ The completion report has the same first line, then the bullets **Changed**, **P
 - Does each update start with `Dispatch:`, and does it have the line of steps and the bullets New, Now with an ETA, and You?
 - Does each agent have a model by the rule of its role, and does the plan name it?
 - Does "Delivery" name each step that you take after the work? A step that it does not name needs a question.
-- Did the builder report pass the gate before a reviewer started?
+- Did the builder report pass the gate, with its own pass, before a reviewer started?
 - Is each task spec self-contained, with each decision of USER so far?
 - Is each decision for USER a decision card, and not a line in an update?
 - Does each question follow [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds), including the rule for approval of a long plan?
