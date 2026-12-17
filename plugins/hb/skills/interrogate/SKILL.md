@@ -46,6 +46,7 @@ Before you write a card about a defect, read [defect decisions](references/defec
 ## Choose what to ask
 
 Ask USER when two reasonable answers change the outcome or have different costs that matter to USER. Examples are the workflow, supported platforms, data loss, a public interface, and a change that is hard to reverse.
+
 Decide routine details from project conventions. Record each assumption that affects the plan under **Calls of the planner**, with a reason.
 
 Remove or delay a question when one of these conditions applies:
