@@ -35,7 +35,7 @@ The glossaries are hard rules in both modes:
 - Use each term only with its glossary meaning.
 - Replace each "Do not use" word with its term. The exception is a literal name: a command, a flag, or an identifier. Put literal names in inline code. Also keep a word that has a different meaning from the term, as in `client version`. Suggest a glossary row for it.
 - Do not treat two glossary terms as synonyms. "Check" and "verify" can both be correct when the glossary gives them different meanings.
-- If a word needs a fixed meaning and no glossary defines it, suggest one glossary row. Do not change a glossary without the approval of USER.
+- If a word needs one meaning and no glossary defines it, suggest one glossary row. Do not guess a meaning that the source does not give. Do not change a glossary without the approval of USER.
 
 ## Structural rules
 
@@ -44,8 +44,8 @@ The glossaries are hard rules in both modes:
 | Active voice | "The agent deletes the file." Procedures and instructions always need the active voice. | `The file is deleted.` Passive voice is correct only in a description, and only when the actor is unknown or irrelevant to the reader. |
 | Simple tenses | Use the infinitive, the imperative, and the simple present, past, and future. Use a past participle only as an adjective or in a permitted passive. "We received the report." | `We have received the report.` Do not use the present perfect or another compound form. Use an "-ing" form only as a technical noun or as a part of one. |
 | Verb, not noun | "Analyze the log." | `Perform an analysis of the log.` |
-| No phrasal verbs | "Remove the panel." "Start the job." | `Take off the panel.` `Spin up the job.` The two words together do not predict the meaning. |
-| One instruction in each sentence | "Open the file. Read line 3." | `Open the file and read line 3, then check if it matches.` |
+| No phrasal verbs | "Detach the panel." "Start the job." | `Take off the panel.` `Spin up the job.` The two words together do not predict the meaning. |
+| One instruction in each sentence | "Open the file. Read line 3. Check if it matches." | `Open the file and read line 3, then check if it matches.` |
 | Sentence length | 20 words or fewer in a procedure or an instruction. 25 words or fewer in a description. | Long sentences with many clauses. |
 | No semicolons | Write separate sentences. | Any semicolon. Other marks are permitted. An em dash often shows a sentence to split. |
 | Noun clusters | 3 words or fewer: "fuel pump valve" | `high pressure fuel pump inlet valve assembly` |
@@ -53,7 +53,7 @@ The glossaries are hard rules in both modes:
 | Modality | "The request may have failed" stays "may have failed". | Do not make a hedge stronger or weaker. Do not change it to a fact. |
 | Paragraphs | One topic, and 6 sentences or fewer. | Two topics. |
 | Lists | Use a numbered or bulleted list for 3 or more steps or conditions, or for a complex enumeration. | A sequence inside one sentence. |
-| Safety instructions | Start with a clear command or condition. | A command in the middle of a sentence. |
+| Safety instructions | Put a clear command or condition first. | A command in the middle of a sentence. |
 
 **Exception for tenses.** Keep a compound form only when it is a hedge, or when the simple form loses information. Then flag it. `The job has completed` says that the output is available now. `The job completed` does not.
 
@@ -61,9 +61,9 @@ The glossaries are hard rules in both modes:
 
 | Rule | Do | Do not |
 |---|---|---|
-| One word, one meaning | Use each word with only one meaning. Use one verb for one action each time. Prefer the plainer, shorter, and more common word. | Change between synonyms for the same action or idea. |
+| One word, one meaning | Use each word with only one meaning. Use one verb for one action each time. Prefer the plainer, shorter, and more common word. | Rotate synonyms for the same action or idea. |
 | One part of speech for each word | "Apply oil to the valve." Prefer the noun form when both forms read equally well. For an action, the rule "Verb, not noun" has priority. | `Oil the valve.` |
-| Domain terms | Keep the necessary technical words. Define each uncommon one once, from the source or a glossary. | Jargon with no definition. |
+| Domain terms | Keep the necessary technical words. Define each uncommon one once, when the source or a glossary gives its meaning. If neither gives it, keep the word. Write after the text that its meaning is missing, as [Output](#output) describes. | Jargon without its known definition. A guess at a meaning. |
 
 This skill does not contain the official STE dictionary. So the lexical rules are a preference for plain words. When you give reasons for a lexical change, say so. Do not claim or imply that a text complies with the dictionary or the standard. If the exact approved words matter, check each word against the official standard. USER can [request it](https://www.asd-ste100.org/STE_downloads.html).
 
@@ -86,7 +86,7 @@ This skill does not contain the official STE dictionary. So the lexical rules ar
    - Keep each fact, hedge, number, cause, condition, exception, and scope qualifier. If a shorter form loses one, keep the longer form. Flag it as [Output](#output) describes.
    - Keep each hedge at the strength of the source. "Is likely to fail" does not become "may fail". "May", "could", "sometimes", and "is likely to" carry the confidence of the writer.
    - Do not add a cause, a frequency, a mechanism, or another fact that the source does not state.
-   - Stop when the sentence has one meaning.
+   - End the rewrite when the sentence has one meaning.
 6. If the text already obeys the rules, say so. Do not change it.
 7. If the text has no content, say so. Do not polish it.
 
@@ -94,7 +94,7 @@ This skill does not contain the official STE dictionary. So the lexical rules ar
 
 By default, give only the rewritten text, ready to paste. Do not add a preamble, the mode, a count, a summary, a rule table, or an offer.
 
-One extra line is permitted after the text. If you kept a longer form on purpose, write `Kept as-is:`, the phrase, and what a shorter form loses.
+One extra line is permitted after the text. If you kept a longer form on purpose, write `Kept as-is:`, the phrase, and what a shorter form loses. For a word with no known meaning, write that its meaning is missing.
 
 When USER asks for the reasons, the changes, or a before/after view, give this table in place of the text:
 
@@ -121,7 +121,7 @@ python3 SKILL_DIR/scripts/ste-lint.py --glossary SKILL_DIR/references/base-gloss
 - Give one or more files, or send the text on stdin.
 - Hard violations are semicolons, sentences of more than 25 words, phrasal verbs, nominalization, marketing adjectives, synonym rotation, and "Do not use" words. A list item that ends with "and" or "or" is also one.
 - Passive voice and compound tenses are advisory.
-- The exit status is 1 when the hard violations exceed `--baseline N`, by default 0. A baseline is an option for an existing document that gets the rules step by step. It never proves that a rewrite is clean.
+- The exit status is 1 when the hard violations exceed `--baseline N`, by default 0. A baseline is optional for an existing document during gradual adoption. It never proves that a rewrite is clean.
 - `--json` gives structured output. `--disable rule1,rule2` silences the named rules. `--selftest` tests the linter.
 - The linter skips code and never flags a hedge. A glossary file has violations, because it contains the banned words.
 
