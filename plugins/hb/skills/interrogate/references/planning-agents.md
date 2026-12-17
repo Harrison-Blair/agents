@@ -5,6 +5,7 @@ This file gives the briefs of the research agents and of the gap finder. Give ea
 ## Research
 
 Start one to three read-only agents by the size of the request. A small request gets one. Give each agent a different part, for example the code, the past work, or outside sources.
+
 Before the draft plan, the research answers these six questions. Divide them between the agents:
 
 1. Where does the result run? Examples are harnesses, operating systems, machines, and web apps.
