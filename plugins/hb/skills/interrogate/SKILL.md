@@ -111,9 +111,8 @@ Label current behavior and proposed behavior. Compare each sketch with the code 
 
 Ask at most three related, independent questions in one call. Ask one question when the others depend on its answer.
 
-1. When the harness has a question tool and permits its use, put each question in the tool. This includes a card, an open question, and a permission. For Claude Code, read [its instructions](references/claude-code.md) before the first round.
+1. When the harness has a question tool and permits its use, put each question in the tool. This includes a card, an open question, a permission, and [plan approval](references/feature-spec.md#ask-for-approval). For Claude Code, read [its instructions](references/claude-code.md) before the first round.
 2. When the tool is absent or not permitted, ask in chat. Number the options and give one example reply, such as `3: 1, 4: 2 with the old name`.
-3. For plan approval, [Ask for approval](references/feature-spec.md#ask-for-approval) has priority.
 
 For an open question, offer two to four suggestions. Allow multiple selections when possible. If the tool has a text field, do not add an "Other" or "Explain" option.
 
@@ -152,4 +151,4 @@ When USER asks for an explanation, explain first. Write a card only when a decis
 - Can a person who does not know the subject say what happens after each option?
 - Did each finding that contradicts an answer reopen its question?
 - Did the draft pass your own test before the gap finder started?
-- Can USER read the full plan while USER considers approval?
+- Did you show the plan before the approval question?
