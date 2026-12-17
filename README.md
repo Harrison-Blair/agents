@@ -65,6 +65,8 @@ Codex uses `dispatch`, `guru-patterns`, and `guru-refactor` only when you name t
 | `deslop-visual` | A page, slide, chart, or diagram looks like AI output and you want to correct that. |
 | `deslop-writing` | An English text reads like AI output and you want to correct that. |
 | `dispatch` | You want to plan a large goal and have several agents build it. |
+| `gh-fix-ci` | You want the agent to wait for the checks of a GitHub pull request and to fix what its change broke. |
+| `gh-issue` | You want to save an idea, a bug, or a task as a GitHub issue that an agent can start from later. |
 | `gh-summarize-pr` | You open a GitHub pull request, or its title and description are out of date. |
 | `guru-patterns` | You want to choose a design pattern for a design problem, or learn that you need none. |
 | `guru-refactor` | You want to find weak spots in the structure of your code and refactor them. |
