@@ -44,7 +44,7 @@ Before the gap finder starts, correct each problem that you find:
 
 "Delivery" shows the steps as a flow: a diagram, as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
 
-Then give a table of agent, model, and steps. By default, agents build: one line for the coordinator, each builder, each reviewer, each helper, and USER. When the planner builds, one line each for the planner and USER. "Delivery" also states:
+Give a table of agent, model, and steps, one row per agent and one for USER. By default, agents build. Include the coordinator, builders, reviewers and helpers. When the planner builds, include the planner. "Delivery" also states:
 
 - **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
 
