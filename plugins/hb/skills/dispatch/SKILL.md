@@ -1,108 +1,165 @@
 ---
 name: dispatch
-description: Plan an objective with USER and delegate its delivery to agents. Use when USER explicitly invokes dispatch, or chooses that agents build an approved plan of interrogate.
+description: Delegate one or more approved plans to agents. Use only when USER explicitly invokes dispatch or chooses agents to build a plan in interrogate.
 ---
 
 # Dispatch
 
-Run this mode from invocation until USER explicitly releases it. Keep the mode active across objectives, completion, and blockers. Follow the active environment's permissions and agent limits.
+Act as the planner for the goal. Only the planner talks to USER. Follow the permissions and agent limits of the harness.
 
-`USER` is the person who directs the session. An update and the completion report are chat messages to USER: there "You" is USER. A task spec and a report of a worker are documents: they name each party.
-
-Act as the planner. You may inspect files, run commands, plan work, track results, and communicate with USER. In the normal case, give the delivery of each approved plan to one coordinator agent, as [Start the coordinator](#start-the-coordinator) describes. Then do not start builders or reviewers yourself.
+`USER` is the person who directs the session. In chat, “you” is USER. A plan, a task spec and a worker report name each party.
 
 ## Show the mode
 
-This mode is the dispatch mode. It stays on after a plan is complete, also when interrogate started it.
+Start Dispatch only on explicit invocation or an approved handoff to agents from [interrogate](../interrogate/SKILL.md).
+Use of this file as a reference does not start the mode.
+Keep Dispatch active across goals, blockers and completed plans until USER explicitly releases the mode.
 
-- When the mode starts, send USER this line in chat before the next tool call: `Dispatch mode: on. Plan: <name>. Say "stop dispatch mode" to end it.` Before a plan exists, write `Plan: none yet`.
-- While the mode is on, start each message to USER about a change of state with `Dispatch:`. This includes a short message between two tool calls, for example about a blocker.
-- When a plan is complete, end the completion report with `Dispatch mode stays on.`
-- When USER stops the mode, write `Dispatch mode: off.` Name each agent that still works.
-- USER can choose that this session builds a plan. Then this session builds that plan only, and the mode stays on.
+- When the mode starts, send this chat line before the next tool call: `Dispatch mode: on. Plan: <name>. Say "stop dispatch mode" to end it.`
+  Before a plan exists, write `Plan: none yet`.
+- Start each chat message about a change of state with `Dispatch:`. Include the plan ID.
+- On release, write `Dispatch mode: off.` Name each agent that still works. A [stop of work](#stop) is a separate instruction.
 
-## Plan
+## Plan and approve
 
-Load [interrogate](../interrogate/SKILL.md) for each new item, also for a GitHub issue. Use it to develop the plan with USER. It starts the research and the first questions together.
+Use the [shared rules](../interrogate/references/coordination.md) for the outline, records, dependencies and status.
+For several plans, maintain one private overview. Never assign that job to a worker. For one plan, use the plan alone.
 
-Use [Choose what to ask](../interrogate/SKILL.md#choose-what-to-ask) for meaningful decisions. Get the approval of USER before implementation. If USER changes an approved decision, update the affected plan before dependent work continues. Then tell the coordinator.
+For a new item, also a GitHub issue, load interrogate. Continue to plan with USER while approved work runs.
+Before [approval](../interrogate/references/feature-spec.md#ask-for-approval), show the [team](#team), checks, actions and end state in the plan.
+Use the defaults of [Delivery](../interrogate/references/feature-spec.md#delivery). A default gives no permission.
 
-When interrogate starts this skill with an approved plan, do not plan again. Do not ask about a point that the plan settles. Start the coordinator with no second approval.
+Read the selection and all notes together. Apply approval only to the named plan and actions.
 
-Include the section "Delivery" in the consolidated plan, as the [feature spec](../interrogate/references/feature-spec.md#delivery) describes. Show additional review rounds as conditional work. Do not predict how many rounds will be needed.
+- An outline, an unresolved objection or silence starts no work.
+- If a note contradicts the action, ask which action USER wants. For “Agents build” with “Stop”, wait for clarification.
+- Apply clear limits before any handoff or work. For example, “local only” removes publication from Delivery.
+  Record each decision in Choices. Show any change to the approved plan.
+- **Agents build:** accept the approved handoff from interrogate without another plan or approval. Start only that plan.
+- **This session builds:** build only that plan in this session under its approved limits. Keep Dispatch active.
+- **Approve and stop:** keep the plan. Tell USER that no work starts on it.
+- **Feedback:** return to interrogate for revision and approval.
 
-## Models
+For a material change, pause only dependent work. Reopen only the affected decisions with USER.
+Update the plan. Tell each affected owner before work resumes. Do not weaken a check without approval.
 
-Give each agent a model by its role:
+## Team
+
+Give each plan one owner. Only that owner assigns its tasks, reviews, fixes and integration work.
+Choose the smallest team that meets the project and plan requirements:
+
+| Work | Owner | Team and checks |
+| --- | --- | --- |
+| One ordinary prose change, such as a README typo | Planner | One builder. The planner checks the change and proof. |
+| Any other single task | Planner | One builder and a fresh independent reviewer. Even one changed skill instruction counts as behavior. |
+| Several tasks, such as interdependent changes | Coordinator | Assigned builders, fresh task reviewers, the full suite on the combined result and an independent integration reviewer. |
+
+Show additional review rounds as conditional work. Do not predict their count.
+The owner follows the [coordinator procedure](references/coordinator.md), also when the planner owns the plan.
+Keep project checks, builder evidence and the review gate for every team.
+
+### Models
 
 - **Planner:** the model of this session.
 - **Coordinator:** a model that costs less than the model of the planner, when one exists.
-- **Explorer, gap finder, builder, and read-only helper:** a model that fits the difficulty of the task.
-- **Reviewer:** a high-quality model of a family other than the family of the builder. When no such model is available, the reviewer is the model of the builder in a new session. The plan says so.
+- **Builder or read-only helper:** a model that fits the task.
+- **Reviewer:** a high-quality model from a family other than that of the builder. If none exists, use the model of the builder in a fresh session. State this in the plan.
 
-## Start the coordinator
+### Start the owner
 
-Before you start the coordinator, write each decision of USER in "Choices" of the plan. The coordinator gets no part of the planning conversation.
+Keep ordinary task tracking. For Claude Code, apply the [list rules](references/claude-code.md) before assignments.
+For coordinated work, start one coordinator within the available capacity. Use the model in Delivery. Give it only:
 
-After the approval, start one coordinator agent with the model that "Delivery" names. Give it a brief with only these parts:
+- The paths of the plan, the [procedure](references/coordinator.md) and the task list if one exists.
+- Its share of capacity, edit limits, prerequisites, checked versions and their publication limits.
+- For each issue, which pull request the planner names as final across the goal, or “none yet”.
+- How to report privately to the planner.
 
-- The path of the plan.
-- The path of [references/coordinator.md](references/coordinator.md). The coordinator reads that file, the plan, and the instructions of the project.
-- How it sends a message to you.
-- The path of the task list, if one exists.
+Check that the coordinator runs and received its brief. Do not assign its work yourself.
 
-Check that the coordinator runs and received its brief. Then send USER the start line, and wait for the messages of the coordinator.
+If a coordinator cannot delegate or cannot report privately to the planner:
 
-If the harness cannot start an agent that starts other agents, say so one time. Say so also if the coordinator cannot send a message to you. Then you are the coordinator. Follow [references/coordinator.md](references/coordinator.md) from the plan file, and start the builders and reviewers yourself.
+1. State the limit once. Make the planner the sole owner instead.
+2. Check for active assignments. Prevent duplicate assignments before the planner assigns workers directly.
+3. Keep the same checks and [permissions](#permissions). Never switch to a session build without approval.
 
-## Answer the coordinator
+If a required worker is unavailable, stop the affected work. Report the blocker.
+For a temporary shortage of slots, wait for capacity.
 
-The coordinator sends you a message for a decision or a blocker, for a severe problem, and at the end.
+## Schedule across plans
 
-- When the plan settles a decision, answer from the plan. Do not ask USER.
-- When the plan does not settle it, ask USER with a decision card, as [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds) describes. Then write the answer in "Choices" of the plan, and tell the coordinator.
-- Ask USER at once about a severe finding outside the plan, and about a finding that is still open after two fixes.
-- Ask USER about a trial run that "Edges" of the plan does not name. After a yes of USER, add the run to "Edges", and tell the coordinator.
-- Change only the sections of the plan other than "Tasks". The coordinator changes "Tasks".
-- When the end message arrives, clear the task list with no message. Then write the completion report to USER in chat. After it, write nothing more about the plan unless USER asks.
+Allocate capacity across plans, also for research, reviews and helpers. Count agents as the harness does.
+Reserve each shared resource or conflicting edit for one owner at a time.
+For parallel edits to separate sections, name each section, the integration owner and the combined check.
+
+After each answer, report, change of state or release of capacity, check all plans for ready work. Repeat before a wait.
+Give priority to results that release other work. Send each owner its allocation and any new inputs.
+Each owner starts all ready work in its approved plan that fits. Only the planner can reassign released capacity.
+
+- Require focused checks and task review for the specific prerequisite. Approval alone cannot release dependent work.
+- Immediately give the dependent owner the checked version, location and publication limits. Do not wait for unrelated work or final integration review.
+- If the version changes, tell each affected owner immediately. Stop use of the old result. Check the replacement.
+  Repeat the affected checks and reviews of dependent work before anyone relies on it.
+- On failure or stop of a prerequisite, keep the wait and its cause. Continue unrelated work.
+
+Use private [owner reports](references/coordinator.md#messages-to-the-planner) to update the same records.
+Follow [Task rows](references/coordinator.md#task-rows) for completion.
+
+## Permissions
+
+Approval for agents to build permits local commits for that plan unless USER limits them. Exclude unrelated changes.
+A checkpoint commit for blocked work needs separate approval.
+
+Check permission separately for each push, publication, merge and installation.
+The approved Delivery grants only the steps it assigns to agents. Show later steps to USER for separate approval.
+USER merges unless USER explicitly gives that step to an agent.
+
+Before each push or publication, inspect **all outgoing commits** against the destination.
+Check permission to publish each commit and its contents under every contributing plan.
+A public plan cannot publish a private prerequisite, even in a combined commit.
+If permission is missing or uncertain, hold publication. Ask USER through the planner.
+
+For each issue, only the planner names the final pull request across the goal.
+If that choice changes, tell each affected owner immediately. Each owner immediately replaces the old instruction for its workers.
+Check permission for each edit. If the old pull request has a closing line for that issue, remove it first.
+Use `Closes #<number>` only when the latest instruction explicitly names that pull request as final. Otherwise omit it.
+Keep closing words out of commits.
+
+## Decisions
+
+Answer a settled question from the plan. Decide routine details by [the rules of interrogate](../interrogate/SKILL.md#choose-what-to-ask).
+Follow the [shared decision rules](../interrogate/references/coordination.md#decisions). Pause only dependent work. Report material blockers promptly.
+
+- Stop unsafe actions at their source. Report severe risk at the first permitted turn, even during another decision.
+- Delay only a nonurgent decision from another active plan while USER considers a decision.
+  For example, during a decision for A, record a choice for B immediately. Finish the decision for A.
+  Ask once at the first natural pause, before a new topic. Name B and the consequences.
+  Do not announce the same choice as a blocker first.
+- Otherwise ask at once. Continue unrelated work.
+
+Follow [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds), also for permission. Explain in chat before the question.
+Ask USER about severe findings outside the plan and findings still open after two fixes.
+Add a new trial run to Edges only after USER approves it. Record the answer in Choices before the owner resumes dependent work.
 
 ## Updates
 
-USER hears from you at three times:
+Keep routine worker reports private. Explain each term or label at first use. Give progress only at these times:
 
-1. The start: the start line, with the ETA of the plan. For example: `Dispatch: coordinator started. ETA 1 h to 1 h 30 min, done between 14:20 and 14:50 CET.`
-2. A decision or a blocker: an update.
-3. The end: the completion report, after the end message of the coordinator. Use the form at the end of this section.
+- **Start:** give the plan ETA with its basis. Include the duration range and local completion times with the time zone.
+- **Decision or blocker:** show the steps of Delivery. Use `✔` for done, `●` for active and no mark before start.
+  Use three bullets: **New:** with proof, **Now:** with the ETA and cause of each wait, **You:** with the action.
+  If USER needs no action, write “nothing now”. Ask questions separately.
+- **Status on request:** check the actual agents, task rows and results. Update the records. Follow the shared rules for the briefing and Markdown paths without a pane. Never infer completion from silence.
+- **End:** after the owner reports success, show the steps, **Changed**, **Proof**, **Not verified**, **Outside the plan** and **You**.
+  Include the pull request link when one exists. While the mode is active, end the chat report or briefing with `Dispatch mode stays on.`
 
-Send USER nothing else about the progress. When USER asks for the status, read the task list and the state of the coordinator. Then answer.
+## Stop
 
-When USER stops the work, stop the coordinator and each agent that the coordinator started, and then clear the task list yourself.
+When USER stops one plan, apply these steps only to that plan. For an all-work stop, apply them to every active plan:
 
-Use this form for an update:
+1. Stop new assignments. Check which agents, panes and processes this session started for that plan.
+2. Stop its separate coordinator, if any. Stop all its workers and helpers. Check the actual result. Report any work that did not stop.
+3. Record the actual state and each dependent wait. Release unused capacity. After the stop, clear only that plan's list.
+   Never mark stopped work complete.
 
-- The first line is `Dispatch:` and the flow of "Delivery", with a mark on each step: `✔` done, `●` running, no mark not started.
-- **New:** what changed, with its proof.
-- **Now:** what runs, with its ETA. For each waiting task, name the prerequisite or capacity it needs.
-- **You:** what USER must do now, or "nothing now". An action with no question stays a line here. Ask a question or a permission for USER as [interrogate](../interrogate/SKILL.md#ask-in-rounds) describes, with a question tool and with no question tool. When you cannot call a question tool, it is in chat with numbered suggestions or actions.
-
-Hypothetical example:
-
-```text
-Dispatch: T1 build ✔ → T1 review ● → T2 build → T2 review → Integration
-- New: the reviewer of T1 found that R2 cannot work as written. The tool has no option for the limit.
-- Now: T1 waits for your answer. T2 build runs. ETA 14:20 to 14:30 CET.
-- You: choose a change of R2 in the question.
-```
-
-The completion report has the same first line, then the bullets **Changed**, **Proof**, **Not verified**, **Outside the plan**, and **You**.
-
-## Before you send
-
-- In the normal case, did you start only the coordinator, and no builder or reviewer?
-- Is each decision of USER in "Choices" before the coordinator starts?
-- Does the completion report have the line of steps and the bullets Changed, Proof, Not verified, Outside the plan, and You?
-- Does each update start with `Dispatch:`, and does it have the line of steps and the bullets New, Now with an ETA, and You?
-- Does each agent have a model by the rule of its role, and does the plan name it?
-- Is each decision for USER a decision card, and not a line in an update?
-- Does each question follow [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds), also the approval of a plan?
-- Is each term and label of a report explained where it first appears?
+Preserve work that other plans need. Keep the [cleanup rules after a merge](../interrogate/references/merge.md#clean-up).

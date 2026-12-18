@@ -1,18 +1,36 @@
-# Claude Code band
+# Claude Code task lists
 
-In Claude Code, the mod `sidecar` shows task lists above the prompt. Use this file when the skill `sidecar:tasks` is available. Load that skill first. It gives the band folder of the session and the form of a list file.
+Use the [plan rules](../../interrogate/references/claude-code.md#plans) of interrogate.
+When `sidecar:tasks` is available, load it first. It gives the band folder, list format and task rules.
+Without it, keep the plan rows and ordinary task tracking.
 
-## The list of a plan
+## One list per qualifying plan
 
-The planner does steps 1 and 4. The coordinator does steps 2 and 3.
+The planner applies the list rule separately to each approved plan:
 
-Apply the list rule of `sidecar:tasks` when USER approves the plan. Keep a single result in the plan alone unless USER asks for a list. Each plan that needs a list has its own file.
+- In Claude Code plan mode or without a scratchpad directory, make no list.
+- Otherwise, use a list if USER asks or the plan has at least two substantial results with separate checks.
+- Do not count questions, approvals, reviews or fixes as separate results. Clear a finished planning list if the plan needs none.
 
-1. If the plan needs no list, clear any finished planning list for this work. Otherwise, reuse that list or create `tasks-<subject>.md` in the band folder. Use 1 to 3 lower-case words with hyphens for `<subject>`. Write only `# Tasks: <subject>` and then `plan: <path>` with the absolute path of the plan.
-2. In **Known facts** of each task spec, give the worker the plan path, its row, and the list path if one exists. Include the shared file rules of [task-spec.md](task-spec.md). Workers make no lists.
-3. The builder marks the task `[~]` at the start. Keep the same row and owner through review and fixes. If ownership changes, update the agent and model. Only the coordinator marks the task `[x]` after all checks and reviews pass. The coordinator changes the review row, as [Task rows](coordinator.md#task-rows) of dispatch describes.
-4. When the end message of the coordinator arrives, before the completion report, clear only the list file for this plan, if one exists. Use the Write tool to give it empty content.
+Only the planner creates, reuses or clears a list. Reuse the planning list for the same work when possible.
+Otherwise create `tasks-<subject>.md` in the band folder. Use a distinct subject of one to three lowercase words with hyphens.
+Write only `# Tasks: <subject>` and `plan: <path>` on separate lines. Use the absolute Markdown path of that plan.
+Never combine plans in one list.
 
-## The plan and the list
+## Task rows
 
-- The rows of the section `## Tasks` of the plan have the row form of the skill `sidecar:tasks`. The reply of `mcp__sidecar__show` counts a row in progress as an open task.
+Give workers the plan path, their row and the list path if one exists. Workers make no lists.
+Edit only the assigned line in `## Tasks` of the plan. Follow the [row handoff](coordinator.md#task-rows):
+
+1. The builder marks the task `[~]` at the start. Keep it open through checks, review and fixes.
+2. Only the coordinator changes review rows. The planner does this when it acts as coordinator.
+3. For each parent row, the planner waits for the coordinator to report success for that task.
+   When the planner acts as coordinator, it checks success directly.
+   Only the planner marks the parent `[x]`, and only after all its review rows show `[x]`.
+
+The open count includes `[ ]` and `[~]` rows, also review rows.
+A completed review with its parent still `[~]` leaves one open row for that task.
+Check that the last completion leaves zero open rows. Do not reopen the pane for progress.
+
+After completion and its report, or on a [stop](../SKILL.md#stop), clear only that plan's list if one exists.
+Use the Write tool to give the list file empty content. Keep the plan.
