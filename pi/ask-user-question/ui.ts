@@ -19,6 +19,7 @@ import {
   type Action,
   answerText,
   apply,
+  bodyWithFooter,
   initialState,
   isAnswered,
   type Question,
@@ -304,9 +305,7 @@ export function createQuestionUI(
       view[height - 1] = body[noteRow];
       page = Math.max(1, page - 1);
     }
-    const lines = [...head, ...view, ...foot].map((line) => truncateToWidth(line, w));
-    while (lines.length < outer - 1) lines.push("");
-    lines.push(truncateToWidth(bottom, w));
+    const lines = [...head, ...bodyWithFooter(view, height, foot), bottom].map((line) => truncateToWidth(line, w));
     cached = { width, rows, lines };
     return lines;
   }

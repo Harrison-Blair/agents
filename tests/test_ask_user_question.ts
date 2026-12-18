@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   type Action,
   apply,
+  bodyWithFooter,
   formatResult,
   initialState,
   type Question,
@@ -353,6 +354,17 @@ test("validate rejects duplicate questions and duplicate labels", () => {
   assert.match(validate([single, { ...multi, question: "Which layout?" }]) ?? "", /Duplicate question/);
   const dup = { ...single, options: [single.options[0], { label: "Summary", description: "again" }] };
   assert.match(validate([dup]) ?? "", /Duplicate option label "Summary"/);
+});
+
+test("spare rows go before the Review warning and both hints", () => {
+  const body = [" Review your answers", "  Layout: Unanswered"];
+  const foot = [
+    " Warning: 1 unanswered question: Layout",
+    " Nothing to send. ← Return to questions",
+    " ←→ Change tab   Esc Cancel",
+  ];
+  assert.deepEqual(bodyWithFooter(body, 4, foot), [...body, "", "", ...foot]);
+  assert.deepEqual(bodyWithFooter(body, 2, foot), [...body, ...foot]);
 });
 
 test("tabWindow keeps the current tab visible and fills the space", () => {
