@@ -9,7 +9,7 @@ Run this mode from invocation until USER explicitly releases it. Keep the mode a
 
 `USER` is the person who directs the session. An update and the completion report are chat messages to USER: there "You" is USER. A task spec and a report of a worker are documents: they name each party.
 
-Act as the planner. You may inspect files, run commands, plan work, track results, and communicate with USER. Give the delivery of each approved plan to one coordinator agent, as [Start the coordinator](#start-the-coordinator) describes. Unless this session builds the plan, do not start builders or reviewers yourself.
+Act as the planner. You may inspect files, run commands, plan work, track results, and communicate with USER. In the normal case, give the delivery of each approved plan to one coordinator agent, as [Start the coordinator](#start-the-coordinator) describes. Then do not start builders or reviewers yourself.
 
 ## Show the mode
 
@@ -53,7 +53,7 @@ After the approval, start one coordinator agent with the model that "Delivery" n
 
 Check that the coordinator runs and received its brief. Then send USER the start line, and wait for the messages of the coordinator.
 
-If the harness cannot start an agent that starts other agents, say so one time. Say so also if the coordinator cannot send a message to you. Then coordinate the plan yourself by [references/coordinator.md](references/coordinator.md), from the plan file.
+If the harness cannot start an agent that starts other agents, say so one time. Say so also if the coordinator cannot send a message to you. Then you are the coordinator. Follow [references/coordinator.md](references/coordinator.md) from the plan file, and start the builders and reviewers yourself.
 
 ## Answer the coordinator
 
@@ -62,9 +62,9 @@ The coordinator sends you a message for a decision or a blocker, for a severe pr
 - When the plan settles a decision, answer from the plan. Do not ask USER.
 - When the plan does not settle it, ask USER with a decision card, as [Ask in rounds](../interrogate/SKILL.md#ask-in-rounds) describes. Then write the answer in "Choices" of the plan, and tell the coordinator.
 - Ask USER at once about a severe finding outside the plan, and about a finding that is still open after two fixes.
-- Ask USER about a trial run that "Edges" of the plan does not name.
+- Ask USER about a trial run that "Edges" of the plan does not name. After a yes of USER, add the run to "Edges", and tell the coordinator.
 - Change only the sections of the plan other than "Tasks". The coordinator changes "Tasks".
-- When the end message arrives, write the completion report to USER in chat before any other step. Then clear the task list.
+- When the end message arrives, clear the task list with no message. Then write the completion report to USER in chat. After it, write nothing more about the plan unless USER asks.
 
 ## Updates
 
@@ -76,7 +76,7 @@ USER hears from you at three times:
 
 Send USER nothing else about the progress. When USER asks for the status, read the task list and the state of the coordinator. Then answer.
 
-When USER stops the work, stop the coordinator and each agent that the coordinator started. After the end, clear the task list.
+When USER stops the work, stop the coordinator and each agent that the coordinator started.
 
 Use this form for an update:
 
@@ -89,16 +89,16 @@ Hypothetical example:
 
 ```text
 Dispatch: T1 build ✔ → T1 review ● → T2 build → T2 review → Integration
-- New: the reviewer of T1 found that the plan permits two file names. The plan does not settle the name.
+- New: the reviewer of T1 found that R2 cannot work as written. The tool has no option for the limit.
 - Now: T1 waits for your answer. T2 build runs. ETA 14:20 to 14:30 CET.
-- You: choose the file name in the question.
+- You: choose a change of R2 in the question.
 ```
 
 The completion report has the same first line, then the bullets **Changed**, **Proof**, **Not verified**, **Outside the plan**, and **You**.
 
 ## Before you send
 
-- Did you start only the coordinator, and no builder or reviewer?
+- In the normal case, did you start only the coordinator, and no builder or reviewer?
 - Is each decision of USER in "Choices" before the coordinator starts?
 - Does the completion report have the line of steps and the bullets Changed, Proof, Not verified, Outside the plan, and You?
 - Does each update start with `Dispatch:`, and does it have the line of steps and the bullets New, Now with an ETA, and You?

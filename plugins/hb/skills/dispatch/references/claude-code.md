@@ -11,7 +11,7 @@ Apply the list rule of `sidecar:tasks` when USER approves the plan. Keep a singl
 1. If the plan needs no list, clear any finished planning list for this work. Otherwise, reuse that list or create `tasks-<subject>.md` in the band folder. Use 1 to 3 lower-case words with hyphens for `<subject>`. Write only `# Tasks: <subject>` and then `plan: <path>` with the absolute path of the plan.
 2. In **Known facts** of each task spec, give the worker the plan path, its row, and the list path if one exists. Include the shared file rules of [task-spec.md](task-spec.md). Workers make no lists.
 3. The builder marks the task `[~]` at the start. Keep the same row and owner through review and fixes. If ownership changes, update the agent and model. Only the coordinator marks the task `[x]` after all checks and reviews pass. The coordinator changes the review row, as [Task rows](coordinator.md#task-rows) of dispatch describes.
-4. After the completion report, clear only the list file for this plan, if one exists. Use the Write tool to give it empty content.
+4. When the end message of the coordinator arrives, before the completion report, clear only the list file for this plan, if one exists. Use the Write tool to give it empty content.
 
 ## The plan and the list
 
