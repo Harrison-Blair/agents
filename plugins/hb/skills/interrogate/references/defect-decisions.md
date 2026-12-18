@@ -1,13 +1,9 @@
 # Defect decisions
 
-Investigate a defect before you write its decision card.
+Investigate a suspected defect before a decision about the fix. In chat, start with the visible failure and why it matters. Give the evidence, viable fixes and recommendation before the question.
 
-Start the card with the decision and why it matters to USER. Put the engineering or process details after that. End with the options and the recommendation.
-
-Investigate these points:
-
-- **Path to the failure.** Trace the actions of the user from the starting state to the visible failure. For code, also trace the calls and state changes. For other work, trace the process.
-- **Who it affects.** Identify who can encounter the failure and what they stand to lose. Assess how often the required conditions coincide in ordinary use. Cite the evidence and distinguish measured frequency from an estimate. If likelihood is unknown, explain what evidence is missing.
-- **Why the checks passed.** Compare the failure with the plan and its checks. Explain why the previous check could pass despite the failure. If the reason is unknown, identify the missing evidence. Name each missing criterion, implementation error, or change in scope that the evidence supports.
-- **Possible fixes.** Investigate two or three viable fixes when available. Trace each fix through the affected callers or process steps. Run a focused experiment when its result could change the recommendation. Distinguish what you checked from what you inferred. State any remaining uncertainty.
-- **Comparison.** For each fix, explain what changes, how it prevents the failure, and how to check it. Compare the tradeoffs that affect the choice. Consider maintenance effort, architecture, dependencies, and the cost of reversing the decision. If only one fix is viable, explain why.
+- **Path to the failure.** Trace the actions of the user from the initial state to the failure. For code, trace calls and state changes. For other work, trace the process.
+- **Effect.** Identify who can encounter the failure and what they risk. Check how often the conditions occur together in ordinary use. Cite the evidence. Distinguish measurements from estimates. Name missing evidence when the likelihood is unknown.
+- **Earlier checks.** Compare the failure with the plan and its checks. Explain why a check could pass despite the failure. Name each missing criterion, error or scope change that the evidence supports. If the cause is unknown, identify the missing evidence.
+- **Possible fixes.** Investigate two or three viable fixes when available. Trace each through affected callers or steps. Run a permitted [experiment](planning-agents.md#experiments) when the result could change the recommendation. Separate findings from assumptions. Name any uncertainty.
+- **Comparison.** Explain how each fix prevents the failure, what changes and how to check it. Compare maintenance, design, dependencies and the cost of reversal where they matter. If only one fix works, explain why.

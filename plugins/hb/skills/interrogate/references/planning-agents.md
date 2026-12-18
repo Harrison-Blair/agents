@@ -1,69 +1,45 @@
 # Planning agents
 
-Give each agent a model by the [model rule](../../dispatch/SKILL.md#models) of dispatch.
+Use the session model for the planner. For research and gap checks, choose an available model that fits the task. Honor the model choices and limits of USER. Disclose any necessary substitution. These choices need no Dispatch skill.
 
 ## Research
 
-Start one to three read-only agents by the size of the request. A small request gets one. Give each agent a different part, for example the code, the logs, the past work, or outside sources. Start an agent with no question to USER. Name each start in one chat line, also a later start. Continue the conversation while it works.
+Check a simple fact yourself. For substantial independent questions, use up to three read-only agents when useful. Stay within permission and available capacity. Give each agent a different question. Name each start in one chat line. Continue with unrelated questions while the agents work.
 
-Before the draft plan, the research answers these questions. Divide them between the agents:
+Investigate what matters to the decision:
 
-1. Where does the result run? Examples are harnesses, operating systems, machines, and web apps.
-2. In which states does it run? Examples are a restart, a second session, an empty list, and no network.
-3. Which forms can each input take? Examples are a space at the start, a long value, and an empty value. For each rule that accepts or refuses an input, name one form at its limit that it accepts, and one near form that it refuses.
-4. Who else uses the changed thing? Examples are callers, other skills, tests, and documents.
-5. What exists already? Examples are a script, a scheduled job, and a setting that does part of the work.
-6. What does the result look like? Get the output or a capture of today for the section "Result" of the plan. Put a picture beside the plan document, where it stays.
+1. Where does the result run? Check the relevant harnesses, systems and machines.
+2. In which states? Examples are a restart, a second session, an empty list and no network.
+3. What forms can each input take? Check both sides of each limit, including a nearby input the rule must refuse.
+4. Which callers, skills, tests or documents depend on the result?
+5. Which scripts, jobs or settings already do some of the work?
+6. What happens today? Get the output or a real capture for a visual change.
 
-Give each agent a brief with these parts:
-
-- The question, and the decision that needs the answer.
-- The paths, the sources, and the facts that you know.
-- The permission and the rules for an [experiment](#experiments). The agent changes no project file.
-- The return: examples with their sources, and a list "Not verified". An example gives the input or the state, and what happens. A source is a file and line, a log, a command with its output, or the title, year, and link of an outside source.
-
-An answer with no source is not evidence. When a later fact needs more than about 2 minutes of work, start one more agent.
+Give each agent its question, the decision it informs, known facts, sources, paths and [experiment limits](#experiments). Request concrete examples with the input or state, result and source. Request a list of unverified points. Require a source: a file and line, a log, command output or an external title, year and link.
 
 ## Experiments
 
-These rules apply to the planner, each research agent, and the gap finder:
+The planner, researchers and gap finder must stay within current permissions. Ask for more only if necessary. Propose a rough example or prototype when words cannot settle the choice.
 
-- Stay within the authorization of the active task. Ask for more only when needed.
-- Work in a scratch place. Record the result, then remove the scratch files before the report. A picture for the plan is not a scratch file.
-- Say what you tested, what you found, and how that affects the recommendation.
-
-When words cannot settle a choice, propose a rough artifact that USER can inspect, for example a layout or a prototype.
+- Use a private scratch location. Change no project file.
+- Record what the experiment tested, what happened and how it affects the recommendation.
+- Remove scratch files after the record is complete. Keep pictures that the plan needs.
 
 ## Gap finder
 
-After [your own test of the draft](feature-spec.md#test-the-draft), start one gap finder, except for a [small change](feature-spec.md#small-change). It is a new agent that did not write the plan.
+After [the draft test](feature-spec.md#test-the-draft), use one fresh independent agent for each plan except a [small change](feature-spec.md#small-change). Give it the draft, request, decisions of USER, relevant sources and a scratch location. Apply the [experiment rules](#experiments). The agent must leave the plan unchanged.
 
-Give it:
+Ask the agent to read the project files. Include tests of risky parts within permission. Look for these gaps:
 
-- The draft plan, the request of USER, and each decision of USER.
-- The paths of the project files, the logs, and the earlier plans that it needs.
-- A scratch place, with the rules for an [experiment](#experiments). It changes no project file and no plan file.
+1. A missing or contradicted request, decision or existing rule.
+2. A relevant state or input with no example or expected result, including an input just outside a limit.
+3. A conflict between requirements, a broken caller or two readings of one rule.
+4. An example with no useful check or a check that passes with a wrong result.
 
-It looks for these kinds of gap:
+Require a realistic failure case with a `file:line`, quote or test result. Omit unsupported suspicions, style comments and new features. Put the greatest effect on the user first. Propose the smallest correction for each gap.
 
-1. A request or a decision of USER that no requirement carries, or that a requirement contradicts.
-2. A rule of today that the plan changes or removes and does not say so.
-3. A place, a state, or a form of an input that no example covers. Include a near form that a rule must refuse.
-4. A state in which a requirement gives no result, or in which two requirements conflict.
-5. An example that no check can prove, or a check that can pass while the user gets the wrong result.
-6. A user of the changed files that breaks.
-7. A requirement that a person who did not see the conversation can read in two ways.
-
-Give it these rules:
-
-- Read the project files, not only the draft. Run the risky parts of the plan in the scratch place.
-- Report a gap only with a concrete, realistic situation and its evidence: a `file:line`, a quote, or the output of a test. Drop a suspicion that has none.
-- Do not report wording, style, or length. Do not propose a new feature.
-- For each gap, propose the smallest change: a new example, a changed requirement, or a line in "Out of scope".
-- Rank the gaps by what the user would notice, the most important first.
-
-Put each gap in a requirement or in "Out of scope". Decide an obvious answer and report it under **Calls of the planner**. Ask USER only when a gap needs a choice.
+Resolve each gap in the plan. Record routine calls with reasons. Ask USER about material choices. Do not remove a requirement without permission.
 
 ## No agents
 
-When the harness cannot start an agent, do the research and the search for gaps yourself, by the same rules. In "Choices", write that no independent gap finder ran.
+If agents are unavailable, do the research and gap checks directly under the same rules. Report each missing independent check in chat and in Choices. Omit unavailable build actions. Never claim independence. Never waive a required check.

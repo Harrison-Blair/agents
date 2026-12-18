@@ -1,31 +1,25 @@
 # Claude Code
 
-The mod `sidecar` shows a document in a pane beside the chat. The rules about the pane apply when the tool `mcp__sidecar__show` is available.
-
-## Tools
-
-- Before the first call of `mcp__sidecar__show` or `mcp__sidecar__tabs`, load the skill `sidecar:pane` and follow it.
-
 ## Questions
 
-Use the built-in `AskUserQuestion` dialog when [Ask in rounds](../SKILL.md#ask-in-rounds) permits it.
+Follow [Ask in rounds](../SKILL.md#ask-in-rounds). Explain the situation, evidence, consequences and recommendation in chat before `AskUserQuestion`. Keep research and explanations in chat unless USER requests the pane.
 
-- Give each question a short header. Put the situation, the evidence, and the question together in the question text.
-- Use short option labels. Mark the recommendation. Give the benefit, the cost, and the reason for the recommendation in the `description`.
-- When an option has a visual comparison, use its `preview` if available. Include the essential difference in the description.
+- Use a short header and a direct question. Include the situation in a few words.
+- Use short labels. Mark the recommendation. Give the essential effect of each choice in its `description`.
+- Use `preview` for a helpful comparison when available. Keep the question answerable without it.
 
-The dialog takes the keyboard and mouse wheel from the pane. A narrow terminal can hide the document. Check that each question makes sense with the pane closed.
-
-## Plan approval
-
-Put the permitted actions of [Ask for approval](feature-spec.md#ask-for-approval) in one `AskUserQuestion` dialog, each label with its number. If the pane is closed, say in the question that `/sidecar` opens the plan.
-
-When agents build it, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command.
+The dialog takes the keyboard and mouse wheel from the pane. A narrow terminal can hide the document. Check that USER can answer without the pane or earlier chat.
 
 ## Plans
 
-- Claude Code can add a prompt text that asks for the plan in `plan-for-review.md`. Unless USER asks for the built-in sidebar, do not write that file. Show the plan in Sidecar.
-- The skill `sidecar:pane` gives the title of a plan. Show the plan once.
-- A plan has the section `## Tasks`, also with one task. Load `sidecar:tasks` before you write it. That skill gives the row format and says when the work also needs a list above the prompt. Keep questions, planning rounds, and approval out of the list.
-- For a title that starts with `Plan: `, the reply of `mcp__sidecar__show` gives the number of open tasks. It counts only the task lines of the section `## Tasks`, and no line in a fenced code block. A row in progress (`[~]`) and a review row are open.
-- After an edit of a task, do not call `mcp__sidecar__show` again. Sidecar refreshes the document. The call can reopen the pane or interrupt a search.
+When `mcp__sidecar__show` is available, load `sidecar:pane` for plans, overviews and related reports. Follow it before any call to `mcp__sidecar__show` or `mcp__sidecar__tabs`. Otherwise use the Markdown path and chat. Claude Code can request `plan-for-review.md` in a prompt. Write that file only if USER asks for the built-in sidebar.
+
+- Show the plan once with the title `Plan: <plan name>`. Edit the same file for changes. Do not call `mcp__sidecar__show` for a task edit. It can reopen the pane or interrupt a search.
+- When available, load `sidecar:tasks` before you write `## Tasks`. Follow its rules for a separate list for each plan that qualifies. The planner creates and clears each list. Leave questions, rounds and approval out of it.
+- For a plan title, `mcp__sidecar__show` counts open rows in `## Tasks` outside code blocks. `[ ]` and `[~]` count as open, including on review rows. `[x]` does not.
+
+## Plan approval
+
+When the harness permits a dialog, give the numbered [approval actions](feature-spec.md#ask-for-approval) in one `AskUserQuestion`. If Sidecar has the plan outside the current view, say that `/sidecar` opens it.
+
+For an approved handoff to agents, load `hb:dispatch` with the Skill tool. Do not read its file with a shell command.
