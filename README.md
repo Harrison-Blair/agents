@@ -56,7 +56,7 @@ Do not add the Codex plugin on a machine that has the full setup. Codex would li
 ## What you get
 
 Describe your task, and the agent picks a skill that fits. You can also name one: `/hb:interrogate` in Claude Code, or `$hb:interrogate` in Codex.
-Codex uses `dispatch`, `guru-patterns`, and `guru-refactor` only when you name them.
+In Codex, automatic skill selection skips `dispatch`, `guru-patterns`, and `guru-refactor`.
 
 | Skill | Use it when |
 | --- | --- |
@@ -64,27 +64,41 @@ Codex uses `dispatch`, `guru-patterns`, and `guru-refactor` only when you name t
 | `asd-ste100` | A text must have only one possible meaning, such as an error message or an instruction for an agent. |
 | `deslop-visual` | A page, slide, chart, or diagram looks like AI output and you want to correct that. |
 | `deslop-writing` | An English text reads like AI output and you want to correct that. |
-| `dispatch` | You want to plan a large goal and have several agents build it. |
+| `dispatch` | You want agents to carry out one or more plans. You approve each plan separately. |
 | `gh-fix-ci` | You want the agent to wait for the checks of a GitHub pull request and to fix what its change broke. |
 | `gh-issue` | You want to save an idea, a bug, or a task as a GitHub issue that an agent can start from later. |
 | `gh-summarize-pr` | You open a GitHub pull request, or its title and description are out of date. |
 | `guru-patterns` | You want to choose a design pattern for a design problem, or learn that you need none. |
 | `guru-refactor` | You want to find weak spots in the structure of your code and refactor them. |
 | `herdr-use` | You want the agent to control terminal panes and other agents in Herdr. |
-| `interrogate` | You want to talk through a plan or a decision before the work starts. |
+| `interrogate` | You want to explore an idea, get advice, or make a plan before work starts. |
 | `mermaid` | A diagram explains the answer better than text. |
 
 You also get these parts:
 
 | Part | What it does | How to turn it on |
 | --- | --- | --- |
-| Display area | Shows plans and long documents beside the chat in Claude Code. | Run `/sidecar`, or ask Claude to show a document. |
-| Task list | Shows open tasks above the prompt in Claude Code. A session with an API key shows no task list. | Ask for a task list. Claude also starts one for work with several results. `/band` hides or shows it. |
+| Display area | In Claude Code, Sidecar automatically opens plans and their overviews, reviews, and reports beside the chat. | Run `/sidecar` to open the pane yourself. Ask Claude to put other material there. |
+| Task list | In Claude Code, open tasks appear above the prompt unless the session uses an API key. New lists need a scratchpad directory and are unavailable in plan mode. | Ask for a list. Claude also starts one for two or more substantial results with separate checks. Each such plan gets its own list. `/band` hides or reveals it. |
 | Diagrams | Draws Mermaid diagrams in the terminal in Claude Code. In Pi, it draws Git graphs and class diagrams. | It is on when Python 3.9 or later is installed. |
 | [Statusline](statusline/README.md) | Shows facts about the session, such as the model, the context, and the branch. | Setup turns it on. |
 | Theme | Adds Urple, a dark Claude Code theme with high contrast. | Run `/theme` and choose "Urple from hb". |
 | Instructions | Gives Claude Code, Codex, and Pi the rules in [global/AGENTS.md](global/AGENTS.md). | Setup turns them on. |
 | Questions in Pi | Lets Pi ask you a question with options to choose from. | Setup turns it on. |
+
+## Plan and delegate
+
+`interrogate` checks the facts and explains the tradeoffs in chat before you decide. Only easy, independent questions share a round, up to three at a time.
+You can stop with findings or advice. A plan starts with the proposed change, its costs, the checks, and what approval permits. Task details follow in the same file.
+
+You can start `dispatch` directly or choose “Approve: agents build it” in `interrogate` when that option is available. The mode stays on until you stop it.
+One builder can fix a typo. A change to a skill instruction calls for independent review.
+
+For several plans, one overview lists progress, dependencies, and decisions you still need to make. Agents can work on approved plans in parallel while you discuss another.
+A decision from another plan normally waits until you finish the current decision. Urgent risks take priority.
+
+Sidecar opens plans and related documents even without either skill. Research, explanations, and questions of any length stay in the conversation unless you ask for the pane.
+Without the pane, the agent answers in chat and gives the path to any saved document.
 
 ## Update
 
