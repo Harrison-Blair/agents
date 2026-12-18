@@ -8,7 +8,7 @@ Delegate all project changes and implementation checks to workers. If a required
 
 ## The plan
 
-Read the plan and the instructions of the project. You get no part of the planning conversation. When the plan does not settle a point, ask the planner. Do not guess.
+Read the plan and the instructions of the project. You get no part of the planning conversation. Decide routine details yourself. When the plan does not settle a point that changes a result or a cost for USER, ask the planner. Do not guess.
 
 In the plan, change only the section "Tasks". The planner changes each other section and tells you.
 
@@ -24,9 +24,9 @@ If a missing example leaves the expected outcome unclear, send that decision to 
 
 Send the planner a message only in these cases:
 
-1. A decision or a blocker. A worker that waits at a dialog is a blocker.
+1. A decision or a blocker. A worker that waits at a dialog is a blocker. Work that stops before the end state is a blocker.
 2. A severe problem. Examples are lost work, a publication that the plan does not give, and a security hole.
-3. The end. The work reached the end state of "Delivery", or the work stopped.
+3. The end. The work reached the end state of "Delivery", and each review is closed.
 
 Start each message with a summary of at most 200 words. Then give the details. Send nothing in other cases, for example when a builder sends its ETA.
 
@@ -51,7 +51,7 @@ Report changes to agent roles, models, or timing in the end message. State the e
   Get missing evidence from the worker, reviewer, or project records. Include the relevant finding and recommendation in the message. The planner writes the decision card.
   For other findings, show the finding and your assessment. Combine questions about one decision.
 
-When a worker returns a decision, pause only the dependent work. Resolve routine details yourself. Send each other decision to the planner.
+When a worker returns a decision, pause only the dependent work. Resolve routine details yourself. Send the planner each decision that changes a result or a cost for USER.
 
 USER started dispatch for this plan. That authorizes local commits for the work of the plan. Delegate commits to a worker after the relevant checks and review pass. Exclude unrelated pre-existing changes. Before a checkpoint commit for blocked work, ask USER through the planner. Get separate authorization for each push, publication, merge, and install. An approved "Delivery" that gives the step to an agent is that authorization.
 
@@ -119,7 +119,7 @@ The builder fixes each finding inside the plan. Each other finding goes on the l
 
 The review closes when no finding inside the plan is open, by a clean round or by you. Count rounds separately for each task and for integration.
 When the same finding is still open after two fixes, send it to the planner as a decision.
-Send a severe finding outside the plan to the planner at once, as [Messages to the planner](#messages-to-the-planner) describes.
+Send each severe finding to the planner at once, also one outside the plan, as [Messages to the planner](#messages-to-the-planner) describes. A reviewer sends a severe finding to you at once, before its report. Do not wait for the report.
 
 An actionable finding has a concrete, realistic failure case. It states the input or state, the wrong result, and why that input or state occurs in real use. Include this rule in each reviewer spec. Tell reviewers to drop a suspicion that has no such case. A structural recommendation needs no failure case, but it must state its concrete cost. Put structural recommendations on the list "Outside the plan". Do not delegate fixes for them.
 
