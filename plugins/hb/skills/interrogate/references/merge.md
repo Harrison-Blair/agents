@@ -1,9 +1,11 @@
 # Merge and reinstall
 
-The coordinator of [dispatch](../../dispatch/references/coordinator.md) does these steps, or the session that builds the plan.
+For delegated work, the [plan owner](../../dispatch/SKILL.md#team) does these steps. Otherwise the session that builds the plan does them.
 These steps require [gh-fix-ci](../../gh-fix-ci/SKILL.md). Install it alongside this skill. Read its [GitHub access](../../gh-fix-ci/references/github-access.md) first: the project, the login, and the places in a command.
 
-Do only the steps that the approved "Delivery" gives to you. A merge includes its [clean-up](#clean-up). If a step fails, or if you cannot read a state, stop there. Report what is done, the error, and the next step. Do not go around a refusal of Git or GitHub.
+Do only the steps that the approved Delivery gives to you. A merge includes its [cleanup](#clean-up).
+If a step fails, or if you cannot read a state, stop there. Report the completed steps, the error and the next step.
+Do not bypass a refusal of Git or GitHub.
 
 ## Merge
 
@@ -22,7 +24,7 @@ Merge only when each line is true:
 | --- | --- |
 | Each review that the plan has for this change is closed for `headRefOid`. A later commit that changes behavior has its own review, also a commit of a different person. | Get the review. |
 | `gh-fix-ci` reports a pass for `headRefOid`. When no check ran, the checks of the plan pass on this machine for that commit. | The builder follows `gh-fix-ci`. |
-| `behind_by` is `0`, and `mergeStateStatus` is not `DIRTY`. | The builder merges the base branch into the branch, resolves each conflict, and pushes. It does not rebase. Then start again at the first line. |
+| `behind_by` is `0`, and `mergeStateStatus` is not `DIRTY`. | The builder merges the base branch into the branch. It resolves each conflict. Do not rebase. Before a push, check permission to publish every outgoing commit, also from other plans. Without permission, stop. Otherwise the builder pushes. Start again at the first line. |
 | `state` is `OPEN`, `isDraft` is `false`, and the base is the branch of the plan. | Stop. |
 | `isMergeQueueEnabled` is `false`. | Stop. The queue of the project does the merge. |
 | `viewerPermission` is `WRITE`, `MAINTAIN`, or `ADMIN`. | Stop. A person with this permission must merge. |
@@ -36,7 +38,7 @@ gh pr merge <number> --repo <owner>/<repo> --match-head-commit <headRefOid> --<m
 gh pr view <number> --repo <owner>/<repo> --json state,mergeCommit
 ```
 
-- `<method>` is the method of the plan. If the project does not permit it now, stop and ask USER.
+- `<method>` is the method of the plan. If the project no longer permits it, stop. The planner asks USER for the choice.
 - Never use `--admin`, `--auto`, or `--delete-branch`. The last one can change the checkout of USER.
 - The merge is done only when `state` is `MERGED`. After an error, read the state before you do anything else.
 
@@ -66,7 +68,8 @@ Report the merged commit, the output of the version command, and each changed fi
 
 ## Clean up
 
-Do this after the merge, also when a later step fails. It applies only to the branches and worktrees on this machine that the agents of this plan made. An open task of the plan keeps its items. Stop the agents that use them first.
+Do this after the merge, also when a later step fails. It applies only to local branches and worktrees that the agents of this plan made.
+Keep each item that an open task of any plan still needs. Before removal, stop the agents of this plan that use the item.
 
 ```sh
 git fetch --refmap= --no-tags --no-prune --no-recurse-submodules <remote> refs/pull/<number>/head

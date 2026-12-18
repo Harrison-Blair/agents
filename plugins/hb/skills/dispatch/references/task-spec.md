@@ -1,6 +1,7 @@
 # Task spec
 
 A task spec is the brief of one task that has its own agent. Make each task spec self-contained. A worker does not get your context.
+Name the [plan owner](../SKILL.md#team) as coordinator in each brief. This can be the planner. Workers report only to that owner.
 
 ## One task
 
@@ -63,11 +64,30 @@ Feature spec: <the path of the approved plan>. This task covers <R1 to R5>.
 - **Files.** Name the files or sections the worker owns, including tests and callers. Name what to leave unchanged. For shared files, include the integration owner and combined check.
 - **Detailed requirements.** The details that the plan does not give. Say that the worker writes no code for the items in "Out of scope" of the plan.
 - **Examples to prove.** The worker gives evidence for each example of its requirements. An older plan can have a section "Cases". Then copy the lines of that section that this task covers, and the worker gives evidence for each case.
-- **Known facts.** The established facts that the worker would otherwise find again. Give the worker the plan path, its task row, and the list path if one exists. The worker starts its task with `[~]` and keeps that mark through fixes. Only the coordinator marks it `[x]`. Edit only the assigned line. Do not rewrite or empty the shared file. Do not make a separate list. If the task spec cites an approved plan or decision, include it or give its path. In each follow-up message or task spec, repeat every decision that USER made so far. Name each item that USER removed and each item to keep. For a new worktree, state the untracked setup that the work needs and the command that makes it.
+- **Known facts.** Give the established facts, plan ID and path, assigned row and list path if one exists.
+  The builder marks only that row `[~]` at the start. Then leave it to the planner, also for fixes.
+  Do not rewrite or empty the shared file. Do not make a separate list. Never edit the overview.
+  Name the required inputs, their exact checked versions and locations, also for work from another plan.
+  If the task spec cites an approved plan or decision, include it or give its path.
+  In each later message or task spec, repeat every decision that USER made so far for this plan.
+  Name each item that USER removed and each item to keep.
+  For a new worktree, state the untracked setup that the work needs and the command that makes it.
 - **Interfaces.** Name the prerequisites from Delivery and where to find each required result. Name the tasks that use this worker's result. Give the names, the signatures, the file formats, and the task that owns each one.
 - **Checks before review.** Name the focused checks for this task and any stricter project or plan requirements. Include the text of [Own pass](#own-pass) for each builder. Give the baseline and integration workers the full suite commands.
-- **Return.** Concrete evidence such as command output, test results, and `file:line` references. Also the open findings and decisions with recommendations, and the work that remains. Also a "Not verified" list of each check that the worker could not run.
-- **Rules.** Work within the task spec and existing authorization. Run the assigned checks before the report. Decide only mechanical details. Return every other design decision to the coordinator with a recommendation. Address reports to the coordinator, not USER. Name the trial runs of "Edges". The worker runs no other trial run. For another trial run, it asks the coordinator first. For a fix, include the text of [Fixes](#fixes). A builder that opens a pull request or pushes to one follows [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. Before it pushes a fix that changes behavior, it reports the fix and waits for the review. In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.
+- **Return.** Give each input version used and the version and location of the result. Include command output, test results and `file:line` references.
+  Give open findings and decisions with recommendations, and the work that remains. List each missing check under “Not verified”.
+- **Rules.** Work within the task spec and existing authorization. Run the assigned checks before the report.
+  Stop any unsafe action at its source. Report severe risks, changes to shared results, failures and stops immediately.
+  Decide only mechanical details. Return every other design decision to the coordinator with a recommendation.
+  Name the trial runs from Edges. The worker runs no other trial run. For another trial run, it asks the coordinator first.
+  For a fix, include the text of [Fixes](#fixes).
+  Include the [permission checks](../SKILL.md#permissions) and all limits on commits and publication, also for prerequisites.
+  Tell each worker that opens or updates a pull request which request the planner names as final for each issue.
+  Without that explicit choice for this request, omit the closing line.
+  A builder that opens a pull request or pushes to one follows [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end.
+  Before it pushes a fix that changes behavior, it reports the fix and waits for review.
+  Apply the same publication limits to fixes.
+  In a shared checkout, do not run `git stash`, `git checkout`, `git restore`, or `git reset`.
 
 ## Checks before review
 
@@ -86,7 +106,7 @@ The builder checks and improves its own work before a reviewer starts:
 1. Reread the full change against the plan.
 2. Try the smallest and the largest case.
 3. Remove text and code of your change that the plan does not need. In the functions that you changed, report older code that has no use.
-4. Search for sentences elsewhere that the change made false, for example in a README. Correct them.
+4. Search for sentences elsewhere that the change made false, for example in a README. Correct them within scope. Report the others.
 5. Run the checks again after the last edit.
 
 The report has a part **Own pass**. It lists what this pass changed, or says "changed nothing".

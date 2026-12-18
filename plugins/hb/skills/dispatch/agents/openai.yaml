@@ -1,6 +1,6 @@
 interface:
   display_name: "Dispatch"
-  short_description: "Plan new items and send agents to build them"
-  default_prompt: "Use $dispatch to delegate delivery and verification in this session until I release the mode. Bring meaningful design choices to me in small groups. Record routine assumptions in the plan."
+  short_description: "Delegate one or more approved plans to agents"
+  default_prompt: "Use $dispatch until I release the mode. Show the team and end state before approval. Delegate only the plans and actions I approve. Ask me about choices that affect the result or cost."
 policy:
   allow_implicit_invocation: false
