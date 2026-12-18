@@ -120,7 +120,12 @@ A public plan cannot publish a private prerequisite, even in a combined commit.
 If permission is missing or uncertain, hold publication. Ask USER through the planner.
 
 For each issue, only the planner names the final pull request across the goal.
-If that choice changes, tell each affected owner immediately. Each owner immediately replaces the old instruction for its workers.
+When one plan covers the whole issue, check its approved Delivery before the first handoff.
+Repeat this check after each approved change to Delivery.
+If the approved Delivery includes a pull request, name its last pull request as final. Otherwise clear any prior designation.
+Use the plan ID and Delivery step if the pull request has no URL.
+If the designation changes, send the new designation or “none yet” to each affected owner immediately.
+Each owner immediately replaces the instruction for its affected workers, including pull request writers.
 Check permission for each edit. If the old pull request has a closing line for that issue, remove it first.
 Use `Closes #<number>` only when the latest instruction explicitly names that pull request as final. Otherwise omit it.
 Keep closing words out of commits.
@@ -131,7 +136,7 @@ Answer a settled question from the plan. Decide routine details by [the rules of
 Follow the [shared decision rules](../interrogate/references/coordination.md#decisions). Pause only dependent work. Report material blockers promptly.
 
 - Stop unsafe actions at their source. Report severe risk at the first permitted turn, even during another decision.
-- Delay only a nonurgent decision from another active plan while USER considers a decision.
+- Delay only a nonurgent decision from another plan while USER considers a decision.
   For example, during a decision for A, record a choice for B immediately. Finish the decision for A.
   Ask once at the first natural pause, before a new topic. Name B and the consequences.
   Do not announce the same choice as a blocker first.
