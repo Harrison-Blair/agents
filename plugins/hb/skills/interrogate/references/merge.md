@@ -1,6 +1,6 @@
 # Merge and reinstall
 
-The coordinator of [dispatch](../../dispatch/SKILL.md) does these steps, or the session that builds the plan.
+The coordinator of [dispatch](../../dispatch/references/coordinator.md) does these steps, or the session that builds the plan.
 These steps require [gh-fix-ci](../../gh-fix-ci/SKILL.md). Install it alongside this skill. Read its [GitHub access](../../gh-fix-ci/references/github-access.md) first: the project, the login, and the places in a command.
 
 Do only the steps that the approved "Delivery" gives to you. A merge includes its [clean-up](#clean-up). If a step fails, or if you cannot read a state, stop there. Report what is done, the error, and the next step. Do not go around a refusal of Git or GitHub.

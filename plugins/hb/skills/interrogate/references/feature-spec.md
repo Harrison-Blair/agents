@@ -8,13 +8,14 @@ End with one consolidated plan: a feature spec. Make its size fit the work. Writ
 2. **Goal.** What USER wants and why, in a few sentences.
 3. **Result.** Show today beside after. Then write "Goes away:" with a list of what USER loses, or with "nothing". For a visual change, today is a real capture and after is a sketch. A picture stays a file: give its path, and open it for USER before approval.
 4. **Requirements.** Use R1, R2, and so on. Each is one plain sentence about one behavior, with one or more examples and one check directly below. The check covers each example. A rule that accepts or refuses an input has one accepted example at its limit and one refused example. A flow with several steps is an example of its requirement. Include existing behavior that the change must keep.
-5. **Out of scope.** Each case that the plan does not handle, with one line of reason. USER can move a case into the plan.
-6. **Delivery.** See [Delivery](#delivery).
-7. **Choices.** Write three parts. **Decisions of USER** has each decision of USER. **Calls of the planner** has each assumption that affects the plan, with its reason. **Unknown** has each open question. Mark an unknown that blocks the work.
-8. A line, and this text: "The sections above this line are for USER, except Tasks. They change only with USER. In Choices, this applies only to Decisions of USER. The planner reports each other change." When the planner has an agent name, add it in parentheses.
-9. **Design.** Where each part goes, as [Design](#design) describes.
-10. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
-11. **Checks.** The checks for the whole work, for example the full test command.
+5. **Edges.** The supported situations, and each trial run by name. A trial run is a new agent that runs only to test the work. A trial run that the project requires is in the list. A plan for a small change needs no list: its examples are the supported situations. Then write that in one line. The planner proposes the section, and USER approves it with the plan.
+6. **Out of scope.** Each case that the plan does not handle, with one line of reason. USER can move a case into the plan. A situation that neither "Edges" nor "Out of scope" names is outside the plan.
+7. **Delivery.** See [Delivery](#delivery).
+8. **Choices.** Write three parts. **Decisions of USER** has each decision of USER. **Calls of the planner** has each assumption that affects the plan, with its reason. **Unknown** has each open question. Mark an unknown that blocks the work.
+9. A line, and this text: "The sections above this line are for USER, except Tasks. They change only with USER. In Choices, this applies only to Decisions of USER. The planner reports each other change." When the planner has an agent name, add it in parentheses.
+10. **Design.** Where each part goes, as [Design](#design) describes.
+11. **Files.** A table with the columns file, change (new, edit, move, or delete), description, and task.
+12. **Checks.** The checks for the whole work, for example the full test command.
 
 After approval, correct a wrong call of the planner without a question and report it. Do not remove a check or make it weaker without USER.
 
@@ -30,7 +31,7 @@ After approval, correct a wrong call of the planner without a question and repor
 
 ## Definition of done
 
-The requirements with their examples and checks, and the section Checks, are the definition of done. Each check names what the user can observe.
+The requirements with their examples and checks, the section Edges, and the section Checks are the definition of done. Each check names what the user can observe.
 
 ## Test the draft
 
@@ -44,7 +45,7 @@ Before the gap finder starts, correct each problem that you find:
 
 "Delivery" shows the steps as a flow: a diagram, as [mermaid](../../mermaid/SKILL.md) describes. Use one line with arrows only for a plan with one sequence of steps, or in a place that cannot draw: `Build → Review → Pull request → Merge (USER)`.
 
-Give a table of agent, model, and steps, one row per agent and one for USER. By default, agents build. Include the coordinator, builders, reviewers and helpers. When the planner builds, include the planner. "Delivery" also states:
+Give a table of agent, model, and steps, one row per agent and one for USER. By default, agents build. Include the planner, and the coordinator, builders, reviewers, and helpers that the work has. "Delivery" also states:
 
 - **End state.** Where the work ends. An end state that USER gives has priority. Otherwise, use the first line that applies:
 
@@ -77,7 +78,7 @@ Before the approval, find the commands in the project, for example in its README
 - What else the merge starts, for example a release or a deployment.
 - In "Result", the look of each visible change. The work does not stop before the merge to show it.
 
-After the checks, follow [Merge and reinstall](merge.md).
+After the checks, the coordinator follows [Merge and reinstall](merge.md), or the session that builds the plan.
 
 An approved end before "merged" gives no permission to merge. When USER asks for a later end after the approval, add the steps to "Delivery" and show them. Get the approval of USER for these steps.
 
@@ -102,6 +103,8 @@ Today an upload stops after 3 tries, and after the change, after 5. Goes away: n
 - Example: try 5 succeeds. The upload is complete.
 - Example: try 5 fails. The upload stops with the error of today.
 - Check: `test_retry_limit` covers the two examples.
+## Edges
+The examples of R1 are the supported situations. No trial runs.
 ## Out of scope
 The wait between two tries. No log shows a problem with it.
 ## Delivery
@@ -109,14 +112,15 @@ Build → Review → Pull request → Merge (USER)
 
 | Agent | Model | Steps |
 | --- | --- | --- |
-| coordinator | claude-fable-5-2 | Brief, report check |
+| planner | claude-fable-5-2 | The plan, the start of the coordinator |
+| coordinator | claude-sonnet-5-5 | Brief, report check |
 | builder | claude-opus-5-5 | Edit, tests, pull request |
 | reviewer | gpt-6.3-astra | Review before the push |
 | USER | | Merge |
 
 The work ends at an open pull request. After the end, USER merges.
 ## Choices
-Decisions of USER: the limit is 5. Calls of the planner: the two models.
+Decisions of USER: the limit is 5. Calls of the planner: the three models.
 
 ---
 
