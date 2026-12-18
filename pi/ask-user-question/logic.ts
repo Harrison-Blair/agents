@@ -16,31 +16,32 @@ export interface Question {
 
 export interface Answer {
   selected: number[]; // option indices, in option order
-  other: string; // free text; "" when unused
+  other: string;
   note: string;
+  discussion: string;
 }
 
 export interface State {
-  tab: number; // question index; questions.length is the review tab
-  cursor: number[]; // per question; options.length is the "Other" row
+  tab: number; // questions.length is Review
+  cursor: number[]; // fixed options, then free text, then discussion
   answers: Answer[];
+  editing?: "other" | "note" | "discussion";
+  discard?: "keep" | "discard";
+  reviewed: boolean; // Review has rendered on this visit
 }
 
 export type Action =
-  | { type: "move"; delta: number }
-  | { type: "tab"; delta: number }
-  | { type: "pick"; index: number } // digit key: focus the option, then choose it
-  | { type: "choose" } // Enter on a question
-  | { type: "toggle" } // Space on a multi-select question
-  | { type: "other"; text: string }
-  | { type: "note"; text: string }
-  | { type: "submit" }; // Enter on the review tab
+  | { type: "move" | "tab"; delta: number }
+  | { type: "pick"; index: number }
+  | { type: "choose" | "toggle" | "cancel" | "note" | "input" }
+  | { type: "save"; text: string };
 
 export type StructuredAnswer = {
   question: string;
   header: string;
   answers: string[];
   notes?: string;
+  discussion?: { request: string; tentative: string[] };
 };
 
 export type StructuredResult = {
@@ -48,8 +49,7 @@ export type StructuredResult = {
   answers: StructuredAnswer[];
 };
 
-export const DECLINED_TEXT =
-  "The user declined to answer the questions. Stop and wait for the user to tell you how to proceed.";
+export const DECLINED_TEXT = "USER declined to answer the questions. Stop. Wait for the next message from USER.";
 
 // Checks that the schema cannot express. Returns an error message or null.
 export function validate(questions: Question[]): string | null {
@@ -70,105 +70,161 @@ export function initialState(questions: Question[]): State {
   return {
     tab: 0,
     cursor: questions.map(() => 0),
-    answers: questions.map(() => ({ selected: [], other: "", note: "" })),
+    answers: questions.map(() => ({ selected: [], other: "", note: "", discussion: "" })),
+    reviewed: false,
   };
 }
 
-export function isAnswered(a: Answer): boolean {
+function hasSelection(a: Answer): boolean {
   return a.selected.length > 0 || a.other !== "";
 }
 
-// The tab after the last question: the review tab, or none for one question.
-export function lastTab(questions: Question[]): number {
-  return questions.length === 1 ? 0 : questions.length;
+export function isAnswered(a: Answer): boolean {
+  return hasSelection(a) && !a.discussion;
 }
 
-// Applies an action in place. Returns true when the answers are ready to submit.
-export function apply(state: State, questions: Question[], action: Action): boolean {
+function hasContent(a: Answer): boolean {
+  return hasSelection(a) || !!a.note || !!a.discussion;
+}
+
+// Only Review can send. An editor owns its draft until it submits or cancels.
+export function apply(state: State, questions: Question[], action: Action): "send" | "decline" | undefined {
   const q = questions[state.tab];
   const a = state.answers[state.tab];
-  const advance = (): boolean => {
-    if (questions.length === 1) return true;
-    state.tab += 1;
-    return false;
-  };
-
-  switch (action.type) {
-    case "tab":
-      state.tab = Math.min(lastTab(questions), Math.max(0, state.tab + action.delta));
-      return false;
-    case "submit": {
-      if (q) return false;
-      const missing = state.answers.findIndex((x) => !isAnswered(x));
-      if (missing === -1) return true;
-      state.tab = missing;
-      return false;
+  if (state.discard) {
+    if (action.type === "move") state.discard = action.delta > 0 ? "discard" : "keep";
+    if (action.type === "choose" && state.discard === "discard") return "decline";
+    if (action.type === "cancel" || action.type === "choose") delete state.discard;
+    return;
+  }
+  if (state.editing) {
+    const field = state.editing;
+    delete state.editing;
+    if (action.type === "save") {
+      const text = action.text.trim();
+      a[field] = text;
+      if (!text) return;
+      if (field === "other" && !q.multiSelect) {
+        a.selected = [];
+        state.tab++;
+      } else if (field === "discussion") state.tab++;
     }
+    return;
+  }
+  if (action.type === "cancel") {
+    if (!state.answers.some(hasContent)) return "decline";
+    state.reviewed = false;
+    state.discard = "keep";
+    return;
+  }
+  if (action.type === "tab") {
+    state.tab = Math.min(questions.length, Math.max(0, state.tab + action.delta));
+    if (state.tab < questions.length) state.reviewed = false;
+    return;
+  }
+  if (!q) {
+    if (action.type === "choose" && state.reviewed && state.answers.some(hasContent)) return "send";
+    return;
   }
 
-  if (!q) return false;
-  const otherRow = q.options.length;
+  const other = q.options.length;
   const cursor = state.cursor[state.tab];
-
   switch (action.type) {
     case "move":
-      state.cursor[state.tab] = Math.min(otherRow, Math.max(0, cursor + action.delta));
-      return false;
-    case "pick":
-      state.cursor[state.tab] = action.index;
-      return q.multiSelect
-        ? apply(state, questions, { type: "toggle" })
-        : apply(state, questions, { type: "choose" });
-    case "toggle": {
-      if (!q.multiSelect || cursor === otherRow) return false;
-      const i = a.selected.indexOf(cursor);
-      if (i === -1) a.selected = [...a.selected, cursor].sort((x, y) => x - y);
-      else a.selected.splice(i, 1);
-      return false;
-    }
-    case "choose":
-      if (q.multiSelect) return isAnswered(a) ? advance() : false;
-      if (cursor === otherRow) return false; // the UI opens the text editor instead
-      a.selected = [cursor];
-      a.other = "";
-      return advance();
-    case "other":
-      a.other = action.text.trim();
-      if (q.multiSelect || a.other === "") return false;
-      a.selected = [];
-      return advance();
+      state.cursor[state.tab] = Math.min(other + 1, Math.max(0, cursor + action.delta));
+      return;
     case "note":
-      a.note = action.text.trim();
-      return false;
+    case "input":
+      if (action.type === "note" || (cursor !== other && hasSelection(a))) {
+        state.editing = "note";
+      } else {
+        state.cursor[state.tab] = other;
+        state.editing = "other";
+      }
+      return;
+    case "pick":
+    case "toggle":
+    case "choose": {
+      const row = action.type === "pick" ? action.index : cursor;
+      state.cursor[state.tab] = row;
+      if (row === other + 1) {
+        state.editing = "discussion";
+      } else if (q.multiSelect && action.type === "choose") {
+        if (hasSelection(a)) state.tab++;
+      } else if (row === other) {
+        state.editing = "other";
+      } else if (q.multiSelect) {
+        const i = a.selected.indexOf(row);
+        if (i === -1) a.selected = [...a.selected, row].sort((x, y) => x - y);
+        else a.selected.splice(i, 1);
+      } else {
+        a.selected = action.type === "toggle" && a.selected.includes(row) ? [] : [row];
+        a.other = "";
+        if (action.type === "choose") state.tab++;
+      }
+    }
   }
 }
 
-export function answerLabels(q: Question, a: Answer): string[] {
+export function tabNames(questions: { header: string }[]): string[] {
+  const names = questions.map((q) => q.header);
+  if (new Set(names).size === names.length) return names;
+  return names.map((name, i) => `${i + 1}. ${name}`);
+}
+
+export function review(questions: Question[], answers: Answer[]) {
+  const missing = tabNames(questions).filter((_, i) => !isAnswered(answers[i]));
+  const count = answers.length - missing.length;
+  const warning = missing.length
+    ? `Warning: ${missing.length} unanswered question${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}`
+    : "";
+  const requests = answers.filter((a) => a.discussion).length;
+  const parts: string[] = [];
+  if (count) parts.push(answers.length === 1 ? "answer" : `${count} of ${answers.length} answers`);
+  if (requests) parts.push(`discussion request${requests === 1 ? "" : "s"}`);
+  if (!parts.length && answers.some(hasContent)) parts.push("notes");
+  return { warning, send: parts.length ? `Send ${parts.join(" and ")}` : "" };
+}
+
+export function structuredAnswer(q: Question, a: Answer): StructuredAnswer {
   const labels = a.selected.map((i) => q.options[i].label);
-  if (a.other !== "") labels.push(a.other);
-  return labels;
+  if (a.other) labels.push(a.other);
+  const entry: StructuredAnswer = { question: q.question, header: q.header, answers: isAnswered(a) ? labels : [] };
+  if (a.note) entry.notes = a.note;
+  if (a.discussion) entry.discussion = { request: a.discussion, tentative: labels };
+  return entry;
+}
+
+export function answerText(a: StructuredAnswer): string {
+  if (!a.discussion) return a.answers.length ? a.answers.join(", ") : "Unanswered";
+  const tentative = a.discussion.tentative;
+  return `Talk this through: ${a.discussion.request}` + (tentative.length ? `\nTentative: ${tentative.join(", ")}` : "");
 }
 
 export function formatResult(
   questions: Question[],
   answers: Answer[],
 ): { text: string; structured: StructuredResult } {
-  const parts: string[] = [];
-  const structured: StructuredAnswer[] = [];
-  questions.forEach((q, i) => {
-    const a = answers[i];
-    const labels = answerLabels(q, a);
-    let part = `"${q.question}"="${labels.join(", ")}"`;
-    if (a.note !== "") part += ` user notes: ${a.note}`;
-    parts.push(part);
-    const entry: StructuredAnswer = { question: q.question, header: q.header, answers: labels };
-    if (a.note !== "") entry.notes = a.note;
-    structured.push(entry);
+  const entries = questions.map((q, i) => structuredAnswer(q, answers[i]));
+  const quote = (s: string) => JSON.stringify(s);
+  const lines = entries.map((a) => {
+    let line = `Question: ${quote(a.question)} `;
+    line += a.answers.length ? `Answer: ${a.answers.map(quote).join(", ")}` : "Unanswered. No approval.";
+    if (a.discussion) {
+      line += ` Discussion request: ${quote(a.discussion.request)}`;
+      if (a.discussion.tentative.length) line += ` Tentative: ${a.discussion.tentative.map(quote).join(", ")}`;
+    }
+    if (a.notes) line += ` Note: ${quote(a.notes)}`;
+    return line;
   });
-  return {
-    text: `User has answered your questions: ${parts.join(", ")}. You can now continue with the user's answers in mind.`,
-    structured: { declined: false, answers: structured },
-  };
+  if (entries.some((a) => a.discussion)) {
+    lines.push(
+      "Explain each requested point in chat first. Keep the unrelated answers. Ask only questions that still apply.",
+      "This tool result does not authorize another dialog. A later message from USER can permit another dialog.",
+      "Use the escalation path that the task gives. If the task gives no path, ask in chat. Stop after the question.",
+    );
+  }
+  return { text: lines.join("\n"), structured: { declined: false, answers: entries } };
 }
 
 // Picks the tabs to show when they do not all fit. `widths` are the display

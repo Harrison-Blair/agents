@@ -4,25 +4,34 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
+  answerText,
   DECLINED_TEXT,
   formatResult,
   type Question,
   type State,
   type StructuredResult,
+  tabNames,
   validate,
 } from "./logic.ts";
 import { createQuestionUI } from "./ui.ts";
 import { withHerdrBlocked } from "./herdr.ts";
 
 const NAME = "AskUserQuestion";
+const WHEN_TO_ASK = [
+  `Use ${NAME} only when the latest message came from USER.`,
+  `Do not use ${NAME} if a script, a tool, or another agent sent the latest message.`,
+  `Do not use ${NAME} if the task requires work without USER.`,
+  "In either case, use the escalation path that the task gives.",
+  "If the task gives no path, ask in chat. Stop after the question.",
+].join(" ");
 
 const OptionSchema = Type.Object({
   label: Type.String({ description: "The text of the option. Use 1 to 5 words." }),
-  description: Type.String({ description: "What this option means, or what happens if the user selects it." }),
+  description: Type.String({ description: "What this option means or what happens if USER selects it." }),
   preview: Type.Optional(
     Type.String({
       description:
-        "Text that shows next to the options when this option has focus. Use it for code, mockups, or diagrams that the user must compare. The text shows in a monospace font.",
+        "Pi shows this text in a monospace font when this option has focus. Use it for code, mockups, or diagrams that USER must compare.",
     }),
   ),
 });
@@ -33,11 +42,10 @@ const QuestionSchema = Type.Object({
   options: Type.Array(OptionSchema, {
     minItems: 2,
     maxItems: 4,
-    description:
-      'The options. Give 2 to 4 options. Do not add an "Other" option. The tool always adds a free-text "Other" option.',
+    description: 'Give 2 to 4 fixed options. Do not add an "Other" option. The tool adds a free-text field.',
   }),
   multiSelect: Type.Optional(
-    Type.Boolean({ description: "Set to true to let the user select more than one option. The default is false." }),
+    Type.Boolean({ description: "Set this field to true to let USER select more than one option. The default is false." }),
   ),
 });
 
@@ -53,6 +61,7 @@ const OutputSchema = Type.Object({
       header: Type.String(),
       answers: Type.Array(Type.String()),
       notes: Type.Optional(Type.String()),
+      discussion: Type.Optional(Type.Object({ request: Type.String(), tentative: Type.Array(Type.String()) })),
     }),
   ),
 });
@@ -62,37 +71,37 @@ export default function (pi: ExtensionAPI) {
     name: NAME,
     label: "Ask User Question",
     description: [
-      "Ask the user 1 to 10 questions with fixed options, and wait for the answers.",
-      "Use this tool when you need a decision from the user to continue.",
-      "Use it to get preferences, to make vague instructions clear, or to let the user choose between approaches.",
-      "Use it only when the latest message came from the user.",
-      "Do not use it when the latest message came from a script, a tool, or another agent.",
-      "Do not use it when the task tells you to work without the user.",
-      "In these cases, send the question by the escalation path that the task gives.",
-      "If the task gives no escalation path, write the question in your reply and stop.",
-      'Each question has 2 to 4 options and a free-text "Other" option. The user can also add a note to each answer.',
-      'If you recommend an option, put it first and add "(Recommended)" to its label.',
-      "If the user declines, stop and wait for the next user message.",
-    ].join(" "),
-    promptSnippet: "Ask the user questions with fixed options, and wait for the answers.",
-    promptGuidelines: [
-      `Use ${NAME} only when the latest message came from the user. If a script, a tool, or another agent sent the latest message, do not use ${NAME}. Use the escalation path that the task gives, or write the question in your reply and stop.`,
-    ],
+      "Ask USER 1 to 10 questions when a decision is necessary to continue. Wait for the reply.",
+      "Use this tool for preferences, unclear instructions, or a choice between approaches.",
+      WHEN_TO_ASK,
+      "Give 2 to 4 fixed options per question. If you recommend an option, put it first.",
+      'Add "(Recommended)" to the label of that option.',
+      "USER can type an answer or add a note. USER can also skip a question or request an explanation.",
+      "A note or tentative choice gives no approval. Explain each requested point in chat first.",
+      "If USER declines, stop. Wait for the next message from USER.",
+    ].join("\n\n"),
+    promptSnippet: "Ask USER questions with fixed options. Wait for the reply.",
+    promptGuidelines: [WHEN_TO_ASK],
     parameters: Params,
     outputSchema: OutputSchema,
     executionMode: "sequential",
 
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       if (ctx.mode !== "tui") throw new Error(`${NAME} needs the interactive terminal UI.`);
       const questions = params.questions as Question[];
       const problem = validate(questions);
       if (problem) throw new Error(problem);
 
       const state = await withHerdrBlocked(pi.events, () =>
-        ctx.ui.custom<State | null>((tui, theme, _kb, done) =>
-          createQuestionUI(tui, theme, questions, done),
-        ),
+        ctx.ui.custom<State | null>((tui, theme, kb, done) => {
+          signal?.throwIfAborted();
+          const dialog = createQuestionUI(tui, theme, kb, questions, done);
+          const abort = () => done(null);
+          signal?.addEventListener("abort", abort, { once: true });
+          return Object.assign(dialog, { dispose: () => signal?.removeEventListener("abort", abort) });
+        }),
       );
+      signal?.throwIfAborted();
       const { text, structured } = state
         ? formatResult(questions, state.answers)
         : { text: DECLINED_TEXT, structured: { declined: true, answers: [] } };
@@ -106,13 +115,15 @@ export default function (pi: ExtensionAPI) {
 
     renderResult(result, _options, theme) {
       const details = result.details as StructuredResult | undefined;
-      if (!details) {
+      if (!details?.answers) {
         const first = result.content[0];
         return new Text(first?.type === "text" ? first.text : "", 0, 0);
       }
       if (details.declined) return new Text(theme.fg("warning", "Declined"), 0, 0);
-      const lines = details.answers.map((a) => {
-        let line = `${theme.fg("success", "✓ ")}${theme.fg("muted", `${a.header}: `)}${theme.fg("accent", a.answers.join(", "))}`;
+      const names = tabNames(details.answers);
+      const lines = details.answers.map((a, i) => {
+        const mark = a.answers.length ? theme.fg("success", "✓ ") : theme.fg("warning", "○ ");
+        let line = mark + theme.fg("muted", `${names[i]}: `) + theme.fg("accent", answerText(a));
         if (a.notes) line += theme.fg("dim", ` (note: ${a.notes})`);
         return line;
       });

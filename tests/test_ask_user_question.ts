@@ -1,172 +1,275 @@
-// Tests for pi/ask-user-question/logic.ts. Run: node --test tests/test_ask_user_question.ts
+// Run: node --test tests/test_ask_user_question.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type Action,
   apply,
   formatResult,
   initialState,
   type Question,
+  review,
   tabWindow,
   validate,
 } from "../pi/ask-user-question/logic.ts";
 
 const single: Question = {
-  question: "Which color?",
-  header: "Color",
+  question: "Which layout?",
+  header: "Layout",
   options: [
-    { label: "Red", description: "warm" },
-    { label: "Blue", description: "cool" },
+    { label: "Summary", description: "First" },
+    { label: "Details", description: "Last" },
   ],
 };
-
 const multi: Question = {
-  question: "Which toppings?",
-  header: "Toppings",
+  question: "Which checks?",
+  header: "Checks",
   multiSelect: true,
   options: [
-    { label: "Cheese", description: "" },
-    { label: "Olives", description: "" },
-    { label: "Ham", description: "" },
+    { label: "Link", description: "" },
+    { label: "Title", description: "" },
+    { label: "Date", description: "" },
   ],
 };
+const migration = { ...single, question: "When to migrate?", header: "Migration" };
+const down = { type: "move", delta: 1 } as const;
+const up = { type: "move", delta: -1 } as const;
+const right = { type: "tab", delta: 1 } as const;
+const left = { type: "tab", delta: -1 } as const;
+const enter = { type: "choose" } as const;
+const space = { type: "toggle" } as const;
+const esc = { type: "cancel" } as const;
+const tab = { type: "note" } as const;
+const paste = { type: "input" } as const;
+const pick = (number: number): Action => ({ type: "pick", index: number - 1 });
+const save = (text: string): Action => ({ type: "save", text });
 
-test("one single-select question submits as soon as an option is chosen", () => {
-  const s = initialState([single]);
-  assert.equal(apply(s, [single], { type: "move", delta: 1 }), false);
-  assert.equal(apply(s, [single], { type: "choose" }), true);
-  assert.equal(formatResult([single], s.answers).text,
-    `User has answered your questions: "Which color?"="Blue". You can now continue with the user's answers in mind.`);
-});
+function dialog(...questions: Question[]) {
+  const state = initialState(questions);
+  const press = (action: Action) => apply(state, questions, action);
+  function stay(...actions: Action[]) {
+    for (const action of actions) assert.equal(press(action), undefined, `closed on ${action.type}`);
+  }
+  return {
+    state, press, stay,
+    result: () => formatResult(questions, state.answers),
+    summary: () => review(questions, state.answers),
+  };
+}
 
-test("digit keys pick an option directly", () => {
-  const s = initialState([single, multi]);
-  assert.equal(apply(s, [single, multi], { type: "pick", index: 1 }), false);
-  assert.equal(s.tab, 1);
-  apply(s, [single, multi], { type: "pick", index: 2 });
-  apply(s, [single, multi], { type: "pick", index: 0 });
-  assert.deepEqual(formatResult([single, multi], s.answers).structured.answers.map((a) => a.answers), [
-    ["Blue"],
-    ["Cheese", "Ham"],
+for (const group of [[], [migration]]) {
+  test(`single choice: Enter takes the highlight, Right keeps the selection (${group.length + 1} questions)`, () => {
+    for (const advance of [enter, right]) {
+      const d = dialog(single, ...group);
+      d.stay(up, down, up);
+      assert.deepEqual(d.state.answers[0].selected, []);
+      d.stay(space, down);
+      assert.equal(d.state.cursor[0], 1);
+      assert.deepEqual(d.state.answers[0].selected, [0]);
+      d.stay(advance);
+      assert.equal(d.state.tab, 1);
+      assert.deepEqual(d.result().structured.answers[0].answers, [advance === enter ? "Details" : "Summary"]);
+    }
+  });
+
+  test(`multi-select: Enter advances without adding a choice (${group.length + 1} questions)`, () => {
+    const d = dialog(multi, ...group);
+    d.stay(enter, down, down, down, enter);
+    assert.equal(d.state.tab, 0);
+    d.stay(space, save("Spelling"), space, save("  "), enter);
+    assert.equal(d.state.tab, 0);
+    d.stay(up, pick(3), pick(1), down, space, space, pick(3), pick(3), up, enter);
+    assert.equal(d.state.tab, 1);
+    assert.deepEqual(d.result().structured.answers[0].answers, ["Link", "Date"]);
+    d.stay(left, pick(1), pick(3), right);
+    assert.equal(d.state.tab, 1);
+    assert.deepEqual(d.state.answers[0].selected, []);
+  });
+}
+
+test("a repeated number keeps the choice; Space retracts it and keeps the note", () => {
+  const d = dialog(single);
+  d.stay(pick(2), pick(2));
+  assert.equal(d.state.tab, 0);
+  assert.equal(d.state.cursor[0], 1);
+  assert.deepEqual(d.state.answers[0].selected, [1]);
+  d.stay(tab, save("  Keep headings  "), right, left, space, right);
+  assert.equal(d.summary().warning, "Warning: 1 unanswered question: Layout");
+  assert.equal(d.summary().send, "Send notes");
+  d.state.reviewed = true;
+  assert.equal(d.press(enter), "send");
+  assert.deepEqual(d.result().structured.answers, [
+    { question: "Which layout?", header: "Layout", answers: [], notes: "Keep headings" },
   ]);
+  assert.doesNotMatch(d.result().text, /Details/);
 });
 
-test("multi-select toggles options and keeps them in option order", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  s.tab = 1;
-  apply(s, qs, { type: "move", delta: 2 });
-  apply(s, qs, { type: "toggle" }); // Ham
-  apply(s, qs, { type: "move", delta: -2 });
-  apply(s, qs, { type: "toggle" }); // Cheese
-  apply(s, qs, { type: "move", delta: 1 });
-  apply(s, qs, { type: "toggle" }); // Olives on
-  apply(s, qs, { type: "toggle" }); // Olives off
-  assert.deepEqual(s.answers[1].selected, [0, 2]);
+test("the last row is the discussion action; number, Space and Enter edit it", () => {
+  for (const action of [pick(4), space, enter]) {
+    const d = dialog(single);
+    d.stay(down, down, down, down);
+    assert.equal(d.state.cursor[0], 3);
+    d.stay(action);
+    assert.equal(d.state.editing, "discussion");
+    d.stay(esc, up, up, up, up);
+    assert.equal(d.state.cursor[0], 0);
+  }
 });
 
-test("Enter on a multi-select question with nothing selected stays put", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  s.tab = 1;
-  assert.equal(apply(s, qs, { type: "choose" }), false);
-  assert.equal(s.tab, 1);
-  apply(s, qs, { type: "toggle" });
-  apply(s, qs, { type: "choose" });
-  assert.equal(s.tab, 2);
+test("a custom single choice replaces a fixed choice and vice versa", () => {
+  const d = dialog(single);
+  d.stay(space, pick(3));
+  assert.equal(d.state.cursor[0], 2);
+  assert.equal(d.state.editing, "other");
+  d.stay(save(" "));
+  assert.deepEqual(d.state.answers[0].selected, [0]);
+  d.stay(enter, save(" 2026\nreport "));
+  assert.equal(d.state.tab, 1);
+  assert.deepEqual(d.result().structured.answers[0].answers, ["2026\nreport"]);
+  d.stay(left, space, save("Changed"), left, enter, save("  "));
+  assert.equal(d.state.tab, 0);
+  assert.deepEqual(d.result().structured.answers[0].answers, []);
+  d.stay(space, save("Changed"), left, up, pick(1));
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Summary"]);
 });
 
-test("Enter on the Other row of a multi-select question moves on", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  s.tab = 1;
-  apply(s, qs, { type: "move", delta: 3 });
-  apply(s, qs, { type: "other", text: "Pineapple" });
-  apply(s, qs, { type: "choose" });
-  assert.equal(s.tab, 2);
+test("custom multi-select text joins fixed choices, blank clears only the text", () => {
+  const d = dialog(multi);
+  d.stay(pick(3), pick(4), save("Spelling"));
+  assert.equal(d.state.tab, 0);
+  d.stay(enter);
+  assert.equal(d.state.tab, 1);
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Date", "Spelling"]);
+  d.stay(left, space, save(" "), enter);
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Date"]);
 });
 
-test("the cursor stops at the Other row and at the top", () => {
-  const s = initialState([single]);
-  apply(s, [single], { type: "move", delta: 5 });
-  assert.equal(s.cursor[0], 2);
-  apply(s, [single], { type: "move", delta: -9 });
-  assert.equal(s.cursor[0], 0);
+test("paste edits custom text before a choice or on that row, otherwise the question note", () => {
+  const d = dialog(single, multi);
+  d.stay(tab, save("Keep"), paste);
+  assert.equal(d.state.editing, "other");
+  d.stay(esc, up, pick(2), up, paste);
+  assert.equal(d.state.editing, "note");
+  d.stay(esc, pick(1), down, down, paste);
+  assert.equal(d.state.editing, "other");
+  d.stay(esc, down, paste);
+  assert.equal(d.state.editing, "note");
+  d.stay(save("Keep it"), right, down, down, down, down, paste);
+  assert.equal(d.state.editing, "other");
+  d.stay(esc, left);
+  assert.equal(d.state.answers[0].note, "Keep it");
+  d.stay(tab, save(" "));
+  assert.equal(d.state.answers[0].note, "");
 });
 
-test("Other text replaces a single-select choice and blank text clears it", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  apply(s, qs, { type: "choose" });
-  s.tab = 0;
-  apply(s, qs, { type: "other", text: "  Green  " });
-  assert.equal(s.tab, 1);
-  assert.deepEqual(s.answers[0], { selected: [], other: "Green", note: "" });
-  s.tab = 0;
-  apply(s, qs, { type: "other", text: "   " });
-  assert.equal(s.tab, 0);
-  assert.equal(s.answers[0].other, "");
-});
-
-test("Other text adds to multi-select choices", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  s.tab = 1;
-  apply(s, qs, { type: "toggle" });
-  apply(s, qs, { type: "other", text: "Pineapple" });
-  assert.equal(s.tab, 1);
-  assert.deepEqual(formatResult(qs, s.answers).structured.answers[1].answers, ["Cheese", "Pineapple"]);
-});
-
-test("review sends you to the first unanswered question before it submits", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  apply(s, qs, { type: "choose" });
-  apply(s, qs, { type: "tab", delta: 1 });
-  assert.equal(s.tab, 2);
-  assert.equal(apply(s, qs, { type: "submit" }), false);
-  assert.equal(s.tab, 1);
-  apply(s, qs, { type: "toggle" });
-  apply(s, qs, { type: "tab", delta: 1 });
-  assert.equal(apply(s, qs, { type: "submit" }), true);
-});
-
-test("tabs stop at the first question and at the review tab", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  apply(s, qs, { type: "tab", delta: -1 });
-  assert.equal(s.tab, 0);
-  apply(s, qs, { type: "tab", delta: 9 });
-  assert.equal(s.tab, 2);
-  const one = initialState([single]);
-  apply(one, [single], { type: "tab", delta: 1 });
-  assert.equal(one.tab, 0);
-});
-
-test("notes appear in the text and the structured result", () => {
-  const qs = [single, multi];
-  const s = initialState(qs);
-  apply(s, qs, { type: "note", text: " only on weekends " });
-  apply(s, qs, { type: "choose" });
-  apply(s, qs, { type: "toggle" });
-  apply(s, qs, { type: "choose" });
-  const r = formatResult(qs, s.answers);
-  assert.equal(r.text,
-    `User has answered your questions: "Which color?"="Red" user notes: only on weekends, ` +
-      `"Which toppings?"="Cheese". You can now continue with the user's answers in mind.`);
+test("discussion keeps other answers and separates tentative choices from decisions", () => {
+  const d = dialog(single, multi, migration);
+  d.stay(enter, pick(2), pick(4), save("Spelling"), enter, space, tab, save("Context"), pick(4), save("Why migrate?"));
+  assert.equal(d.state.tab, 3);
+  assert.equal(d.summary().warning, "Warning: 1 unanswered question: Migration");
+  assert.equal(d.summary().send, "Send 2 of 3 answers and discussion request");
+  const r = d.result();
   assert.deepEqual(r.structured, {
     declined: false,
     answers: [
-      { question: "Which color?", header: "Color", answers: ["Red"], notes: "only on weekends" },
-      { question: "Which toppings?", header: "Toppings", answers: ["Cheese"] },
+      { question: "Which layout?", header: "Layout", answers: ["Summary"] },
+      { question: "Which checks?", header: "Checks", answers: ["Title", "Spelling"] },
+      { question: "When to migrate?", header: "Migration", answers: [], notes: "Context",
+        discussion: { request: "Why migrate?", tentative: ["Summary"] } },
     ],
+  });
+  assert.match(r.text, /Explain .* in chat first/);
+  assert.match(r.text, /Keep .*unrelated answers/);
+  assert.match(r.text, /Ask only .*still apply/);
+  assert.match(r.text, /does not authorize another dialog/);
+  assert.match(r.text, /escalation path/);
+  assert.match(r.text, /in chat.*Stop/);
+  assert.match(r.text, /later message from USER/);
+  assert.match(r.text, /Tentative: .*Summary/);
+  d.stay(left, enter, esc, enter, save(" "));
+  assert.equal(d.state.tab, 2);
+  assert.equal(d.summary().warning, "");
+  assert.deepEqual(d.result().structured.answers[2].answers, ["Summary"]);
+});
+
+test("a discussion request alone can be corrected, canceled or sent", () => {
+  const d = dialog(single);
+  d.stay(pick(4), save("Why?"), left, space, save("Why now?"), left, enter, esc, right);
+  assert.equal(d.summary().send, "Send discussion request");
+  assert.deepEqual(d.result().structured.answers[0].discussion, { request: "Why now?", tentative: [] });
+  assert.doesNotMatch(d.result().text, /Tentative:/);
+  d.state.reviewed = true;
+  assert.equal(d.press(enter), "send");
+});
+
+test("Review warns about omissions without jumping, edits, or a second prompt", () => {
+  const d = dialog(single, { ...single, header: "Format", question: "Which format?" }, multi,
+    { ...single, header: "Export", question: "Which export?" });
+  d.stay(enter, right, space, enter, right, right, space, tab, paste, pick(1), down, enter);
+  assert.equal(d.state.tab, 4);
+  assert.equal(d.state.editing, undefined);
+  assert.equal(d.summary().warning, "Warning: 2 unanswered questions: Format, Export");
+  assert.equal(d.summary().send, "Send 2 of 4 answers");
+  d.state.reviewed = true;
+  d.stay(space, tab, paste, pick(1), down, left, right, enter);
+  assert.equal(d.state.reviewed, false);
+  d.state.reviewed = true;
+  d.stay(right);
+  assert.equal(d.press(enter), "send");
+  assert.equal(d.state.tab, 4);
+});
+
+test("an empty Review cannot send; tabs stop at both ends; edits replace prior answers", () => {
+  const d = dialog(single);
+  d.stay(left, right, right);
+  assert.equal(d.state.tab, 1);
+  assert.equal(d.summary().send, "");
+  d.state.reviewed = true;
+  d.stay(enter, left, enter, enter, left, down, enter, enter);
+  assert.equal(d.state.tab, 1);
+  assert.equal(d.summary().warning, "");
+  d.state.reviewed = true;
+  assert.equal(d.press(enter), "send");
+  assert.equal(d.result().text, 'Question: "Which layout?" Answer: "Details"');
+});
+
+test("only explicit discard declines saved work, from a question or Review", () => {
+  for (const saved of [[space], [tab, save("note")], [pick(4), save("request"), left]]) {
+    for (const location of [[], [right]]) {
+      const d = dialog(single);
+      d.stay(...saved, ...location);
+      const before = structuredClone(d.state);
+      d.stay(esc);
+      assert.equal(d.state.discard, "keep");
+      d.stay(enter, esc, down, esc, esc, down, up, enter);
+      assert.deepEqual(d.state, before);
+      d.stay(esc, down);
+      assert.equal(d.press(enter), "decline");
+    }
+  }
+  const empty = dialog(single);
+  empty.stay(tab, esc, right);
+  assert.equal(empty.press(esc), "decline");
+  assert.equal(dialog(single).press(esc), "decline");
+});
+
+test("an unanswered question keeps its identity and note, even with duplicate headers", () => {
+  const d = dialog(single, { ...multi, header: "Layout" });
+  d.stay(enter, tab, save("Only on weekends"), right);
+  assert.equal(d.summary().warning, "Warning: 1 unanswered question: 2. Layout");
+  assert.deepEqual(d.result(), {
+    text: 'Question: "Which layout?" Answer: "Summary"\nQuestion: "Which checks?" Unanswered. No approval. Note: "Only on weekends"',
+    structured: { declined: false, answers: [
+      { question: "Which layout?", header: "Layout", answers: ["Summary"] },
+      { question: "Which checks?", header: "Layout", answers: [], notes: "Only on weekends" },
+    ] },
   });
 });
 
 test("validate rejects duplicate questions and duplicate labels", () => {
   assert.equal(validate([single, multi]), null);
-  assert.match(validate([single, { ...multi, question: "Which color?" }]) ?? "", /Duplicate question/);
-  const dup = { ...single, options: [single.options[0], { label: "Red", description: "again" }] };
-  assert.match(validate([dup]) ?? "", /Duplicate option label "Red"/);
+  assert.match(validate([single, { ...multi, question: "Which layout?" }]) ?? "", /Duplicate question/);
+  const dup = { ...single, options: [single.options[0], { label: "Summary", description: "again" }] };
+  assert.match(validate([dup]) ?? "", /Duplicate option label "Summary"/);
 });
 
 test("tabWindow keeps the current tab visible and fills the space", () => {
