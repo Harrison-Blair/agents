@@ -76,7 +76,7 @@ USER hears from you at three times:
 
 Send USER nothing else about the progress. When USER asks for the status, read the task list and the state of the coordinator. Then answer.
 
-When USER stops the work, stop the coordinator and each agent that the coordinator started.
+When USER stops the work, stop the coordinator and each agent that the coordinator started, and then clear the task list yourself.
 
 Use this form for an update:
 
