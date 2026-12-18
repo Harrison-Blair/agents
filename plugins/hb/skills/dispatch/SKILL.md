@@ -17,7 +17,7 @@ Keep Dispatch active across goals, blockers and completed plans until USER expli
 
 - When the mode starts, send this chat line before the next tool call: `Dispatch mode: on. Plan: <name>. Say "stop dispatch mode" to end it.`
   Before a plan exists, write `Plan: none yet`.
-- Start each chat message about a change of state with `Dispatch:`. Include the plan ID.
+- Include the plan ID in each chat message about a change of state.
 - On release, write `Dispatch mode: off.` Name each agent that still works. A [stop of work](#stop) is a separate instruction.
 
 ## Plan and approve
