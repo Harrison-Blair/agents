@@ -75,7 +75,7 @@ for (const group of [[], [migration]]) {
     const d = dialog(multi, ...group);
     d.stay(enter, down, down, down, enter);
     assert.equal(d.state.tab, 0);
-    d.stay(space, save("Spelling"), space, save("  "), enter);
+    d.stay(space, save("Spelling"), up, pick(4), save("  "), enter);
     assert.equal(d.state.tab, 0);
     d.stay(up, pick(3), pick(1), down, space, space, pick(3), pick(3), up, enter);
     assert.equal(d.state.tab, 1);
@@ -115,7 +115,7 @@ test("the last row is the discussion action; number, Space and Enter edit it", (
   }
 });
 
-test("a custom single choice replaces a fixed choice and vice versa", () => {
+test("a custom single choice replaces a fixed choice; Enter edits it and a blank save removes it", () => {
   const d = dialog(single);
   d.stay(space, pick(3));
   assert.equal(d.state.cursor[0], 2);
@@ -125,11 +125,44 @@ test("a custom single choice replaces a fixed choice and vice versa", () => {
   d.stay(enter, save(" 2026\nreport "));
   assert.equal(d.state.tab, 1);
   assert.deepEqual(d.result().structured.answers[0].answers, ["2026\nreport"]);
-  d.stay(left, space, save("Changed"), left, enter, save("  "));
+  d.stay(left, enter, save("Changed"), left, enter, save("  "));
   assert.equal(d.state.tab, 0);
   assert.deepEqual(d.result().structured.answers[0].answers, []);
-  d.stay(space, save("Changed"), left, up, pick(1));
-  assert.deepEqual(d.result().structured.answers[0].answers, ["Summary"]);
+  assert.equal(d.state.answers[0].other, "");
+});
+
+test("a fixed single choice deselects saved text; retraction does not restore it", () => {
+  for (const choose of [pick(2), space, enter]) {
+    const d = dialog(single);
+    d.stay(pick(3), save("Later"), left, up, choose);
+    if (choose !== enter) d.stay(right);
+    assert.equal(d.state.tab, 1);
+    assert.equal(d.state.answers[0].other, "Later");
+    assert.deepEqual(d.result().structured.answers[0].answers, ["Details"]);
+    assert.doesNotMatch(d.result().text, /Later/);
+    d.stay(left, space);
+    assert.deepEqual(d.result().structured.answers[0].answers, []);
+    assert.equal(d.state.answers[0].other, "Later");
+  }
+});
+
+test("Space on saved text replaces the fixed choice, then retracts without advancing", () => {
+  const d = dialog(single);
+  d.stay(pick(3), save("Later"), left, up, pick(1), down, down, space);
+  assert.equal(d.state.editing, undefined);
+  assert.equal(d.state.tab, 0);
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Later"]);
+  d.stay(space, right);
+  assert.equal(d.state.tab, 1);
+  assert.deepEqual(d.summary(), { warning: "Warning: 1 unanswered question: Layout", send: "" });
+  d.state.reviewed = true;
+  d.stay(enter, esc);
+  assert.equal(d.state.discard, "keep");
+  d.stay(enter, left);
+  assert.equal(d.state.answers[0].other, "Later");
+  assert.deepEqual(d.result().structured.answers[0].answers, []);
+  d.stay(esc, down);
+  assert.equal(d.press(enter), "decline");
 });
 
 test("custom multi-select text joins fixed choices, blank clears only the text", () => {
@@ -139,8 +172,58 @@ test("custom multi-select text joins fixed choices, blank clears only the text",
   d.stay(enter);
   assert.equal(d.state.tab, 1);
   assert.deepEqual(d.result().structured.answers[0].answers, ["Date", "Spelling"]);
-  d.stay(left, space, save(" "), enter);
+  d.stay(left, space);
+  assert.equal(d.state.editing, undefined);
   assert.deepEqual(d.result().structured.answers[0].answers, ["Date"]);
+  d.stay(space, up, pick(1));
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Link", "Date", "Spelling"]);
+  d.stay(pick(4), save("Grammar"));
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Link", "Date", "Grammar"]);
+  d.stay(up, pick(4), save(" "), enter);
+  assert.deepEqual(d.result().structured.answers[0].answers, ["Link", "Date"]);
+});
+
+test("deleting saved text leaves an empty editor on Space and no work to discard", () => {
+  for (const q of [single, multi]) {
+    const d = dialog(q);
+    d.stay(pick(q.options.length + 1), save("Later"));
+    if (!q.multiSelect) d.stay(left);
+    d.stay(up, pick(q.options.length + 1), save(""));
+    assert.equal(d.state.tab, 0);
+    assert.equal(d.state.answers[0].other, "");
+    assert.deepEqual(d.result().structured.answers[0].answers, []);
+    d.stay(space);
+    assert.equal(d.state.editing, "other");
+    d.stay(esc);
+    assert.equal(d.press(esc), "decline");
+  }
+});
+
+test("inactive text does not route paste to notes or let Enter advance a multiple choice", () => {
+  const d = dialog(multi);
+  d.stay(pick(4), save("Later"), space, up, paste);
+  assert.equal(d.state.editing, "other");
+  d.stay(esc, enter);
+  assert.equal(d.state.tab, 0);
+  assert.equal(d.state.answers[0].other, "Later");
+  d.stay(down, enter, save("Why?"), left, up, enter);
+  assert.equal(d.state.tab, 0);
+  assert.deepEqual(d.result().structured.answers[0].discussion, { request: "Why?", tentative: [] });
+  d.stay(up, pick(2), down, down, enter);
+  assert.equal(d.state.tab, 1);
+  assert.deepEqual(d.result().structured.answers[0].discussion, { request: "Why?", tentative: ["Title"] });
+  assert.doesNotMatch(d.result().text, /Later/);
+});
+
+test("inactive text stays out of partial answers and notes", () => {
+  const d = dialog(single, multi);
+  d.stay(pick(3), save("Later"), left, space, right, pick(2), enter);
+  assert.deepEqual(d.summary(), { warning: "Warning: 1 unanswered question: Layout", send: "Send 1 of 2 answers" });
+  assert.deepEqual(d.result().structured.answers[0], { question: "Which layout?", header: "Layout", answers: [] });
+  d.stay(left, space, left, tab, save("Note"), right, right);
+  assert.equal(d.summary().send, "Send notes");
+  assert.deepEqual(d.result().structured.answers[0], { question: "Which layout?", header: "Layout", answers: [], notes: "Note" });
+  assert.doesNotMatch(d.result().text, /Later/);
 });
 
 test("paste edits custom text before a choice or on that row, otherwise the question note", () => {
