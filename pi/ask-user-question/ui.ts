@@ -49,6 +49,7 @@ export function createQuestionUI(
   let editor: Editor | undefined;
   let focused = false;
   let cached: { width: number; rows: number; lines: string[] } | undefined;
+  let measured: { width: number; height: number } | undefined;
   let scroll: number | undefined;
   let top = 0;
   let page = 1;
@@ -133,13 +134,14 @@ export function createQuestionUI(
     return left + shown.join(" ".repeat(TAB_GAP)) + right;
   }
 
-  function questionLines(q: Question, width: number) {
-    const a = state.answers[state.tab];
-    const cursor = state.cursor[state.tab];
+  function questionLines(q: Question, width: number, view: State) {
+    const a = view.answers[view.tab];
+    const cursor = view.cursor[view.tab];
     const preview = q.options.some((o) => o.preview);
     const beside = preview && width >= SIDE_BY_SIDE_MIN_WIDTH;
     const left = beside ? Math.floor(width * 0.4) : width;
     const lines = wrap(theme.style(q.question, { fg: "text", bold: true }), width, " ");
+    lines.push("");
     const first = lines.length;
     let active = first;
     let frame: EditorFrame | undefined;
@@ -157,25 +159,28 @@ export function createQuestionUI(
 
     const other = q.options.length;
     for (let i = 0; i <= other + 1; i++) {
-      const color = i === cursor ? "accent" : "text";
-      let prefix = `${i === cursor ? ">" : " "} ${i + 1}. `;
+      const discussion = i === other + 1;
+      if (discussion) lines.push("");
       if (i === cursor) active = lines.length;
-      if (i === other + 1) {
-        lines.push(...wrap(theme.fg(color, prefix + "Talk this through"), left));
-        if (a.discussion || state.editing === "discussion") {
-          field("     ", theme.fg("muted", a.discussion), state.editing === "discussion");
+      const arrow = i === cursor ? theme.fg("accent", ">") : " ";
+      const selected = a.selected.includes(i);
+      const color = selected ? "accent" : "text";
+      const mark = q.multiSelect && !discussion ? (selected ? "[x] " : "[ ] ") : "";
+      const prefix = arrow + theme.fg(color, ` ${i + 1}. ${mark}`);
+      if (discussion) {
+        lines.push(...wrap(theme.fg("text", "Talk this through"), left, prefix));
+        if (a.discussion || view.editing === "discussion") {
+          field("     ", theme.fg("muted", a.discussion), view.editing === "discussion");
         }
         continue;
       }
-      const selected = i === other ? !!a.other : a.selected.includes(i);
-      const mark = q.multiSelect ? (selected ? "[x]" : "[ ]") : selected ? "(•)" : "( )";
-      prefix += `${mark} `;
       const label = i === other ? a.other || "Type something…" : q.options[i].label;
-      field(theme.fg(color, prefix), theme.fg(color, label), i === other && state.editing === "other");
-      if (q.options[i]?.description) lines.push(...wrap(theme.fg("muted", q.options[i].description), left, "         "));
+      field(prefix, theme.fg(color, label), i === other && view.editing === "other");
+      const description = q.options[i]?.description;
+      if (description) lines.push(...wrap(theme.fg("muted", description), left, " ".repeat(visibleWidth(prefix))));
     }
-    const noteRow = a.note && !editor ? lines.length : undefined;
-    if (a.note || state.editing === "note") field("  Note: ", theme.fg("muted", a.note), state.editing === "note");
+    const noteRow = a.note && !view.editing ? lines.length : undefined;
+    if (a.note || view.editing === "note") field("  Note: ", theme.fg("muted", a.note), view.editing === "note");
     if (preview) {
       const right = (q.options[cursor]?.preview || "(no preview)").split("\n");
       if (beside) {
@@ -190,7 +195,7 @@ export function createQuestionUI(
         lines.push(theme.fg("dim", "─".repeat(width)), ...right.map((line) => truncateToWidth(line, width)));
       }
     }
-    if (editor && focused) active = lines.findIndex((line) => line.includes(CURSOR_MARKER));
+    if (view.editing && focused) active = lines.findIndex((line) => line.includes(CURSOR_MARKER));
     return { lines, active, noteRow, frame };
   }
 
@@ -205,20 +210,41 @@ export function createQuestionUI(
     return lines;
   }
 
-  function questionHint(q: Question) {
-    if (editor) {
+  function questionHint(q: Question, view: State) {
+    if (view.editing) {
       const submit = kb.getKeys("tui.input.submit")[0];
       const newline = kb.getKeys("tui.input.newLine");
       const save = submit === "enter" ? "Enter" : submit;
       const add = newline.includes("ctrl+j") ? "Ctrl+J" : newline[0];
       return [save && `${save} Save`, add && `${add} New line`, "Esc Cancel edit"].filter(Boolean).join("   ");
     }
-    const cursor = state.cursor[state.tab];
+    const cursor = view.cursor[view.tab];
     if (cursor > q.options.length) return "↑↓ Move   Space or Enter Discuss   Tab Note";
-    if (cursor === q.options.length) return `↑↓ Move   Space Edit   Enter ${q.multiSelect ? "Next" : "Edit"}   Tab Note`;
-    const selected = state.answers[state.tab].selected.includes(cursor);
-    const select = q.multiSelect ? "Space Toggle   Enter Next" : `Space ${selected ? "Clear" : "Select"}   Enter Select & next`;
-    return `↑↓ Move   ${select}   Tab Note`;
+    const a = view.answers[view.tab];
+    const custom = cursor === q.options.length;
+    const toggle = q.multiSelect ? "Toggle" : a.selected.includes(cursor) ? "Clear" : "Select";
+    const space = custom && !a.other ? "Edit" : toggle;
+    const enter = q.multiSelect ? "Next" : custom ? "Edit" : "Select & next";
+    const enterHint = q.multiSelect && !a.selected.length ? "" : `   Enter ${enter}`;
+    return `↑↓ Move   Space ${space}${enterHint}   Tab Note`;
+  }
+
+  // Measure the unedited list at each focus position, including its preview and shortcuts.
+  function dialogHeight(width: number) {
+    if (measured?.width === width) return measured.height;
+    const blank = initialState(questions);
+    let tallest = 0;
+    for (const [i, q] of questions.entries()) {
+      blank.tab = i;
+      for (let row = 0; row <= q.options.length + 1; row++) {
+        blank.cursor[i] = row;
+        const { lines } = questionLines(q, width, blank);
+        const hint = wrap(questionHint(q, blank), width, " ");
+        tallest = Math.max(tallest, lines.length + hint.length);
+      }
+    }
+    measured = { width, height: tallest + 4 }; // two borders, tabs and navigation
+    return measured.height;
   }
 
   function render(width: number): string[] {
@@ -243,9 +269,9 @@ export function createQuestionUI(
       ];
       hint = "↑↓ Move   Enter Choose   Esc Keep editing";
     } else if (q) {
-      ({ lines: body, active, noteRow, frame } = questionLines(q, w));
+      ({ lines: body, active, noteRow, frame } = questionLines(q, w, state));
       if (state.answers[state.tab].discussion) head.push(theme.fg("warning", " Decision open. Any choice is tentative."));
-      hint = questionHint(q);
+      hint = questionHint(q, state);
     } else {
       const { warning, send } = review(questions, state.answers);
       body = reviewLines(w);
@@ -255,14 +281,15 @@ export function createQuestionUI(
     }
     foot.push(...wrap(theme.fg("dim", hint), w, " "));
     const nav = !editor && !state.discard;
-    const height = Math.max(1, rows - HOST_ROWS - head.length - foot.length - Number(nav) - 1);
+    const outer = Math.min(dialogHeight(w), rows - HOST_ROWS);
+    const height = Math.max(1, outer - head.length - foot.length - Number(nav) - 1);
     if (nav) {
       const scrollHint = body.length > height ? "   Ctrl+PgUp/PgDn Scroll" : "";
       foot.push(theme.fg("dim", ` ←→ Change tab   Esc Cancel${scrollHint}`));
     }
     // Keep the active row in view, including while paging through a long description or preview.
     page = Math.max(1, height - 1);
-    top = Math.max(0, Math.min(body.length - height, scroll ?? (active ?? 0) - Math.floor(height / 2)));
+    top = Math.max(0, Math.min(body.length - height, scroll ?? (active ?? 0) - Math.floor((height - 1) / 2)));
     if (frame && focused) {
       // Keep Pi's whole editor window visible. If the list clips it, Pi's counts no longer apply.
       if (frame.end - frame.start <= height) top = Math.max(frame.end - height, Math.min(top, frame.start));
@@ -272,11 +299,14 @@ export function createQuestionUI(
     const view = body.slice(top, top + height);
     if (active !== undefined && active < top) view[0] = body[active];
     if (active !== undefined && active >= top + height) view[view.length - 1] = body[active];
-    // Use the border's row to keep the note visible after a change of choice.
-    if (noteRow !== undefined && scroll === undefined && noteRow >= top + height) {
-      view.push(theme.fg("muted", `  Note: ${state.answers[state.tab].note.split("\n", 1)[0]}`));
-    } else foot.push(bottom);
+    // Pin the note inside the list. Let the next page show the row it displaced.
+    if (noteRow !== undefined && scroll === undefined && noteRow >= top + height && height > 1) {
+      view[height - 1] = body[noteRow];
+      page = Math.max(1, page - 1);
+    }
     const lines = [...head, ...view, ...foot].map((line) => truncateToWidth(line, w));
+    while (lines.length < outer - 1) lines.push("");
+    lines.push(truncateToWidth(bottom, w));
     cached = { width, rows, lines };
     return lines;
   }

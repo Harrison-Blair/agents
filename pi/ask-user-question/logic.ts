@@ -15,8 +15,8 @@ export interface Question {
 }
 
 export interface Answer {
-  selected: number[]; // option indices, in option order
-  other: string;
+  selected: number[]; // row indices in order, including the custom row when selected
+  other: string; // saved even when the custom row is not selected
   note: string;
   discussion: string;
 }
@@ -76,7 +76,7 @@ export function initialState(questions: Question[]): State {
 }
 
 function hasSelection(a: Answer): boolean {
-  return a.selected.length > 0 || a.other !== "";
+  return a.selected.length > 0;
 }
 
 export function isAnswered(a: Answer): boolean {
@@ -103,16 +103,21 @@ export function apply(state: State, questions: Question[], action: Action): "sen
     if (action.type === "save") {
       const text = action.text.trim();
       a[field] = text;
-      if (!text) return;
-      if (field === "other" && !q.multiSelect) {
-        a.selected = [];
-        state.tab++;
-      } else if (field === "discussion") state.tab++;
+      if (field === "other") {
+        const other = q.options.length;
+        a.selected = a.selected.filter((i) => i !== other);
+        if (!text) return;
+        if (!q.multiSelect) {
+          a.selected = [];
+          state.tab++;
+        }
+        a.selected.push(other);
+      } else if (field === "discussion" && text) state.tab++;
     }
     return;
   }
   if (action.type === "cancel") {
-    if (!state.answers.some(hasContent)) return "decline";
+    if (!state.answers.some((answer) => answer.other || hasContent(answer))) return "decline";
     state.reviewed = false;
     state.discard = "keep";
     return;
@@ -151,7 +156,7 @@ export function apply(state: State, questions: Question[], action: Action): "sen
         state.editing = "discussion";
       } else if (q.multiSelect && action.type === "choose") {
         if (hasSelection(a)) state.tab++;
-      } else if (row === other) {
+      } else if (row === other && (action.type !== "toggle" || !a.other)) {
         state.editing = "other";
       } else if (q.multiSelect) {
         const i = a.selected.indexOf(row);
@@ -159,7 +164,6 @@ export function apply(state: State, questions: Question[], action: Action): "sen
         else a.selected.splice(i, 1);
       } else {
         a.selected = action.type === "toggle" && a.selected.includes(row) ? [] : [row];
-        a.other = "";
         if (action.type === "choose") state.tab++;
       }
     }
@@ -187,8 +191,7 @@ export function review(questions: Question[], answers: Answer[]) {
 }
 
 export function structuredAnswer(q: Question, a: Answer): StructuredAnswer {
-  const labels = a.selected.map((i) => q.options[i].label);
-  if (a.other) labels.push(a.other);
+  const labels = a.selected.map((i) => i === q.options.length ? a.other : q.options[i].label);
   const entry: StructuredAnswer = { question: q.question, header: q.header, answers: isAnswered(a) ? labels : [] };
   if (a.note) entry.notes = a.note;
   if (a.discussion) entry.discussion = { request: a.discussion, tentative: labels };
