@@ -1,6 +1,6 @@
 ---
 name: pane
-description: Show documents in the pane beside the chat. Load this skill before an answer that is a document, or other text that is longer than about 15 lines. Also load it before a call of mcp__sidecar__show or mcp__sidecar__tabs.
+description: Show plans and their overviews, reviews and reports in the pane automatically, even without Interrogate or Dispatch. Load this skill for these documents or when USER requests the pane. Length alone never requires the pane. Also load it before a call to mcp__sidecar__show or mcp__sidecar__tabs.
 ---
 
 # Pane
@@ -11,16 +11,22 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 
 ## When to use the pane
 
-- Show each answer that is a document in the pane. Examples are a plan, a design, a report, a review, a comparison, a reference, and the summary of completed work.
-- Also show other text that is longer than about 15 lines in the pane. This includes an explanation that USER asked for.
-- Keep short answers and progress notes in chat.
-- Put each question and its tradeoffs in the question dialog, or in chat when no dialog is available.
-- Make the question answerable with the pane closed. Do not create a document for each group of questions.
+When `mcp__sidecar__show` is available, show these documents for USER automatically, even without `interrogate` or `dispatch`:
+
+- A plan.
+- An overview of plans.
+- A review or report about a plan or its results.
+
+Show other material in the pane only when USER explicitly requests it. Otherwise:
+
+- Keep research findings, explanations and other answers in chat, regardless of length.
+- Keep progress notes in chat.
+- Ask questions in a permitted dialog or in chat. Explain the tradeoffs in chat before the dialog. Make each question answerable with the pane closed.
+
+If `mcp__sidecar__show` is unavailable, give the answer in chat. Include the Markdown path of each saved document. If USER requested the pane, explain why it did not open.
 
 ## Documents
 
-- Write each document as a Markdown file. You can also show a Markdown file that exists.
-- In the chat, write one line that names the document. Do not repeat its content.
 - Edit the same file to revise a document. The pane refreshes the visible document automatically.
 - Do not call `mcp__sidecar__show` to refresh a plan after a task edit. It can interrupt reading or search.
 - A Mermaid block in a document shows as a diagram.
@@ -29,14 +35,14 @@ The mod `sidecar` has a pane beside the chat. The pane shows each Markdown docum
 ## Tabs
 
 - When a newer document replaces a document, close the tab of the old document.
-- After the completion report of a piece of work, close the tabs of that work. Do not close the tab of the report. Do not close the tab of the plan.
+- After the completion report, close the tabs for that work except the plan, its report and the shared overview.
 - Do not close a tab that you did not open in this conversation.
 
 ## Claude Code: procedure
 
-1. Write the document as a Markdown file. The description of `mcp__sidecar__show` gives the folder for a new document.
+1. Use the existing Markdown file. For a new document, write a Markdown file in the folder from the description of `mcp__sidecar__show`.
 2. Call `mcp__sidecar__show` with the absolute `path` of the file and a short `title`.
-3. In the chat, write one line that names the document.
+3. Name the document in one chat line. Do not copy the document into chat. If the pane is out of view, give USER the instructions from the tool reply.
 
 ## Claude Code: the place
 
