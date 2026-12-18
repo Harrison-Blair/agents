@@ -4,6 +4,8 @@ In Claude Code, the mod `sidecar` shows task lists above the prompt. Use this fi
 
 ## The list of a plan
 
+The planner does steps 1 and 4. The coordinator does steps 2 and 3.
+
 Apply the list rule of `sidecar:tasks` when USER approves the plan. Keep a single result in the plan alone unless USER asks for a list. Each plan that needs a list has its own file.
 
 1. If the plan needs no list, clear any finished planning list for this work. Otherwise, reuse that list or create `tasks-<subject>.md` in the band folder. Use 1 to 3 lower-case words with hyphens for `<subject>`. Write only `# Tasks: <subject>` and then `plan: <path>` with the absolute path of the plan.

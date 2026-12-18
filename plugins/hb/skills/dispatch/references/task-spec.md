@@ -61,7 +61,7 @@ Feature spec: <the path of the approved plan>. This task covers <R1 to R5>.
 
 - **Overview.** The outcome and its acceptance criteria.
 - **Files.** Name the files or sections the worker owns, including tests and callers. Name what to leave unchanged. For shared files, include the integration owner and combined check.
-- **Detailed requirements.** The details that the plan does not give. Say that the worker writes no code for the items in "Out of scope" of the plan.
+- **Detailed requirements.** The details that the plan does not give. Say that the worker writes no code for the items in "Out of scope" of the plan. Name the trial runs of "Edges". The worker runs no other trial run. For another trial run, it asks the coordinator.
 - **Examples to prove.** The worker gives evidence for each example of its requirements. An older plan can have a section "Cases". Then copy the lines of that section that this task covers, and the worker gives evidence for each case.
 - **Known facts.** The established facts that the worker would otherwise find again. Give the worker the plan path, its task row, and the list path if one exists. The worker starts its task with `[~]` and keeps that mark through fixes. Only the coordinator marks it `[x]`. Edit only the assigned line. Do not rewrite or empty the shared file. Do not make a separate list. If the task spec cites an approved plan or decision, include it or give its path. In each follow-up message or task spec, repeat every decision that USER made so far. Name each item that USER removed and each item to keep. For a new worktree, state the untracked setup that the work needs and the command that makes it.
 - **Interfaces.** Name the prerequisites from Delivery and where to find each required result. Name the tasks that use this worker's result. Give the names, the signatures, the file formats, and the task that owns each one.
@@ -72,7 +72,7 @@ Feature spec: <the path of the approved plan>. This task covers <R1 to R5>.
 ## Checks before review
 
 Before task review, run focused checks for every assigned example and affected behavior. Then do the [own pass](#own-pass).
-After a fix, check the affected examples again. Include these results in the report:
+After a fix, check the affected examples again. Repeat a trial run of "Edges" when the fix changes what that run shows. Include these results in the report:
 
 1. **Examples.** Give one line for each example: its test or planned check, and the result. For a regression, show the test failing before the fix and passing after it.
 2. **Code.** Include the [break table](#break-table). For complex or consequential new behavior, break it deliberately and show that the test fails. Restore the behavior and show that the test passes.
@@ -123,9 +123,9 @@ A removed rule shows that a test sees the rule. A narrower or wider break shows 
 
 The spec of a reviewer has the same form, with these differences:
 
-- **Overview.** Specify task review, integration review or a fix round. Include the corresponding scope from [Check and stop](coordinator.md#check-and-stop).
+- **Overview.** Specify task review, integration review or a fix round. Include the corresponding scope from [Check and stop](coordinator.md#check-and-stop). The approved plan is the measure of the review.
 - **Files.** The commit range or the diff to review, and the scratch checkout of the reviewer.
 - **Known facts.** The report of the builder. For integration, include the baseline and the full suite results for the combined version. The reviewer reads the task row and leaves it unchanged. The reviewer creates no list. In a fix round, add each earlier finding with its failure case. Add why the earlier check missed it, and how to check for that failure after the fix.
 - **Checks before review.** None. The reviewer checks the examples and the gate of the builder.
-- **Return.** Each actionable finding with its failure case, the most severe first. For each earlier finding: closed or open, with the evidence.
-- **Rules.** The rule for an actionable finding and the permission for a scratch checkout, as [dispatch](coordinator.md#check-and-stop) gives them. The reviewer does not implement the work.
+- **Return.** Each actionable finding inside the plan with its failure case, the most severe first. Then the list "Outside the plan": one line for each other finding and each structural recommendation. For each earlier finding: closed or open, with the evidence.
+- **Rules.** The rule for an actionable finding, the rule for a finding inside the plan, and the permission for a scratch checkout. Copy them from [Check and stop](coordinator.md#check-and-stop). The reviewer does not implement the work.
