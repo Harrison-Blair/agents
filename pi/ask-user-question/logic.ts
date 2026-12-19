@@ -221,11 +221,7 @@ export function formatResult(
     return line;
   });
   if (entries.some((a) => a.discussion)) {
-    lines.push(
-      "Explain each requested point in chat first. Keep the unrelated answers. Ask only questions that still apply.",
-      "This tool result does not authorize another dialog. A later message from USER can permit another dialog.",
-      "Use the escalation path that the task gives. If the task gives no path, ask in chat. Stop after the question.",
-    );
+    lines.push("Explain each requested point in chat first. Keep the unrelated answers. Ask only questions that still apply.");
   }
   return { text: lines.join("\n"), structured: { declined: false, answers: entries } };
 }
