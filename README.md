@@ -64,14 +64,14 @@ In Codex, automatic skill selection skips `dispatch`, `guru-patterns`, and `guru
 | `asd-ste100` | A text must have only one possible meaning, such as an error message or an instruction for an agent. |
 | `deslop-visual` | A page, slide, chart, or diagram looks like AI output and you want to correct that. |
 | `deslop-writing` | An English text reads like AI output and you want to correct that. |
-| `dispatch` | You want agents to carry out one or more plans. You approve each plan separately. |
+| `dispatch` | You want to give several requests in any sequence. Each request gets its own agent. You approve each plan separately. |
 | `gh-fix-ci` | You want the agent to wait for the checks of a GitHub pull request and to fix what its change broke. |
 | `gh-issue` | You want to save an idea, a bug, or a task as a GitHub issue that an agent can start from later. |
 | `gh-summarize-pr` | You open a GitHub pull request, or its title and description are out of date. |
 | `guru-patterns` | You want to choose a design pattern for a design problem, or learn that you need none. |
 | `guru-refactor` | You want to find weak spots in the structure of your code and refactor them. |
 | `herdr-use` | You want the agent to control terminal panes and other agents in Herdr. |
-| `interrogate` | You want to explore an idea, get advice, or make a plan before work starts. |
+| `interrogate` | You want to explore an idea, get advice, or settle the choices of a plan before work starts. |
 | `mermaid` | A diagram explains the answer better than text. |
 
 You also get these parts:
@@ -88,14 +88,14 @@ You also get these parts:
 
 ## Plan and delegate
 
-`interrogate` checks the facts and explains the tradeoffs in chat before you decide. Only easy, independent questions share a round, up to three at a time.
-You can stop with findings or advice. A plan starts with the proposed change, its costs, the checks, and what approval permits. Task details follow in the same file.
+`interrogate` checks the facts and explains the tradeoffs in chat before you decide. Each round asks every open question that needs no other open answer.
+You can stop with findings or advice.
 
-You can start `dispatch` directly or choose “Approve: agents build it” in `interrogate` when that option is available. The mode stays on until you stop it.
-One builder can fix a typo. A change to a skill instruction calls for independent review.
+Start `dispatch` to give requests in any sequence. It is a front desk: it records each request and gives it to its own agent at once. The mode stays on until you stop it.
+That agent plans the request, waits for your approval, and then builds it to the end that you approve. The front desk does no project work. It brings you only questions, blockers, and results.
 
-For several plans, one overview lists progress, dependencies, and decisions you still need to make. Agents can work on approved plans in parallel while you discuss another.
-A decision from another plan normally waits until you finish the current decision. Urgent risks take priority.
+A change of one line or of prose alone needs no separate reviewer. Each other change gets a reviewer from a different model family.
+A merge, a pull of your local default branch, and an installation each need your word.
 
 Sidecar opens plans and related documents even without either skill. Research, explanations, and questions of any length stay in the conversation unless you ask for the pane.
 Without the pane, the agent answers in chat and gives the path to any saved document.
