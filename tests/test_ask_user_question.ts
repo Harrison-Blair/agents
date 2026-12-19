@@ -551,14 +551,12 @@ test("discussion keeps other answers and separates tentative choices from decisi
         discussion: { request: "Why migrate?", tentative: ["Summary"] } },
     ],
   });
-  assert.match(r.text, /Explain .* in chat first/);
-  assert.match(r.text, /Keep .*unrelated answers/);
-  assert.match(r.text, /Ask only .*still apply/);
-  assert.match(r.text, /does not authorize another dialog/);
-  assert.match(r.text, /escalation path/);
-  assert.match(r.text, /in chat.*Stop/);
-  assert.match(r.text, /later message from USER/);
-  assert.match(r.text, /Tentative: .*Summary/);
+  assert.deepEqual(r.text.split("\n"), [
+    'Question: "Which layout?" Answer: "Summary"',
+    'Question: "Which checks?" Answer: "Title", "Spelling"',
+    'Question: "When to migrate?" Unanswered. No approval. Discussion request: "Why migrate?" Tentative: "Summary" Note: "Context"',
+    "Explain each requested point in chat first. Keep the unrelated answers. Ask only questions that still apply.",
+  ]);
   d.stay(left, enter, esc, enter, save(" "));
   assert.equal(d.state.tab, 2);
   assert.equal(d.summary().warning, "");
