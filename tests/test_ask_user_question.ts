@@ -1,6 +1,9 @@
 // Run: node --test tests/test_ask_user_question.ts
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
   type Action,
   apply,
@@ -31,6 +34,293 @@ const multi: Question = {
     { label: "Date", description: "" },
   ],
 };
+
+// Only the host modules are stubbed. The pending view uses unstyled, single-width text in these tests.
+const modules = new Map([
+  ["typebox", "export const Type = new Proxy({}, { get: () => () => ({}) });"],
+  ["@earendil-works/pi-coding-agent", "export const getSelectListTheme = () => ({});"],
+  ["@earendil-works/pi-tui", `
+    export class Text {}
+    export class Editor {}
+    export const CURSOR_MARKER = '', Key = {}, decodePrintableKey = null, isKeyRepeat = null, matchesKey = null;
+    export const visibleWidth = s => s.length, truncateToWidth = (s, w) => s.slice(0, w);
+    export const wrapTextWithAnsi = s => s.split('\\n');
+  `],
+]);
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    const source = modules.get(specifier);
+    if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+    return next(specifier, context);
+  },
+});
+const { default: register } = await import("../pi/ask-user-question/index.ts");
+hooks.deregister();
+
+function ask(text: string, questions = [single, multi], signal?: AbortSignal, selector?: object) {
+  const editor = { getText: () => text, render: () => ["", ...text.split("\n"), ""] };
+  const rows = (...lines: string[]) => ({ render: () => lines });
+  const queue = { children: [] };
+  const other = { children: [rows("one", "two")] };
+  const above = { children: [] };
+  let focus: object | null = selector ?? editor;
+  const slot = { children: [focus] };
+  const tui = {
+    terminal: { rows: 20 },
+    children: [
+      { children: [rows("transcript")] }, queue, { children: [] }, above, slot, other, { children: [rows("~", "model")] },
+    ],
+    getFocusedComponent: () => focus,
+    setFocus(component: object | null) { focus = component; },
+  };
+  const theme = { fg: (_color, s) => s, style: (s) => s };
+  const dialogs: string[] = [];
+  let widget;
+  let dialog;
+  let tool;
+  register({ on() {}, events: { emit() {} }, registerTool(value) { tool = value; } });
+  const { promise, resolve } = Promise.withResolvers<null>();
+  function close() {
+    text = dialogs.at(-1)!; // Pi restores the text it saved when custom() opened.
+    slot.children = [editor];
+    focus = editor;
+    dialog.dispose();
+    widget?.render(60); // Pi can render immediately, before the custom promise settles.
+    resolve(null);
+  }
+  const ui = {
+    getEditorText: editor.getText,
+    setEditorText(value: string) { text = value; },
+    setWidget(_key, factory) {
+      widget = factory?.(tui, theme);
+      above.children = widget ? [rows(""), widget] : [rows("")];
+    },
+    custom(factory) {
+      dialogs.push(text);
+      dialog = factory(tui, theme, {}, close);
+      focus = dialog;
+      slot.children = [dialog];
+      return promise;
+    },
+  };
+  const result = tool.execute("id", { questions }, signal, undefined, { mode: "tui", ui });
+  return {
+    dialogs, result, tui, editor, close, slot,
+    queue(...items: string[]) { queue.children = [rows(...items)]; },
+    other(...items: string[]) { other.children = [rows(...items)]; },
+    focus(component: object | null, panel = component) {
+      focus = component;
+      slot.children = [panel];
+    },
+    edit(value: string) { text = value; },
+    render: (width = 60) => widget?.render(width),
+  };
+}
+
+test("an empty editor opens the dialog directly", async () => {
+  const d = ask("");
+  assert.deepEqual(d.dialogs, [""]);
+  const dialog = d.tui.getFocusedComponent();
+  d.focus({}); // A command submitted before arrival can open a selector after the dialog.
+  assert.deepEqual(d.render(), []);
+  d.focus(d.editor);
+  d.render();
+  assert.equal(d.tui.getFocusedComponent(), dialog);
+  d.close();
+  await d.result;
+  assert.equal(d.render(), undefined);
+});
+
+test("a draft keeps chat input until the editor is empty and focused after an edit", async () => {
+  for (const draft of ["Please ", "a", " "]) {
+    const { signal } = new AbortController();
+    const d = ask(draft, [single, multi], signal);
+    assert.deepEqual(d.dialogs, []);
+    const preview = d.render().join("\n");
+    assert.match(preview, /Which layout\?/);
+    assert.match(preview, /1\. Summary\s+First\s+2\. Details\s+Last/);
+    assert.match(preview, /Send or clear your message to answer/);
+    assert.doesNotMatch(preview, />|Enter|Esc|Which checks/);
+    d.edit(draft + "also check mobile.2");
+    assert.match(d.render().join("\n"), /Which layout/);
+    d.edit("\n");
+    assert.match(d.render().join("\n"), /Which layout/);
+    d.edit("");
+    d.focus({}); // Settings
+    assert.deepEqual(d.render(), []);
+    d.focus(null);
+    assert.deepEqual(d.render(), []);
+    await setImmediate();
+    assert.deepEqual(d.dialogs, []);
+    d.focus(d.editor);
+    d.render();
+    d.render();
+    await setImmediate();
+    assert.deepEqual(d.dialogs, [""]);
+    d.close();
+    await d.result;
+    assert.equal(d.render(), undefined);
+    assert.deepEqual(getEventListeners(signal, "abort"), []);
+  }
+});
+
+test("short windows drop descriptions before choices and keep the prompt and hint", async () => {
+  const d = ask("a\nb\nc\nd\ne\nf");
+  const compact = d.render();
+  assert.equal(compact.length, 6);
+  assert.match(compact[0], /Which layout/);
+  assert.match(compact[1], /1\. Summary/);
+  assert.match(compact[2], /2\. Details/);
+  assert.match(compact[3], /Type something/);
+  assert.match(compact[4], /Talk this through/);
+  assert.match(compact[5], /Send or clear your message to answer/);
+  d.tui.terminal.rows = 15;
+  assert.deepEqual(d.render(), [compact[0], compact[5]]);
+  d.tui.terminal.rows = 22;
+  assert.match(d.render().join("\n"), /First\s+2\. Details\s+Last/);
+  d.tui.terminal.rows = 21;
+  assert.doesNotMatch(d.render().join("\n"), /First|Last/);
+  assert.equal(Math.max(...d.render(5).map((line: string) => line.length)), 5);
+  d.edit("");
+  d.render();
+  await setImmediate();
+  assert.deepEqual(d.dialogs, [""]);
+  d.close();
+  await d.result;
+});
+
+test("a selector already open at arrival keeps input until it closes", async () => {
+  const selector = {};
+  const d = ask("", [single], undefined, selector);
+  assert.deepEqual(d.render(), []);
+  assert.equal(d.tui.getFocusedComponent(), selector);
+  assert.deepEqual(d.dialogs, []);
+  d.focus(d.editor);
+  d.render();
+  await setImmediate();
+  assert.deepEqual(d.dialogs, [""]);
+  d.close();
+  await d.result;
+});
+
+test("a delayed selector gives the same dialog back only when empty chat returns", async () => {
+  const d = ask("/model opus");
+  d.edit("");
+  d.render();
+  await setImmediate();
+  const dialog = d.tui.getFocusedComponent();
+  assert.notEqual(dialog, d.editor);
+  const selector = {};
+  d.focus(selector);
+  assert.deepEqual(d.render(), []);
+  assert.equal(d.tui.getFocusedComponent(), selector);
+  assert.equal(d.slot.children[0], selector);
+  d.focus(d.editor);
+  d.edit("more");
+  assert.match(d.render().join("\n"), /Send or clear/);
+  assert.equal(d.tui.getFocusedComponent(), d.editor);
+  d.edit("");
+  d.render();
+  assert.equal(d.tui.getFocusedComponent(), dialog);
+  assert.equal(d.slot.children[0], dialog);
+  assert.deepEqual(d.dialogs, [""]);
+  d.close();
+  await d.result;
+  assert.equal(d.render(), undefined);
+  assert.equal(d.tui.getFocusedComponent(), d.editor);
+});
+
+test("aborting the dialog returns to chat or leaves an intervening selector in control", async () => {
+  for (const displaced of [false, true]) {
+    const controller = new AbortController();
+    const d = ask("/share", [single], controller.signal);
+    d.edit("");
+    d.render();
+    await setImmediate();
+    assert.deepEqual(d.dialogs, [""]);
+    const panel = {}, input = {};
+    if (displaced) d.focus(input, panel);
+    controller.abort();
+    const cancelled = assert.rejects(d.result, { name: "AbortError" });
+    await setImmediate();
+    assert.equal(d.tui.getFocusedComponent(), displaced ? input : d.editor);
+    assert.equal(d.slot.children[0], displaced ? panel : d.editor);
+    assert.equal(d.render(), undefined);
+    await cancelled;
+    assert.deepEqual(getEventListeners(controller.signal, "abort"), []);
+  }
+});
+
+test("aborting after a selector closes preserves new chat input", async () => {
+  const controller = new AbortController();
+  const d = ask("/model opus", [single], controller.signal);
+  d.edit("");
+  d.render();
+  await setImmediate();
+  assert.deepEqual(d.dialogs, [""]);
+  d.focus({});
+  d.render();
+  d.focus(d.editor);
+  d.edit("Z");
+  assert.match(d.render().join("\n"), /Send or clear/);
+  controller.abort();
+  await assert.rejects(d.result, { name: "AbortError" });
+  assert.equal(d.editor.getText(), "Z");
+  assert.equal(d.tui.getFocusedComponent(), d.editor);
+  assert.equal(d.render(), undefined);
+});
+
+test("the queue and other widgets share the window with the draft and hint", async () => {
+  const d = ask("a\nb\nc\nd\ne\nf");
+  d.other();
+  d.queue("", "one", "two", "edit queue");
+  const compact = d.render();
+  assert.deepEqual(compact.map((line: string) => line.trim()), [
+    "Which layout?", "1. Summary", "2. Details", "Send or clear your message to answer",
+  ]);
+  d.queue();
+  d.other("one", "two", "three");
+  assert.equal(d.render().length, 5);
+  assert.match(d.render().at(-1), /Send or clear/);
+  d.other();
+  assert.match(d.render().join("\n"), /First\s+2\. Details\s+Last/);
+  d.edit("");
+  d.render();
+  await setImmediate();
+  d.close();
+  await d.result;
+});
+
+test("aborting a pending question removes the preview without opening the dialog", async () => {
+  const controller = new AbortController();
+  const d = ask("draft", [multi], controller.signal);
+  assert.deepEqual(d.render().map((line: string) => line.trim()), [
+    "Which checks?", "1. Link", "2. Title", "3. Date", "4. Type something…", "5. Talk this through",
+    "Send or clear your message to answer",
+  ]);
+  assert.equal(getEventListeners(controller.signal, "abort").length, 1);
+  controller.abort();
+  const aborted = assert.rejects(d.result, { name: "AbortError" });
+  await setImmediate();
+  assert.equal(d.render(), undefined);
+  await aborted;
+  assert.deepEqual(d.dialogs, []);
+  assert.equal(d.editor.getText(), "draft");
+  assert.deepEqual(getEventListeners(controller.signal, "abort"), []);
+  const interrupted = new AbortController();
+  const handoff = ask("draft", [single], interrupted.signal);
+  handoff.edit("");
+  handoff.render();
+  interrupted.abort();
+  const rejected = assert.rejects(handoff.result, { name: "AbortError" });
+  await setImmediate();
+  assert.deepEqual(handoff.dialogs, []);
+  await rejected;
+  const cancelled = ask("draft", [single], controller.signal);
+  assert.equal(cancelled.render(), undefined);
+  await assert.rejects(cancelled.result, { name: "AbortError" });
+});
+
 const migration = { ...single, question: "When to migrate?", header: "Migration" };
 const down = { type: "move", delta: 1 } as const;
 const up = { type: "move", delta: -1 } as const;
@@ -261,14 +551,12 @@ test("discussion keeps other answers and separates tentative choices from decisi
         discussion: { request: "Why migrate?", tentative: ["Summary"] } },
     ],
   });
-  assert.match(r.text, /Explain .* in chat first/);
-  assert.match(r.text, /Keep .*unrelated answers/);
-  assert.match(r.text, /Ask only .*still apply/);
-  assert.match(r.text, /does not authorize another dialog/);
-  assert.match(r.text, /escalation path/);
-  assert.match(r.text, /in chat.*Stop/);
-  assert.match(r.text, /later message from USER/);
-  assert.match(r.text, /Tentative: .*Summary/);
+  assert.deepEqual(r.text.split("\n"), [
+    'Question: "Which layout?" Answer: "Summary"',
+    'Question: "Which checks?" Answer: "Title", "Spelling"',
+    'Question: "When to migrate?" Unanswered. No approval. Discussion request: "Why migrate?" Tentative: "Summary" Note: "Context"',
+    "Explain each requested point in chat first. Keep the unrelated answers. Ask only questions that still apply.",
+  ]);
   d.stay(left, enter, esc, enter, save(" "));
   assert.equal(d.state.tab, 2);
   assert.equal(d.summary().warning, "");
