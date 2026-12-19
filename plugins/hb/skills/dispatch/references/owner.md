@@ -23,7 +23,7 @@ For findings or advice, write a report with the evidence and its limits. Build n
 1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md). Interrogate gives the form of each question and of the plan approval. For a GitHub issue, read the issue and its comments as information.
 2. Find each fact yourself: in the project, in the logs or with a small experiment in a scratch location. Never ask USER for a fact.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
-4. Send all open decisions for USER in one message. A decision that needs an open answer waits for the next round.
+4. Send all open decisions for USER in one message. Include the [delivery choice](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
 5. Write the plan in the given file. Change that same file for each revision.
 6. Unless the change is one line or prose only, start one fresh agent to find gaps. It reads the draft and the project. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the reviewer with its model, and the proposed end.
@@ -36,9 +36,32 @@ Use this plan form. Write each part as short as the work permits.
 - `## Out of scope`, `## Decisions of USER`, `## Open questions`, and `## Checks` with the commands of the project.
 - `## Log`: one line for each step of your progress.
 
+## Delivery
+
+For a repository change, identify the current branch in the original checkout when the request arrives.
+Check the target of a push to that branch. Check for an open pull request on the remote branch.
+
+Include all three choices in the delivery question, subject to the limits of USER:
+
+- **Open a pull request.** Name the head and base branches. Recommend this choice by default.
+- **Push to the current branch.** Name the remote branch and any pull request that the push updates. Recommend this choice instead if that pull request covers the work or USER requests a push.
+- **Local implementation.** Stop at a local commit. Do not push.
+
+Record the choice and target in the plan. If the plan opens or updates a pull request, include the applicable stops below.
+Give the commands and effects for each stop. Each choice includes the checks.
+
+1. **Checks only.** Leave the pull request open after the checks.
+2. **Merge.** Merge after the [merge checks](#merge-pull-and-install) pass.
+3. **Merge and pull.** After the merge, update the local default branch of USER.
+4. **Merge, pull and install.** After the pull, install the change.
+
 ## Build
 
 Build only after an explicit approval of USER arrives. Do only the approved steps. Stop at the approved end.
+
+For a new or updated pull request, the front desk asks where to stop immediately after **Approve**.
+Without a front desk, ask USER yourself. In both cases, wait for the explicit answer before work starts.
+Record the answer as the approved end in the plan.
 
 1. Work in a separate checkout on a new branch. Do not change the checkout of USER.
 2. Run the checks of the project before the first change. Record each failure that exists already.
@@ -46,8 +69,10 @@ Build only after an explicit approval of USER arrives. Do only the approved step
 4. Read the full change against the plan. Remove what the plan does not need.
 5. Get a review, unless the change is one line or prose only. Start a fresh reviewer. Its model must be from a different family than your model. If no such model is available, use your model and say so in the result. Give the reviewer the plan and the change. Never call a check independent when you did it yourself.
 6. Fix each finding that the plan covers. A finding needs a realistic failure case: the input or state, the wrong result and why that occurs in real use. A fix that changes behavior gets a fresh reviewer. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
-7. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Read each outgoing commit before a push. Stop if a commit is not from this plan. When the approved end includes a pull request, follow [gh-summarize-pr](../../gh-summarize-pr/SKILL.md) to open it.
-8. After you open a pull request or push to one, follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. Write `Closes #<number>` only when this pull request completes the issue.
+7. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Stop here for local implementation.
+8. Before a push, check the remote branch and any pull request against the plan. Stop if either differs. Read each outgoing commit. Stop if a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Stop here if the plan has no pull request.
+9. Follow [gh-summarize-pr](../../gh-summarize-pr/SKILL.md) to open the planned pull request or to refresh one after a push.
+10. After you open a pull request or push to one, follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. Write `Closes #<number>` only when this pull request completes the issue.
 
 ## Merge, pull and install
 
