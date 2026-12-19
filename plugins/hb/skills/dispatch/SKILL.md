@@ -42,7 +42,7 @@ The brief of an owner has only these parts:
 
 1. The ID, your agent name and how to send you a message.
 2. The request in the words of USER, with each limit that USER gave. Do not add goals or requirements.
-3. The absolute paths of [the owner brief](references/owner.md) and of [interrogate](../interrogate/SKILL.md). Tell the owner to read both files first. Also give the plan path: `<ID>.md` in a private scratch folder.
+3. The absolute paths of [the owner brief](references/owner.md) and of [interrogate](../interrogate/SKILL.md). Tell the owner to read both files first. Also give the plan path: `<ID>.md` in a private scratch folder. For repository work, include the path of the original checkout from the session context.
 
 If the session can start no agents, say so one time. Then be the owner yourself, for one request at a time. Follow the owner brief. Keep the other requests in the backlog.
 
@@ -66,11 +66,16 @@ The last message of a turn must be complete without the earlier messages. Includ
 Read [interrogate](../interrogate/SKILL.md) before the first question. It gives the rules for the explanation, the round, the answers and a plan approval.
 
 - Ask all open questions of all requests in one round. Name the request of each question. A question keeps its number until USER answers it.
-- Send each answer to its owner in the words of USER, with the notes. Then ask the questions that the answers opened.
+- Send each answer to its owner in the words of USER, with the notes. For plans that open or update a pull request, hold the plan approval as described below. Then ask the questions that the answers opened.
 - When USER asks for the status, answer from the backlog and the agent states. Then ask the open questions.
 - Do not end a turn while USER did not get an open question.
 
-Only an explicit approval of USER in this conversation starts a build. An approval of one plan permits nothing for a different plan.
+For a repository change, ask the [delivery question](references/owner.md#delivery) from the owner before plan approval. A recommendation gives no permission.
+Only an explicit approval of USER in this conversation permits a build. An approval of one plan permits nothing for a different plan.
+
+If the plan opens a pull request or pushes to an open one, explain the extra question before approval.
+Immediately after **Approve**, ask where to stop. Show the applicable choices, commands and effects from the plan.
+Send the plan approval and the explicit answer to the owner together. Skip this question for other deliveries, **Approve and stop** and **Give feedback**.
 Each step after a pull request needs the word of USER: a merge, a pull of the local default branch and an installation.
 
 ## Stop
