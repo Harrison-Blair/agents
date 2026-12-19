@@ -73,6 +73,11 @@ Read [interrogate](../interrogate/SKILL.md) before the first question. It gives 
 For a repository change, ask the [delivery question](references/owner.md#delivery) from the owner before plan approval. A recommendation gives no permission.
 Only an explicit approval of USER in this conversation permits a build. An approval of one plan permits nothing for a different plan.
 
+Before you ask USER to approve a plan, read the current plan file for that request. Show USER the full plan before the question. Repeat these steps for each revised plan.
+
+- If a pane shows the current plan, name the plan in chat.
+- Otherwise, show the full plan in chat with its Markdown path. Include the tasks, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
+
 If the plan opens a pull request or pushes to an open one, explain the extra question before approval.
 Immediately after **Approve**, ask where to stop. Show the applicable choices, commands and effects from the plan.
 Send the plan approval and the explicit answer to the owner together. Skip this question for other deliveries, **Approve and stop** and **Give feedback**.
