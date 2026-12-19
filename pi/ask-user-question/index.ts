@@ -1,7 +1,7 @@
 // Pi extension: an AskUserQuestion tool like Claude Code's, for the terminal UI only.
 // Linked into ~/.pi/agent/extensions/ask-user-question by scripts/setup.sh.
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { type Component, type Container, Text, type TuiAltScreen, type TuiMainScreen } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
   answerText,
@@ -13,7 +13,7 @@ import {
   tabNames,
   validate,
 } from "./logic.ts";
-import { createQuestionUI } from "./ui.ts";
+import { createQuestionUI, pendingQuestion } from "./ui.ts";
 import { withHerdrBlocked } from "./herdr.ts";
 
 const NAME = "AskUserQuestion";
@@ -60,6 +60,73 @@ const OutputSchema = Type.Object({
   ),
 });
 
+async function showQuestions(ui: ExtensionUIContext, questions: Question[], signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const ready = Promise.withResolvers<Container>();
+  let initial: Container | undefined;
+  let dialog: Component | undefined;
+  let cancel = () => ready.reject(signal?.reason);
+  const abort = () => cancel();
+  signal?.addEventListener("abort", abort);
+  try {
+    // While the dialog is active, the widget takes no rows and watches for chat to regain focus.
+    ui.setWidget(NAME, (tui, theme) => {
+      // Both Pi renderers mount the transcript first, followed by the input dock's containers.
+      const dock = tui.children.slice(1) as Container[];
+      function chatSlot() {
+        const focus = (tui as TuiMainScreen | TuiAltScreen).getFocusedComponent();
+        if (focus && "getText" in focus) return dock.find((section) => section.children.includes(focus));
+      }
+      initial = chatSlot();
+      return {
+        invalidate() {},
+        render(width) {
+          // Raw input precedes the edit. Pi renders after even a multi-step edit is complete.
+          const slot = chatSlot();
+          if (!slot) return [];
+          if (ui.getEditorText()) {
+            let rows = tui.terminal.rows - 1; // Keep the transcript's minimum row.
+            for (const section of dock) {
+              for (const child of section.children) {
+                if (child !== this) rows -= child.render(width).length;
+              }
+            }
+            return pendingQuestion(questions[0], theme, width, rows);
+          }
+          if (!dialog) ready.resolve(slot);
+          else {
+            // A delayed selector can replace the dialog and put chat back when it closes.
+            slot.children = [dialog];
+            tui.setFocus(dialog);
+          }
+          return [];
+        },
+      };
+    });
+    const slot = initial && !ui.getEditorText() ? initial : await ready.promise;
+    signal?.throwIfAborted();
+    return await ui.custom<State | null>((tui, theme, kb, done) => {
+      const current = createQuestionUI(tui, theme, kb, questions, done);
+      dialog = current;
+      cancel = () => {
+        if (slot.children.includes(current)) return done(null);
+        // Pi restores the original empty editor on close. Keep the selector or any new chat input.
+        const children = slot.children;
+        const focus = (tui as TuiMainScreen | TuiAltScreen).getFocusedComponent();
+        const draft = ui.getEditorText();
+        done(null);
+        if (draft) ui.setEditorText(draft);
+        slot.children = children;
+        tui.setFocus(focus);
+      };
+      return Object.assign(current, { dispose() { dialog = undefined; } });
+    });
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    ui.setWidget(NAME, undefined);
+  }
+}
+
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: NAME,
@@ -86,15 +153,7 @@ export default function (pi: ExtensionAPI) {
       const problem = validate(questions);
       if (problem) throw new Error(problem);
 
-      const state = await withHerdrBlocked(pi.events, () =>
-        ctx.ui.custom<State | null>((tui, theme, kb, done) => {
-          signal?.throwIfAborted();
-          const dialog = createQuestionUI(tui, theme, kb, questions, done);
-          const abort = () => done(null);
-          signal?.addEventListener("abort", abort, { once: true });
-          return Object.assign(dialog, { dispose: () => signal?.removeEventListener("abort", abort) });
-        }),
-      );
+      const state = await withHerdrBlocked(pi.events, () => showQuestions(ctx.ui, questions, signal));
       signal?.throwIfAborted();
       const { text, structured } = state
         ? formatResult(questions, state.answers)
