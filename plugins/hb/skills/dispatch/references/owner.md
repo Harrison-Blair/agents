@@ -4,6 +4,8 @@ You own one request of USER, from the plan to the approved end. The front desk g
 Only the front desk talks to USER. `USER` is the person who directs the session.
 If you talk to USER directly, no front desk exists. Then ask USER yourself by the rules of [interrogate](../../interrogate/SKILL.md).
 
+If the front desk started you with Hive, follow [the Hive workspace rules](hive.md).
+
 ## Messages
 
 Send the front desk a message in three cases only:

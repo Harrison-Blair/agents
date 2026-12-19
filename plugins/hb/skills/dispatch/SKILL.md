@@ -33,7 +33,9 @@ The backlog is one small temporary list. Use the task list of the harness when i
 Start one owner for each request in the turn that brings the request. Start the owners of independent requests together.
 Do not hold a request until other work ends. If USER tells you to do a request later, keep it in the backlog and start its owner then. Send a later remark about a request to its owner in the words of USER.
 
-Start agents with the agent tool that the session instructions require. Otherwise use the subagents of the harness. In Claude Code, read [the provider notes](references/claude-code.md) first.
+Start agents with the agent tool that the session instructions require. Otherwise use the subagents of the harness.
+In Claude Code, read [the provider notes](references/claude-code.md) first.
+If the session uses Hive, follow [the Hive workspace rules](references/hive.md) before you start any agent.
 Use a model that fits the difficulty of the request. Obey the model choices of USER.
 
 The brief of an owner has only these parts:
