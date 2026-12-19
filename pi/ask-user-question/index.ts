@@ -17,13 +17,7 @@ import { createQuestionUI } from "./ui.ts";
 import { withHerdrBlocked } from "./herdr.ts";
 
 const NAME = "AskUserQuestion";
-const WHEN_TO_ASK = [
-  `Use ${NAME} only when the latest message came from USER.`,
-  `Do not use ${NAME} if a script, a tool, or another agent sent the latest message.`,
-  `Do not use ${NAME} if the task requires work without USER.`,
-  "In either case, use the escalation path that the task gives.",
-  "If the task gives no path, ask in chat. Stop after the question.",
-].join(" ");
+const WHEN_TO_ASK = `Use ${NAME} when you need an answer from USER and may ask USER directly.`;
 
 const OptionSchema = Type.Object({
   label: Type.String({ description: "The text of the option. Use 1 to 5 words." }),
