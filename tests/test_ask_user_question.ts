@@ -666,3 +666,70 @@ test("tabWindow keeps the current tab visible and fills the space", () => {
   // The current tab shows even when it alone is too wide.
   assert.deepEqual(tabWindow(w, 3, 5, 2), [3, 4]);
 });
+
+// Load the real dialog with a small Pi host. These fixtures fit without wrapping.
+async function loadMenu() {
+  const { registerHooks } = await import("node:module");
+  const modules = new Map([
+    ["@earendil-works/pi-coding-agent", "export const getSelectListTheme = () => ({});"],
+    ["@earendil-works/pi-tui", `
+      export const Key = { down: 'down', right: 'right', space: ' ', escape: 'esc', enter: 'enter', ctrl: k => 'ctrl+' + k };
+      export const matchesKey = (s, k) => s === k, isKeyRepeat = () => false, decodePrintableKey = s => s;
+      export const CURSOR_MARKER = '', visibleWidth = s => s.length, truncateToWidth = s => s, wrapTextWithAnsi = s => [s];
+      export class Editor {
+        setText(s) { this.text = s; }
+        handleInput(s) { if (s === 'enter') this.onSubmit(this.text); else this.text += s; }
+        render() { return ['', this.text, '']; }
+      }
+    `],
+  ]);
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const source = modules.get(specifier);
+      if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+      return next(specifier, context);
+    },
+  });
+  try {
+    // Keep this host separate from other imports of the extension.
+    return await import(new URL("../pi/ask-user-question/ui.ts?menu", import.meta.url).href);
+  } finally {
+    hooks.deregister();
+  }
+}
+
+const { createQuestionUI } = await loadMenu();
+function menu() {
+  const tui = { terminal: { rows: 32 }, requestRender() {} };
+  const theme = { fg: (color: string, s: string) => `${color}(${s})`, style: String, bold: String };
+  const kb = { getKeys: (action: string) => action === "tui.input.submit" ? ["enter"] : ["ctrl+j"] };
+  const ui = createQuestionUI(tui, theme, kb, [multi], assert.fail);
+  return (...keys: string[]): string[] => {
+    for (const key of keys) ui.handleInput(key);
+    return ui.render(108);
+  };
+}
+
+test("only the empty free-text label is muted, even when an answer matches the placeholder", () => {
+  const show = menu();
+  const row = (...keys: string[]) => show(...keys).find((line) => line.includes(" 4. "));
+  assert.equal(row("3", "down"), "accent(>)text( 4. [ ] )muted(Type something…)");
+  assert.equal(row(" ", ..."Type something…"), "accent(>)text( 4. [ ] )Type something…");
+  assert.equal(show().at(-2), " muted(Enter Save   Ctrl+J New line   Esc Cancel edit)");
+  assert.equal(row("enter"), "accent(>)accent( 4. [x] )accent(Type something…)");
+  assert.equal(row(" "), "accent(>)text( 4. [ ] )text(Type something…)");
+});
+
+test("action and navigation hints use the description color through Review and Discard", () => {
+  const show = menu();
+  const nav = "muted( ←→ Change tab   Esc Cancel)";
+  assert.deepEqual(show("1").slice(-3, -1), [" muted(↑↓ Move   Space Toggle   Enter Next   Tab Note)", nav]);
+  assert.deepEqual(show("right").slice(-3, -1), [" muted(Enter Send answer)", nav]);
+  assert.equal(show("esc").at(-2), " muted(↑↓ Move   Enter Choose   Esc Keep editing)");
+});
+
+test("only the Discard arrow takes the accent color as it moves", () => {
+  const show = menu();
+  assert.deepEqual(show("1", "esc").slice(3, 5), ["accent(>) Keep editing", "  Discard"]);
+  assert.deepEqual(show("down").slice(3, 5), ["  Keep editing", "accent(>) Discard"]);
+});

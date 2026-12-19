@@ -194,8 +194,9 @@ export function createQuestionUI(
         }
         continue;
       }
-      const label = i === other ? a.other || "Type something…" : q.options[i].label;
-      field(prefix, theme.fg(color, label), i === other && view.editing === "other");
+      const label = i === other ? a.other : q.options[i].label;
+      const text = i === other && !label ? theme.fg("muted", "Type something…") : theme.fg(color, label);
+      field(prefix, text, i === other && view.editing === "other");
       const description = q.options[i]?.description;
       if (description) lines.push(...wrap(theme.fg("muted", description), left, " ".repeat(visibleWidth(prefix))));
     }
@@ -282,10 +283,11 @@ export function createQuestionUI(
     let hint: string;
     const q = questions[state.tab];
     if (state.discard) {
+      const arrow = theme.fg("accent", ">");
       body = [
         theme.bold(" Discard your answers?"),
-        state.discard === "keep" ? "> Keep editing" : "  Keep editing",
-        state.discard === "discard" ? "> Discard" : "  Discard",
+        `${state.discard === "keep" ? arrow : " "} Keep editing`,
+        `${state.discard === "discard" ? arrow : " "} Discard`,
       ];
       hint = "↑↓ Move   Enter Choose   Esc Keep editing";
     } else if (q) {
@@ -299,13 +301,13 @@ export function createQuestionUI(
       hint = send ? `Enter ${send}` : "Nothing to send. ← Return to questions";
       state.reviewed = true;
     }
-    foot.push(...wrap(theme.fg("dim", hint), w, " "));
+    foot.push(...wrap(theme.fg("muted", hint), w, " "));
     const nav = !editor && !state.discard;
     const outer = Math.min(dialogHeight(w), rows - HOST_ROWS);
     const height = Math.max(1, outer - head.length - foot.length - Number(nav) - 1);
     if (nav) {
       const scrollHint = body.length > height ? "   Ctrl+PgUp/PgDn Scroll" : "";
-      foot.push(theme.fg("dim", ` ←→ Change tab   Esc Cancel${scrollHint}`));
+      foot.push(theme.fg("muted", ` ←→ Change tab   Esc Cancel${scrollHint}`));
     }
     // Keep the active row in view, including while paging through a long description or preview.
     page = Math.max(1, height - 1);
