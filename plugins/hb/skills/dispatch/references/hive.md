@@ -10,7 +10,10 @@ Add these options to `hive agent spawn`:
 
 `--base HEAD` makes Hive reject a branch that already exists. If Hive cannot create the worktree, report a blocker. Do not start the owner in the workspace of the front desk.
 
-After a report, keep the owner and the worktree for follow-up until USER requests cleanup.
+When the [stop rules](../SKILL.md#stop) apply, use `hive agent list` to find the agents of the request.
+Include any reviewer or gap finder that you started for the owner.
+Run `hive agent stop NAME` for each of those agents. Check with `hive agent list` that they stopped.
+Keep the worktree and the branch.
 
 ## Owner
 
