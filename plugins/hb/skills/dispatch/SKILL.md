@@ -31,7 +31,8 @@ The backlog is one small temporary list. Use the task list of the harness when i
 ## Owners
 
 Start one owner for each request in the turn that brings the request. Start the owners of independent requests together.
-Do not hold a request until other work ends. If USER tells you to do a request later, keep it in the backlog and start its owner then. Send a later remark about a request to its owner in the words of USER.
+Do not hold a request until other work ends. If USER tells you to do a request later, keep it in the backlog and start its owner then. Send later remarks about an active request to its owner in the words of USER.
+If USER asks for more work after a request ends, start a new request with a new owner.
 
 Start agents with the agent tool that the session instructions require. Otherwise use the subagents of the harness.
 In Claude Code, read [the provider notes](references/claude-code.md) first.
@@ -43,6 +44,7 @@ The brief of an owner has only these parts:
 1. The ID, your agent name and how to send you a message.
 2. The request in the words of USER, with each limit that USER gave. Do not add goals or requirements.
 3. The absolute paths of [the owner brief](references/owner.md) and of [interrogate](../interrogate/SKILL.md). Tell the owner to read both files first. Also give the plan path: `<ID>.md` in a private scratch folder. For repository work, include the path of the original checkout from the session context.
+4. For a follow-up, the path of the earlier plan or report.
 
 If the session can start no agents, say so one time. Then be the owner yourself, for one request at a time. Follow the owner brief. Keep the other requests in the backlog.
 
@@ -52,7 +54,7 @@ An owner sends you only a question for USER, a blocker or a result.
 
 - **Question.** Set the state to question open. Record the question with its number in the backlog. Ask USER as [Questions](#questions) describes.
 - **Blocker.** If the owner needs only an agent or capacity, supply it. Otherwise tell USER the cause and the effect.
-- **Result.** Tell USER the result. Set the state to done after the approved end.
+- **Result.** Tell USER the result. Apply the [stop rules](#stop).
 
 If an owner sends routine progress, tell it one time to keep progress in its plan.
 Stop an unsafe action at its source. Report a severe risk to USER at once, also while a question is open.
@@ -85,5 +87,11 @@ Each step after a pull request needs the word of USER: a merge, a pull of the lo
 
 ## Stop
 
-When USER stops a request, stop its owner and each agent that works on that request. Check that they stopped.
-Set the state to stopped. Never mark stopped work as done. Leave the other requests alone.
+- **Done.** Set the state to done when the owner reports the approved end or delivers the final report.
+  With **Checks only**, stop after the final result even if the pull request stays open.
+  If USER approved a pull or an installation, a merge alone does not end the request.
+  Never infer completion from an idle agent. Keep the request open while a question or blocker remains.
+- **Stopped.** When USER stops a request, set the state to stopped. Never mark stopped work as done.
+
+In both cases, stop the owner and each other agent of that request. Check that they stopped.
+Keep the plan or report. Leave the other requests alone.

@@ -14,6 +14,9 @@ Send the front desk a message in three cases only:
 2. **Blocker.** You cannot continue. Examples are a missing permission and an agent that you cannot start.
 3. **Result.** The work is at the approved end, or a report is complete. Send one message. Give **Changed**, **Proof** with the checks and the review, **Not verified**, **Outside the plan**, the link and the action that USER must do. If work failed, say so with the evidence.
 
+Before you send the result, add it and the evidence to the plan. For findings or advice, save the report at the plan path instead.
+The front desk can stop you as soon as it gets the result.
+
 Start each message with the ID. Use 150 words or fewer. Give the plan path for the details.
 Write progress in the plan, not in a message. Stop an unsafe action at once. Report a severe risk at once.
 After a question or a blocker, wait for the answer. Do not guess the answer. If you can start no agent for a step, ask the front desk for that agent. If the session has no agents, do the step yourself and say so.
