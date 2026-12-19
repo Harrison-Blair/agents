@@ -1,6 +1,6 @@
 interface:
   display_name: "Dispatch"
-  short_description: "Delegate one or more approved plans to agents"
-  default_prompt: "Use $dispatch until I release the mode. Show the team and end state before approval. Delegate only the plans and actions I approve. Ask me about choices that affect the result or cost."
+  short_description: "Front desk that gives each request to its own agent"
+  default_prompt: "Use $dispatch as the front desk until I end it. Give each of my requests to its own agent. Bring me only questions, blockers and results."
 policy:
   allow_implicit_invocation: false
