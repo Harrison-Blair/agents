@@ -36,9 +36,9 @@ Require evidence for a case: the input or state and why it occurs in real use. A
 
 ## Explain in chat
 
-Before you ask, explain the situation in chat. Give the evidence and recommendation before a dialog. Keep simple choices brief. For a defect, first investigate it under [Defect decisions](references/defect-decisions.md).
+Start with the situation that calls for this decision. Say why the choice matters now. Keep simple choices brief. For a defect, first investigate it under [Defect decisions](references/defect-decisions.md).
 
-- Show what happens today and what the user would see or do after each choice. Use plain words and visible names. Explain necessary terms where they occur. Give an example for a difficult comparison.
+- Show what happens today and what the user would see or do after each choice. Say what stays the same when it matters. Use plain words and visible names. Explain necessary terms where they occur. Give an example for a difficult comparison.
 - Cite each fact with a file and line, a log or a source title and link. Distinguish facts from examples, proposals, assumptions and estimates. Name uncertainties that could change the choice.
 - Compare the benefits and costs in steps, time, risk or later work. Include a real way to avoid the decision when one exists. Do not invent alternatives.
 - Recommend one choice with a reason from the goal and limits. Prefer fewer changes, settings and modes when they meet the same need. Prefer cheap evidence when it could settle the choice. Require evidence for a fallback, compatibility layer, migration or staged delivery.
@@ -50,19 +50,34 @@ Show a picture when it helps USER compare outcomes:
 - For color, appearance, sound or motion, use a real preview or clip. Inspect the result first. Give USER the result or the exact command.
 - For a simple value, name or message, use the text alone.
 
-Example: USER closed the document pane. A new plan is ready. Show the two supported screens if the difference matters. In one, chat stays full width and USER must open the plan. In the other, the plan opens beside a narrower chat.
+Show each question in chat with its own numbered list of options. Include any relevant condition in the question itself. Give the effect of each option.
 
-Ask “A new plan is ready after you closed the pane. Reopen it or leave it closed?” Ask about the message text separately. Omit internal names and size thresholds.
+Example: Sketch both layouts. Ask about the notification text separately. Omit internal names and size thresholds.
+
+> You closed the document pane. A new plan needs your review.
+>
+> Q1. Should a new plan reopen the pane after you close it?
+>
+> 1. **Reopen automatically.** The plan appears beside a narrower chat.
+> 2. **Leave closed.** Chat stays at full width. You open the plan yourself.
+>
+> I recommend 1 so you can see the plan before approval.
 
 ## Ask in rounds
 
-A round is one question or one group of questions. Number questions in sequence. Ask one question when a choice needs explanation, comparison or a disputed premise. Ask for permission or approval separately.
+A round is one question or one group of questions. Number questions in sequence. Ask one question when a choice needs a detailed explanation or a difficult comparison. Settle a disputed premise alone. Ask for permission or approval separately.
 
 Group only easy, independent choices. No answer may change or remove another question in the group. Ask at most three together, or fewer if the tool permits fewer. Three independent label preferences can share a round. A fourth waits.
 
-- When the harness permits a question tool, use it, also for open questions and approvals. In Claude Code, read [the provider rules](references/claude-code.md) first. Keep the dialog short. Give enough context and consequences to answer without the pane or a scroll through chat. Do not copy the full explanation.
-- Otherwise ask in chat with numbered choices. Accept free text. Example: `3: 1, 4: keep the old name`.
-- Give two to four real options or, for an open question, relevant suggestions. Put the recommendation first. Say when options can apply together. Allow multiple selections when appropriate. For permission, offer only available actions. Omit “Other” when the tool supplies a text field.
+In Claude Code, read [the provider rules](references/claude-code.md) first. Safety stops take priority. Follow any required escalation path instead of a direct question to USER.
+
+- Give two to four real options or, for an open question, relevant suggestions. Put the recommendation first. Say when options can apply together. Allow multiple selections when appropriate. For permission, offer only available actions.
+- For plan approval, show the plan first. Keep the [order of the available actions](references/feature-spec.md#ask-for-approval). State where the work would stop in both chat and the dialog.
+- Finish the tool calls that this round needs. Do not wait for unrelated work. [Explain the round in chat](#explain-in-chat). If a new fact changes a choice, correct the explanation and options before you ask.
+- When the harness permits a question tool, use it immediately after the explanation, also for open questions and approvals. Do not ask whether USER is ready. Do not insert another tool call or a report.
+- Otherwise, wait for an answer to the numbered choices in chat. Do not repeat the list. Accept free text. Example: `3: 1, 4: keep the old name`.
+- Use the same question, option labels, order and recommendation in chat and the dialog. In the dialog, do not repeat numbers or recommendation marks that the tool supplies. Do not add options for fields that the tool supplies.
+- Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane. Leave the full explanation in chat.
 - Respect the submission rules of the tool. Never require a partial submission. If the tool requires all answers, a correction can come in chat after dismissal. Do not assume that the tool sent any draft answers.
 
 ## Read the answers
@@ -72,7 +87,8 @@ Read the whole reply and all notes before you act. Accept numbers, labels, free 
 - **Question or objection.** Leave that choice open even with a selection. Answer fully in chat before another dialog. Explain what happens with a concrete example. A rephrased question gives no answer.
 - **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. For example, “never resume” removes both saved-tab choices. The answer “blue labels” still stands.
 - **Conflict.** A clear note can change a selection. State the change before dependent work. Ask if an answer could fit two questions or if an approval conflicts with a note.
-- **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent. After dismissal or an empty reply, name the open choice once and wait. Accept a chat reply. Reopen the dialog on request.
+- **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent.
+- **Decline or dismissal.** If USER declines or the tool says to stop, wait silently for USER. Otherwise, after dismissal or an empty reply, name the open choice once in chat. For plan approval, give the available actions in one numbered line instead. Wait for a chat reply. Reopen the dialog only if USER asks.
 - **Insufficient evidence.** If USER cannot judge, do not repeat the question. Seek better evidence. Report the supported conclusion and its sources. Do not infer permission.
 
 After each reply, check which open questions still apply before new ones. Reopen settled choices only for a correction or new evidence. Say what changed. Update only the affected decisions and their dependencies. Hold dependent work while a material choice remains open.
