@@ -38,6 +38,31 @@ const HOST_ROWS = 6;
 
 type EditorFrame = { start: number; end: number; above: string; below: string };
 
+function wrap(text: string, width: number, prefix = ""): string[] {
+  const pw = visibleWidth(prefix);
+  const lines = wrapTextWithAnsi(text, Math.max(1, width - pw));
+  return lines.map((l, i) => (i === 0 ? prefix : " ".repeat(pw)) + l);
+}
+
+export function pendingQuestion(q: Question, theme: Theme, width: number, rows: number): string[] {
+  const prompt = wrap(theme.style(q.question, { fg: "text", bold: true }), width, " ");
+  const hint = wrap(theme.fg("dim", "Send or clear your message to answer"), width, " ");
+  const height = Math.max(1, rows - hint.length);
+  const labels: string[] = [];
+  const detailed: string[] = [];
+  const options = [...q.options.map((o) => o.label), "Type something…", "Talk this through"];
+  options.forEach((label, i) => {
+    const lines = wrap(theme.fg("text", label), width, `  ${i + 1}. `);
+    labels.push(...lines);
+    detailed.push(...lines);
+    const description = q.options[i]?.description;
+    if (description) detailed.push(...wrap(theme.fg("muted", description), width, "     "));
+  });
+  const choices = prompt.length + detailed.length <= height ? detailed : labels;
+  const body = prompt.concat(choices).slice(0, height);
+  return [...body, ...hint].map((line) => truncateToWidth(line, width));
+}
+
 export function createQuestionUI(
   tui: TUI,
   theme: Theme,
@@ -110,12 +135,6 @@ export function createQuestionUI(
     for (let d = 1; d <= q.options.length + 2; d++) {
       if (matchesKey(data, String(d) as KeyId)) return act({ type: "pick", index: d - 1 });
     }
-  }
-
-  function wrap(text: string, width: number, prefix = ""): string[] {
-    const pw = visibleWidth(prefix);
-    const lines = wrapTextWithAnsi(text, Math.max(1, width - pw));
-    return lines.map((l, i) => (i === 0 ? prefix : " ".repeat(pw)) + l);
   }
 
   function tabBar(width: number): string {
