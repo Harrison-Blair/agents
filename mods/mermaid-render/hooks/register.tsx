@@ -126,13 +126,13 @@ const GUTTER = 2
 
 // The fences of this turn that already have a note for the model, by their source.
 const noted = new Set<string>()
-// The model streamed a mermaid fence in this turn. Claude Code asks for a fence as it opens only while it streams;
-// a fence of an older reply that is drawn again, at a new width, is not new.
-let isStreamed = false
+// The fences that opened in this turn and did not close yet. Claude Code asks for a fence as it opens only while it
+// streams, and then as it closes. A fence of an older reply that is drawn again, at a new width, is not new.
+let open = 0
 
-// Tells the model, once for each fence in a turn that streamed one, that a diagram of its reply shows as source, and why.
+// Tells the model, once for each fence in a turn, that a diagram of its reply shows as source, and why.
 async function note($: EngineInterface, source: string, reason: string) {
-  if (!isStreamed || noted.has(source)) return
+  if (noted.has(source)) return
   noted.add(source)
   const start = source.trim().split('\n')[0] ?? ''
   const text = `A Mermaid diagram of your reply did not draw in the terminal, so the person sees its source. Reason: ${reason.replace(/\.$/, '')}. The diagram starts with: ${start}`
@@ -422,12 +422,14 @@ export const register: Register = on => {
   on('ui.render', { component: 'CodeBlock', props: { language: 'mermaid' } }, async ($, e, next) => {
     const els = $.ui.resolve(e)
     if (!e.props.isClosed) {
-      isStreamed = true
+      open += 1
       return <els.Text dimColor>drawing…</els.Text>
     }
+    const isNew = open > 0
+    if (isNew) open -= 1
     const drawing = await drawingOf($, e.props.source, (e.viewport?.columns ?? 80) - GUTTER)
     if ('reason' in drawing) {
-      await note($, e.props.source, drawing.reason)
+      if (isNew) await note($, e.props.source, drawing.reason)
       return next(e)
     }
     return diagramOf(els, drawing.lines, drawing.styles)
@@ -436,7 +438,7 @@ export const register: Register = on => {
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
       noted.clear()
-      isStreamed = false
+      open = 0
     }
     return next(e)
   })

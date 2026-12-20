@@ -214,10 +214,17 @@ test('R10: a fence that does not draw adds one note for the model in each turn, 
   await $.turn.start({ text: 'again', turnId: 't2' })
   await draw(50)
   expect(notesOf(session)).toHaveLength(1)
-  // The new reply has the same fence.
+  // The new reply has another fence that fails. Then the old fence is drawn again at a new width.
+  await stream($)
+  const other = await $.ui.mount(block('flowchart TD\n X --> Y'))
+  await other.unmount()
+  await draw(60)
+  expect(notesOf(session).map(text => text.split('starts with: ')[1])).toEqual(['flowchart LR', 'flowchart TD'])
+  // The next reply has the same failed fence as the first.
+  await $.turn.start({ text: 'once more', turnId: 't3' })
   await stream($)
   await draw()
-  expect(notesOf(session)).toHaveLength(2)
+  expect(notesOf(session)).toHaveLength(3)
 })
 
 test('R10: the reason is the error of the script: the last line of a traceback, else the first line', async ($, on) => {
