@@ -40,7 +40,7 @@ Use the question to choose what to draw.
 
 For a plan with parts, use a `flowchart` of the parts and their order, or a `gantt` when the parts have dates.
 
-In a blocker diagram, draw an arrow only for a dependency. Put independent work on a separate line.
+In a blocker diagram, draw an arrow only for a dependency. Draw independent work with no arrow to or from the blocked chain, and give it no color.
 For a class diagram, use the identifiers from the code. Include each relevant method's argument names, argument types, and return type when declared.
 When explaining one class's API, keep parameter and return types in the signature. Draw another class box only when its relationship is part of the question.
 Distinguish implementation, inheritance, ownership, and use when the code establishes those relationships.
@@ -73,14 +73,14 @@ In a `flowchart`, color the elements that the answer is about. Leave the other e
   | Red | `#e5534b` | A blocker, a failure, or a removed part |
   | Green | `#3f9a45` | A done step, or a new part |
   | Blue | `#4184e4` | The subject of the answer |
-  | Orange | `#d97b2b` | A risk, or a step that waits |
+  | Orange | `#d97b2b` | A step that waits on a blocker |
   | Purple | `#986ee2` | The main path |
 
-- Set `stroke` for the border or the line, and `color` for the label. Do not set `fill`.
-- For a group of nodes, write `classDef name stroke:#e5534b,color:#e5534b` and `class A,B name`, or add `:::name` to a node.
-- For one node or one subgraph, write `style A stroke:#4184e4,color:#4184e4`. Style a subgraph with `style`, not `class`. Give each subgraph its own title.
+- Set only `stroke`: the border of a node or a subgraph, or the line of an edge. Do not set `color` or `fill`. A label in the theme color is readable on every theme.
+- For a group of nodes, write `classDef name stroke:#e5534b` and `class A,B name`, or add `:::name` to a node.
+- For one node or one subgraph, write `style A stroke:#4184e4`. Style a subgraph with `style`, not `class`. Give each subgraph its own title.
 - For one edge, write `linkStyle 2 stroke:#986ee2,stroke-width:3px`. Edges count from 0 in the order of the source.
-- Mark the main path with `==>`, with `linkStyle` on its edges, and with a class on its nodes.
+- Mark the main path with `==>`, with `linkStyle` on its edges, and with a class on its nodes. A short top-down edge draws only its arrowhead, so `==>` can look like `-->`. Also name the main path in a label or in the caption.
 - An edge label keeps the color of the theme.
 - Use color only together with a shape, a label, or `==>`. Codex, Pi, and some viewers do not draw color.
 

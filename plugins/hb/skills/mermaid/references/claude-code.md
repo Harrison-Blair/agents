@@ -9,7 +9,8 @@ The plugin draws a fence at the top level of a reply when the fence closes. It d
 The saved transcript keeps the Mermaid source.
 In a flowchart, the plugin draws the colors of `classDef`, `class`, `:::`, `style`, and `linkStyle`. In the other types, it uses only the colors of the theme.
 
-When a diagram does not draw, USER sees its source, and a note from `mermaid-render` gives the reason at your next request.
+When a diagram in a reply does not draw, USER sees its source, and a note from `mermaid-render` gives the reason at your next request.
+A diagram in a document of the pane of `sidecar` that does not draw also shows its source, but gives no note.
 Then use the plain-text format from the shared skill for the affected diagram, or split the diagram.
 
 ## Width
@@ -18,18 +19,20 @@ The bundled renderer, termaid 0.16.0, fits a wide drawing to the pane. It reduce
 It draws a `flowchart LR` that does not fit as `flowchart TD`.
 Claude Code shows the Mermaid source when the drawing is still wider than the pane.
 
-The examples in the renderer tests drew in these pane widths or more:
+The examples in the renderer tests needed these widths for the drawing.
+A reply needs 2 more columns. The body of the pane of `sidecar` needs 3 more columns.
 
-| Diagram | Minimum pane width in columns |
+| Diagram | Minimum drawing width in columns |
 | --- | --- |
-| `treemap-beta` | 62 |
-| `block-beta`, `gantt` | 42 |
-| `kanban` | 34 |
-| `treeView-beta` | 32 |
-| `journey` | 31 |
-| `architecture-beta` | 26 |
-| The other types | 22 |
+| `treemap-beta` | 60 |
+| `classDiagram` with one signature of 46 characters | 51 |
+| `block-beta`, `gantt` | 40 |
+| `kanban` | 32 |
+| `treeView-beta` | 30 |
+| `gitGraph`, `journey` | 29 |
+| `architecture-beta` | 24 |
+| The other types | 19 or less |
 
 The width of each type increases with the labels and the number of boxes.
-53 diagrams from earlier sessions all drew in a pane of 78 columns.
+53 diagrams from earlier sessions all drew in 76 columns.
 A flowchart box uses three rows, and one row is between two boxes. A top-down chain of five boxes used 19 rows.
