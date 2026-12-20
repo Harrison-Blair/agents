@@ -1,6 +1,6 @@
 {
   "name": "mermaid-render",
-  "description": "Draw Mermaid diagrams inline as Claude streams replies",
+  "description": "Draw Mermaid diagrams in color in replies and in the documents of other mods",
   "author": {
     "name": "Harrison Blair"
   },

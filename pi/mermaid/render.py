@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 vendor = Path(__file__).resolve().parents[2] / "mods/mermaid-render/vendor"
-sys.path.insert(0, str(vendor / "termaid-0.14.1-py3-none-any.whl"))
+sys.path.insert(0, str(vendor / "termaid-0.16.0-py3-none-any.whl"))
 
 from termaid import render
 from termaid.utils import display_width

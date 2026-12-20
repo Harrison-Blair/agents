@@ -2,8 +2,23 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-const SOURCE = 'Before.\n``` mermaid\nflowchart LR\n A --> B\n```\nAfter.'
-const SHOWN = 'Before.\n```\n A ──► B\n```\nAfter.'
+const DIAGRAM = 'flowchart LR\n A --> B'
+const SOURCE = `Before.\n\`\`\` mermaid\n${DIAGRAM}\n\`\`\`\nAfter.`
+// The styled lines that the script gives for DIAGRAM, and their text.
+const LINES = [
+  [{ text: '┌───┐ ', style: 'node' }],
+  [{ text: '│ A ├', style: 'node' }, { text: '►', style: 'arrow' }, { text: ' B', style: 'label' }],
+  [],
+  [{ text: '└───┘', style: 'node' }],
+]
+const ART = ['┌───┐ ', '│ A ├► B', ' ', '└───┘']
+
+function block(source: string, isClosed = true, columns = 80) {
+  return {
+    plugin: 'mermaid-render', surface: 'terminal', component: 'CodeBlock',
+    requestId: 'c1', props: { language: 'mermaid', source, isClosed }, viewport: { columns, rows: 24 },
+  } as const
+}
 
 function message(text: string) {
   return {
@@ -12,97 +27,97 @@ function message(text: string) {
   } as const
 }
 
+// Claude Code draws a code block that no hook answers as its source, and a reply as its text.
 function engine(on: On) {
+  on('ui.render', { component: 'CodeBlock' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{`source: ${e.props.source}`}</Text>
+  })
   on('ui.render', { component: 'AssistantMessage' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
     return <Text>{e.props.text}</Text>
   })
 }
 
-test('a transcript block renders at the viewport width, once across repaints', async ($, on) => {
-  const clock = mock.clock(on)
-  engine(on)
-  const calls: string[] = []
+type Run = { argv: readonly string[]; source: string; columns: number }
+
+// The script answers `answer` for each run, and each run is recorded.
+function script(on: On, answer: unknown = { lines: LINES }) {
+  const runs: Run[] = []
   on('process.run', (_, e) => {
-    calls.push(e.argv[0] ?? '')
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
-    expect(e.init?.env?.COLUMNS).toBe('80')
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: SHOWN } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
+    const { source, columns } = JSON.parse(e.init?.stdin ?? '{}')
+    runs.push({ argv: e.argv, source, columns })
+    return { value: { exitCode: 0, stdout: JSON.stringify(answer), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
+  return runs
+}
 
-  const ui = await $.ui.mount(message(SOURCE))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  await ui.unmount()
-  const reopened = await $.ui.mount({ ...message(SOURCE), requestId: 'reopen' })
-  expect((await reopened.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  expect(calls).toEqual(['python3'])
-  await reopened.unmount()
-})
+async function textsOf(ui: { drawn(): Promise<unknown> }) {
+  return elementsOf(await ui.drawn()).filter(element => element.type === 'Text').map(element => (element.children ?? []).join(''))
+}
 
-test('a drawing that MessageDisplay already replaced passes through', async ($, on) => {
-  const clock = mock.clock(on)
+test('R1: a closed mermaid fence shows the drawing of the script, one Text for each line, two columns narrower than the reply', async ($, on) => {
   engine(on)
-  let calls = 0
-  on('process.run', () => {
-    calls += 1
-    return { deny: 'unexpected process' }
-  })
-  const ui = await $.ui.mount(message(SHOWN))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  expect(calls).toBe(0)
+  const runs = script(on)
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual(ART)
+  expect(runs).toEqual([{ argv: ['python3', '-I', '-B', expect.stringMatching(/scripts\/display\.py$/)], source: DIAGRAM, columns: 78 }])
   await ui.unmount()
 })
 
-test('a machine without Python displays the transcript source', async ($, on) => {
-  const clock = mock.clock(on)
+test('R2: an open mermaid fence shows one dim line and starts no process', async ($, on) => {
   engine(on)
-  const calls: string[] = []
+  const runs = script(on)
+  const ui = await $.ui.mount(block('', false))
+  const line = await ui.find({ type: 'Text' })
+  expect(line?.text).toBe('drawing…')
+  expect(line?.props.dimColor).toBe(true)
+  expect(runs).toEqual([])
+  await ui.unmount()
+})
+
+test('R4: a new width draws the fence again at that width; a repaint at a width already drawn starts no process', async ($, on) => {
+  engine(on)
+  const runs = script(on)
+  for (const columns of [120, 60, 120]) {
+    const ui = await $.ui.mount(block(DIAGRAM, true, columns))
+    expect(await textsOf(ui)).toEqual(ART)
+    await ui.unmount()
+  }
+  expect(runs.map(run => run.columns)).toEqual([118, 58])
+})
+
+test('R6: a machine without Python shows the source', async ($, on) => {
+  engine(on)
+  const tried: string[] = []
   on('process.run', (_, e) => {
-    calls.push(e.argv[0] ?? '')
+    tried.push(e.argv[0] ?? '')
     return { deny: 'not installed' }
   })
-  const ui = await $.ui.mount(message(SOURCE))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(SOURCE)
-  expect(calls).toEqual(['python3', 'python'])
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
+  expect(tried).toEqual(['python3', 'python'])
   await ui.unmount()
 })
 
-test('a resized live drawing uses the original Mermaid and preserves surrounding prose', async ($, on) => {
-  const clock = mock.clock(on)
+test('R3: a diagram that the script cannot draw shows the source', async ($, on) => {
   engine(on)
-  const widths: string[] = []
-  on('process.run', (_, e) => {
-    const width = e.init?.env?.COLUMNS ?? ''
-    widths.push(width)
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: width === '80' ? SHOWN : SOURCE } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
-  })
-  await $.session.append({
-    door: 'response', uuid: 'm1', origin: { kind: 'model', model: 'fixture' },
-    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: SOURCE }] },
-  })
-  const wide = await $.ui.mount(message(SHOWN))
-  await clock.advance(1)
-  expect((await wide.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  await wide.unmount()
-  const narrow = await $.ui.mount({ ...message(SHOWN), viewport: { columns: 48, rows: 24 } })
-  await clock.advance(1)
-  expect((await narrow.find({ type: 'Text' }))?.text).toBe(SOURCE)
-  expect(widths).toEqual(['80', '48'])
-  await narrow.unmount()
-  const partial = SHOWN.slice(0, SHOWN.indexOf('After.'))
-  const stillStreaming = await $.ui.mount({ ...message(partial), viewport: { columns: 48, rows: 24 } })
-  expect((await stillStreaming.find({ type: 'Text' }))?.text).toBe(partial)
-  await stillStreaming.unmount()
+  script(on, { reason: 'the drawing needs 120 columns and 78 are available' })
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
+  await ui.unmount()
+})
+
+test('a fence of another language and a reply are not drawn by the mod', async ($, on) => {
+  engine(on)
+  const runs = script(on)
+  const code = await $.ui.mount({ ...block('print(1)'), props: { language: 'python', source: 'print(1)', isClosed: true } })
+  expect(await textsOf(code)).toEqual(['source: print(1)'])
+  await code.unmount()
+  const reply = await $.ui.mount(message(SOURCE))
+  expect(await textsOf(reply)).toEqual([SOURCE])
+  await reply.unmount()
+  expect(runs).toEqual([])
 })
 
 // A second mod that draws a document in its pane through the component.
@@ -131,21 +146,32 @@ function hostPane(surface: 'terminal' | 'desktop', text = SOURCE, bodyColumns = 
   } as const
 }
 
-test('another mod draws a document through the component, at its own width', { plugins: [HOST] }, async ($, on) => {
-  const clock = mock.clock(on)
-  const widths: string[] = []
-  on('process.run', (_, e) => {
-    widths.push(e.init?.env?.COLUMNS ?? '')
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: SHOWN } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
-  })
+test('another mod draws a document through the component: the text around a diagram, and the diagram at the width of the pane', { plugins: [HOST] }, async ($, on) => {
+  const runs = script(on)
   const ui = await $.ui.mount(hostPane('terminal'))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(SHOWN)
-  expect(widths).toEqual(['60'])
+  const tree = elementsOf(await ui.drawn())
+  const parts = tree.find(element => element.props?.rowGap === 1)?.children as Drawn[]
+  expect(parts.map(part => part.type === 'Markdown' ? part.props?.text : part.type)).toEqual(['Before.', 'Box', 'After.'])
+  expect(await textsOf(ui)).toEqual(ART)
+  expect(runs.map(({ source, columns }) => ({ source, columns }))).toEqual([{ source: DIAGRAM, columns: 60 }])
+  await ui.unmount()
+})
+
+test('the component draws an indented diagram with its indent, and a diagram that it cannot draw as its fence', { plugins: [HOST] }, async ($, on) => {
+  const runs = script(on, { reason: 'the diagram has no content' })
+  const fenced = '  ~~~mermaid\n  flowchart TD\n  ~~~'
+  const ui = await $.ui.mount(hostPane('terminal', `- Item.\n\n${fenced}`))
+  expect(elementsOf(await ui.drawn()).filter(element => element.type === 'Markdown').map(element => element.props?.text)).toEqual(['- Item.\n', fenced])
+  expect(runs.map(({ source, columns }) => ({ source, columns }))).toEqual([{ source: 'flowchart TD', columns: 58 }])
+  await ui.unmount()
+})
+
+test('a fence that does not close stays text of the document', { plugins: [HOST] }, async ($, on) => {
+  const runs = script(on)
+  const text = `Before.\n\`\`\`mermaid\n${DIAGRAM}`
+  const ui = await $.ui.mount(hostPane('terminal', text))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(text)
+  expect(runs).toEqual([])
   await ui.unmount()
 })
 
@@ -470,22 +496,14 @@ test('a table with no body row ends with the bottom rule after its header', { pl
 })
 
 test('a table, a diagram, and a table in a code block keep the text around them', { plugins: [HOST] }, async ($, on) => {
-  const clock = mock.clock(on)
+  script(on)
   const fenced = '~~~text\n| Key | Value |\n| --- | --- |\n| one | two |\n~~~'
-  const diagram = `Between.\n\n${SOURCE}\n\n${fenced}\n\nAfter.`
-  on('process.run', (_, e) => {
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(`\n${diagram}`)
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: 'drawn' } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
-  })
-  const ui = await $.ui.mount(hostPane('terminal', `Before.\n\n${TABLE}\n\n${diagram}`, 52))
-  await clock.advance(1)
+  const ui = await $.ui.mount(hostPane('terminal', `Before.\n\n${TABLE}\n\nBetween.\n\n${SOURCE}\n\n${fenced}\n\nAfter.`, 52))
   const tree = elementsOf(await ui.drawn())
   // Each Markdown drops its outer empty lines. One empty line is between the parts.
   const parts = tree.find(element => element.props?.rowGap === 1)?.children as Drawn[]
-  expect(parts.map(part => (part.type === 'Markdown' ? part.props?.text : part.type))).toEqual(['Before.\n', 'Box', 'drawn'])
+  expect(parts.map(part => (part.type === 'Markdown' ? part.props?.text : part.type)))
+    .toEqual(['Before.\n', 'Box', '\nBetween.\n\nBefore.', 'Box', `After.\n\n${fenced}\n\nAfter.`])
   await ui.unmount()
 })
 

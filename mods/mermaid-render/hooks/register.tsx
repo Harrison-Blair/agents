@@ -1,23 +1,23 @@
-import type { EngineInterface, Register } from 'claude-code'
+import type { Elements, EngineInterface, Register } from 'claude-code'
 
-// A resumed session loads the original Markdown from the transcript. The
-// MessageDisplay hook only sees new output, so render that Markdown again.
-async function renderTranscript($: EngineInterface, text: string, columns: number) {
+// A run of the characters of one line of a drawing, and its role (see `termaid.render_styled`).
+type Chunk = { text: string; style: string }
+// The lines of a drawing, or why the diagram cannot be drawn.
+type Drawing = { lines: Chunk[][] } | { reason: string }
+
+// The drawing of `source` in `columns` columns, from the bundled renderer. Undefined when no Python 3.9 or later
+// runs the script, or the script fails: the source then shows.
+async function render($: EngineInterface, source: string, columns: number): Promise<Drawing | undefined> {
   const script = `${$.plugin.root}/scripts/display.py`
-  const stdin = JSON.stringify({ hook_event_name: 'MessageDisplay', delta: text, final: true })
+  const stdin = JSON.stringify({ source, columns })
   for (const python of ['python3', 'python']) {
-    const result = await $.process.run([python, '-I', '-B', script], {
-      stdin, env: { COLUMNS: String(columns) }, timeoutMs: 10_000,
-    }).catch(() => undefined)
+    const result = await $.process.run([python, '-I', '-B', script], { stdin, timeoutMs: 10_000 }).catch(() => undefined)
     if (!result || result.exitCode !== 0 || result.isStdoutTruncated) continue
-    if (!result.stdout.trim()) return text
-    const output = JSON.parse(result.stdout).hookSpecificOutput?.displayContent
-    return typeof output === 'string' ? output : text
+    return JSON.parse(result.stdout) as Drawing
   }
-  return text
+  return undefined
 }
 
-// Share the fitted drawing between live repaints and transcript replay.
 function cacheId(text: string, columns: number) {
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i++) {
@@ -26,30 +26,30 @@ function cacheId(text: string, columns: number) {
   return `${hash >>> 0}-${text.length}-${columns}`
 }
 
-const pending = new Set<string>()
+// Each source and width is drawn once: Claude Code asks again for a repaint, a new width, and the pane of another mod.
+const drawings = new Map<string, Promise<Drawing | undefined>>()
 
-const mermaidFence = /^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid\b/im
-
-// Every repaint of a width shares the same pending render. Show the readable
-// source while a newly narrowed view waits for its fitted drawing.
-async function displayAt($: EngineInterface, text: string, columns: number) {
-  const id = cacheId(text, columns)
-  const key = { plugin: 'mermaid-render', key: 'messages', id } as const
-  const cached = (await $.state.get(key)).value
-  if (cached?.source === text) return cached.display
-  if (!pending.has(id)) {
-    pending.add(id)
-    $.clock.after(0, async () => {
-      try {
-        const display = await renderTranscript($, text, columns).catch(() => text)
-        await $.state.set(key, { source: text, display })
-      } finally {
-        pending.delete(id)
-      }
-    })
+function drawingOf($: EngineInterface, source: string, columns: number) {
+  const id = cacheId(source, columns)
+  let drawing = drawings.get(id)
+  if (!drawing) {
+    drawing = render($, source, columns)
+    drawings.set(id, drawing)
   }
-  return text
+  return drawing
 }
+
+// A drawing as one Text for each line. An empty line is one space, so that it keeps its row.
+function diagramOf({ Box, Text }: Pick<Elements['terminal'], 'Box' | 'Text'>, lines: Chunk[][], key?: string) {
+  return (
+    <Box key={key} flexDirection="column" flexShrink={0}>
+      {lines.map((line, row) => <Text key={String(row)}>{line.map(chunk => chunk.text).join('') || ' '}</Text>)}
+    </Box>
+  )
+}
+
+// The columns of a reply that are left of its text: the bullet and the space after it.
+const GUTTER = 2
 
 // A fence is 3 or more backticks or tildes after any indent. It closes only at a line of any indent, then only the
 // character of the fence, at least as many as the fence has, then only blank characters.
@@ -231,13 +231,21 @@ function widthsOf(names: string[], rows: string[][], columns: number) {
   return widths
 }
 
-type Part = { text: string } | { names: string[]; rows: string[][]; widths: number[] } | { level: number; title: string; isTight: boolean }
+type Part =
+  | { text: string }
+  | { names: string[]; rows: string[][]; widths: number[] }
+  | { level: number; title: string; isTight: boolean }
+  | { source: string; indent: number; fenced: string }
+
+// A fence whose info string starts with the word `mermaid`, and its indent.
+const mermaidFence = /^([ \t]*)(?:`{3,}|~{3,})[ \t]*mermaid\b/i
 
 // The text parts, the tables and the headings of a document. Claude Code draws a table for the width of the
 // terminal, also in a pane that is narrower, so the mod draws each table that fits in `columns`.
 // A table that cannot fit becomes one list for each row in its text part. A table in a code block
 // does not change. A heading outside a code block is a part, so that it has the style of its level.
 // A heading directly below a line of text that is not in a quote is tight: Claude Code draws no empty row between them.
+// A closed `mermaid` fence is a part of its own, a diagram.
 function partsOf(text: string, columns: number) {
   const lines = text.split(/\r?\n/)
   const parts: Part[] = []
@@ -247,17 +255,31 @@ function partsOf(text: string, columns: number) {
     out = []
   }
   let open = ''
+  // Where the lines of an open `mermaid` fence start in `out`, and its indent.
+  let diagram: { start: number; indent: number } | undefined
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? ''
     const mark = fence.exec(line)?.[1]
     if (open) {
       const close = /^\s*(`+|~+)\s*$/.exec(line)?.[1]
-      if (close && close[0] === open[0] && close.length >= open.length) open = ''
       out.push(line)
+      if (close && close[0] === open[0] && close.length >= open.length) {
+        open = ''
+        if (diagram) {
+          const { start, indent } = diagram
+          const held = out.splice(start)
+          endText()
+          const source = held.slice(1, -1).map(one => one.replace(new RegExp(`^[ \\t]{0,${indent}}`), '')).join('\n')
+          parts.push({ source, indent, fenced: held.join('\n') })
+          diagram = undefined
+        }
+      }
       continue
     }
     if (mark) {
       open = mark
+      const indent = mermaidFence.exec(line)?.[1]
+      if (indent !== undefined) diagram = { start: out.length, indent: indent.length }
       out.push(line)
       continue
     }
@@ -307,32 +329,14 @@ function ruleOf(widths: number[], marks: string) {
 }
 
 export const register: Register = on => {
-  // A live row keeps MessageDisplay's drawing, even after a resize. The
-  // response append and its terminal row share the same transcript UUID.
-  const live = new Map<string, { source: string; columns?: number }>()
-  on('session.append', { door: 'response' }, (_, e, next) => {
-    for (const block of e.message.content) {
-      if (block.type === 'text' && typeof block.text === 'string' && mermaidFence.test(block.text)) {
-        live.set(e.uuid, { source: block.text })
-      }
-    }
-    return next(e)
-  })
-  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (e.surface !== 'terminal') return next(e)
-    const columns = e.viewport?.columns ?? 80
-    let { text } = e.props
-    const original = live.get(e.requestId)
-    if (original && text !== original.source) {
-      original.columns ??= columns
-      const previous = await displayAt($, original.source, original.columns)
-      // Restore only an exact projection of the stored source. Claude can
-      // filter text or still be streaming the response.
-      if (columns !== original.columns && previous === text) text = original.source
-    }
-    if (!mermaidFence.test(text)) return next(e)
-    const display = await displayAt($, text, columns)
-    return next({ ...e, props: { ...e.props, text: display } })
+  // Claude Code asks for a top-level fence of a reply when it opens and when it closes, and again at a new width.
+  // While it streams, one dim line holds the source back. A fence that cannot be drawn shows its source.
+  on('ui.render', { component: 'CodeBlock', props: { language: 'mermaid' } }, async ($, e, next) => {
+    const els = $.ui.resolve(e)
+    if (!e.props.isClosed) return <els.Text dimColor>drawing…</els.Text>
+    const drawing = await drawingOf($, e.props.source, (e.viewport?.columns ?? 80) - GUTTER)
+    if (!drawing || 'reason' in drawing) return next(e)
+    return diagramOf(els, drawing.lines)
   })
   // Another mod draws a Markdown document through this component, so that
   // each Mermaid block has one renderer. `columns` is the width it draws into.
@@ -393,9 +397,13 @@ export const register: Register = on => {
           </Box>
         )
       }
+      if ('source' in part) {
+        const drawing = await drawingOf($, part.source, columns - part.indent)
+        if (!drawing || 'reason' in drawing) return <Markdown key={`${id}${at}`} text={part.fenced} />
+        return <Box key={`${id}${at}`} marginLeft={part.indent}>{diagramOf({ Box, Text }, drawing.lines)}</Box>
+      }
       if (!('text' in part)) return table(part, `${id}${at}`)
-      const isDrawn = mermaidFence.test(part.text)
-      return <Markdown key={`${id}${at}`} text={isDrawn ? await displayAt($, part.text, columns) : part.text} />
+      return <Markdown key={`${id}${at}`} text={part.text} />
     }))
     // Each part drops its outer empty lines, so one empty line is between the parts. A tight heading has none above it.
     return <Box flexDirection="column" rowGap={1}>{parts}</Box>
