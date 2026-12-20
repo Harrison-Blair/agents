@@ -11,18 +11,25 @@ type Drawing = { lines: Chunk[][]; styles: Styles } | { reason: string }
 
 // The drawing of `source` in `columns` columns, from the bundled renderer. Undefined when no Python 3.9 or later
 // runs the script, or the script fails: the source then shows.
-// The drawing of the script, or the first line of its error. Undefined when no Python runs it.
-async function render($: EngineInterface, source: string, columns: number): Promise<Drawing | undefined> {
+// The line of an error that says what went wrong: the last line of a Python traceback, else the first line.
+function errorLine(text: string) {
+  const lines = text.trim().split('\n')
+  return (lines[0]?.startsWith('Traceback') ? lines.at(-1) : lines[0])?.trim() ?? ''
+}
+
+// The drawing of the script, or the error of the first interpreter that failed: Python 3 can be `python3` or `python`.
+async function render($: EngineInterface, source: string, columns: number): Promise<Drawing> {
   const script = `${$.plugin.root}/scripts/display.py`
   const stdin = JSON.stringify({ source, columns })
   let error: string | undefined
   for (const python of ['python3', 'python']) {
-    const result = await $.process.run([python, '-I', '-B', script], { stdin, timeoutMs: 10_000 }).catch(() => undefined)
+    const result = await $.process.run([python, '-I', '-B', script], { stdin, timeoutMs: 10_000 })
+      .catch((failure: unknown) => { error ??= errorLine(`${python}: ${failure instanceof Error ? failure.message : String(failure)}`) })
     if (!result) continue
     if (result.exitCode === 0 && !result.isStdoutTruncated) return JSON.parse(result.stdout) as Drawing
-    error ??= result.stderr.trim().split('\n').at(-1) || `the renderer stopped with exit code ${result.exitCode}`
+    error ??= errorLine(result.stderr) || `${python} stopped with exit code ${result.exitCode}`
   }
-  return error === undefined ? undefined : { reason: error }
+  return { reason: error ?? 'no Python ran the renderer' }
 }
 
 function cacheId(text: string, columns: number) {
@@ -34,7 +41,7 @@ function cacheId(text: string, columns: number) {
 }
 
 // Each source and width is drawn once: Claude Code asks again for a repaint, a new width, and the pane of another mod.
-const drawings = new Map<string, Promise<Drawing | undefined>>()
+const drawings = new Map<string, Promise<Drawing>>()
 
 function drawingOf($: EngineInterface, source: string, columns: number) {
   const id = cacheId(source, columns)
@@ -119,10 +126,13 @@ const GUTTER = 2
 
 // The fences of this turn that already have a note for the model, by their source.
 const noted = new Set<string>()
+// The model streamed a mermaid fence in this turn. Claude Code asks for a fence as it opens only while it streams;
+// a fence of an older reply that is drawn again, at a new width, is not new.
+let isStreamed = false
 
-// Tells the model, once for each fence in a turn, that a diagram of its reply shows as source, and why.
+// Tells the model, once for each fence in a turn that streamed one, that a diagram of its reply shows as source, and why.
 async function note($: EngineInterface, source: string, reason: string) {
-  if (noted.has(source)) return
+  if (!isStreamed || noted.has(source)) return
   noted.add(source)
   const start = source.trim().split('\n')[0] ?? ''
   const text = `A Mermaid diagram of your reply did not draw in the terminal, so the person sees its source. Reason: ${reason.replace(/\.$/, '')}. The diagram starts with: ${start}`
@@ -411,17 +421,23 @@ export const register: Register = on => {
   // While it streams, one dim line holds the source back. A fence that cannot be drawn shows its source.
   on('ui.render', { component: 'CodeBlock', props: { language: 'mermaid' } }, async ($, e, next) => {
     const els = $.ui.resolve(e)
-    if (!e.props.isClosed) return <els.Text dimColor>drawing…</els.Text>
+    if (!e.props.isClosed) {
+      isStreamed = true
+      return <els.Text dimColor>drawing…</els.Text>
+    }
     const drawing = await drawingOf($, e.props.source, (e.viewport?.columns ?? 80) - GUTTER)
-    if (!drawing) return next(e)
     if ('reason' in drawing) {
       await note($, e.props.source, drawing.reason)
       return next(e)
     }
     return diagramOf(els, drawing.lines, drawing.styles)
   })
+  // A turn of the main loop starts over. A subagent's turn is part of the main turn.
   on('turn.start', ($, e, next) => {
-    noted.clear()
+    if (e.agentId === undefined) {
+      noted.clear()
+      isStreamed = false
+    }
     return next(e)
   })
   // Another mod draws a Markdown document through this component, so that
@@ -485,7 +501,7 @@ export const register: Register = on => {
       }
       if ('source' in part) {
         const drawing = await drawingOf($, part.source, columns - part.indent)
-        if (!drawing || 'reason' in drawing) return <Markdown key={`${id}${at}`} text={part.fenced} />
+        if ('reason' in drawing) return <Markdown key={`${id}${at}`} text={part.fenced} />
         return <Box key={`${id}${at}`} marginLeft={part.indent}>{diagramOf({ Box, Text }, drawing.lines, drawing.styles)}</Box>
       }
       if (!('text' in part)) return table(part, `${id}${at}`)

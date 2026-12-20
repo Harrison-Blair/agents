@@ -100,7 +100,7 @@ test('R4: a new width draws the fence again at that width; a repaint at a width 
   expect(runs.map(run => run.columns)).toEqual([118, 58])
 })
 
-test('R6: a machine without Python shows the source and adds no note', async ($, on) => {
+test('R6: a machine without Python shows the source, and the note gives the error of python3', async ($, on) => {
   engine(on)
   const session = mock.session(on)
   const tried: string[] = []
@@ -111,8 +111,10 @@ test('R6: a machine without Python shows the source and adds no note', async ($,
   const ui = await $.ui.mount(block(DIAGRAM))
   expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
   expect(tried).toEqual(['python3', 'python'])
-  expect(session.appended()).toEqual([])
   await ui.unmount()
+  await stream($)
+  await (await $.ui.mount(block(DIAGRAM))).unmount()
+  expect(notesOf(session)).toEqual([expect.stringContaining('Reason: python3: ')])
 })
 
 test('R3: a diagram that the script cannot draw shows the source', async ($, on) => {
@@ -181,44 +183,68 @@ test('R8a: the colors of the diagram replace the theme colors of their keys; an 
   await ui.unmount()
 })
 
+// The model streams a mermaid fence: Claude Code asks for it as it opens.
+async function stream($: Engine) {
+  const open = await $.ui.mount(block('', false))
+  await open.unmount()
+}
+
+// The text of each note for the model.
+function notesOf(session: ReturnType<typeof mock.session>) {
+  return session.appended().map(row => row.message.content.map(block => ('text' in block ? block.text : '')).join(''))
+}
+
 test('R10: a fence that does not draw adds one note for the model in each turn, with the reason', async ($, on) => {
   engine(on)
   script(on, { reason: 'the drawing needs 120 columns and 78 are available.' })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   const session = mock.session(on)
-  const notes = () => session.appended().map(row => row.message.content.map(block => ('text' in block ? block.text : '')).join(''))
-  for (const columns of [80, 80, 60]) {
-    const ui = await $.ui.mount(block(DIAGRAM, true, columns))
-    await ui.unmount()
-  }
-  expect(notes()).toEqual([
+  const draw = async (columns = 80) => (await $.ui.mount(block(DIAGRAM, true, columns))).unmount()
+  await stream($)
+  for (const columns of [80, 80, 60]) await draw(columns)
+  expect(notesOf(session)).toEqual([
     'A Mermaid diagram of your reply did not draw in the terminal, so the person sees its source. '
       + 'Reason: the drawing needs 120 columns and 78 are available. The diagram starts with: flowchart LR',
   ])
+  // A subagent's turn is part of the main turn.
+  await $.turn.start({ text: 'task', turnId: 't1', agentId: 'a1' })
+  await draw(70)
+  expect(notesOf(session)).toHaveLength(1)
+  // In a new turn, the old reply is drawn again at a new width: it is not new.
   await $.turn.start({ text: 'again', turnId: 't2' })
-  const ui = await $.ui.mount(block(DIAGRAM))
-  await ui.unmount()
-  expect(notes()).toHaveLength(2)
+  await draw(50)
+  expect(notesOf(session)).toHaveLength(1)
+  // The new reply has the same fence.
+  await stream($)
+  await draw()
+  expect(notesOf(session)).toHaveLength(2)
 })
 
-test('R10: the last line of an error of the script is the reason of the note', async ($, on) => {
+test('R10: the reason is the error of the script: the last line of a traceback, else the first line', async ($, on) => {
   engine(on)
-  on('process.run', (_, e) => ({
-    value: e.argv[0] === 'python3'
-      ? { exitCode: 1, stdout: '', stderr: 'Traceback (most recent call last):\n  File "display.py"\nValueError: bad input\n', isStdoutTruncated: false, isStderrTruncated: false }
-      : { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
+  // The first diagram gives a traceback, the second the help of a Python version manager.
+  const traceback = 'Traceback (most recent call last):\n  File "display.py"\nValueError: bad input\n'
+  const manager = 'pyenv: python3: command not found\n\nThe python3 command exists in these versions:\n'
+  on('process.run', (_, e) => {
+    const stderr = JSON.parse(e.init?.stdin ?? '{}').source === DIAGRAM ? traceback : manager
+    return { value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   const session = mock.session(on)
+  await stream($)
   const ui = await $.ui.mount(block(DIAGRAM))
   expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
   await ui.unmount()
-  expect(session.appended().map(row => JSON.stringify(row.message.content))).toEqual([expect.stringContaining('Reason: ValueError: bad input.')])
+  await stream($)
+  const other = await $.ui.mount(block('flowchart TD\n X --> Y'))
+  await other.unmount()
+  expect(notesOf(session).map(text => /Reason: (.*)\. The diagram/.exec(text)?.[1])).toEqual(['ValueError: bad input', 'pyenv: python3: command not found'])
 })
 
 test('R10: a drawn fence adds no note', async ($, on) => {
   engine(on)
   const session = mock.session(on)
   script(on)
+  await stream($)
   const drawn = await $.ui.mount(block(DIAGRAM))
   await drawn.unmount()
   expect(session.appended()).toEqual([])
