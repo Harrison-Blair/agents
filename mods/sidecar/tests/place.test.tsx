@@ -372,6 +372,25 @@ test('R29: the parts of a document together are its text, each part has its own 
   await ui.unmount()
 })
 
+test('each ruler is in the empty column left of the text, so that no ruler lies over the first column of the text', async ($, on) => {
+  // Claude Code does not draw the text under the region of a Client again while the document moves: the first column
+  // of the text kept characters of other rows. The document Box has one empty column on the left, and the text is
+  // right of it. The ruler of the pane and the ruler of each part are in that column.
+  engine(on, { [NOTES]: GUIDE, [PLAN]: TABLE_PLAN })
+  const ui = await $.ui.mount(pane(60))
+  const place = (box: Drawn | undefined) => [box?.props?.position, box?.props?.left, box?.props?.width]
+  for (const [path, title] of [[NOTES, 'Guide'], [PLAN, 'Plan: demo']] as const) {
+    await show($, path, title)
+    const { document } = await partsOf(ui)
+    expect(document?.props?.paddingLeft).toBe(1)
+    expect(place(document?.children?.at(-1))).toEqual(['absolute', 0, 1])
+    const rulers = (await partBoxes(ui)).map(one => one.children?.at(-1))
+    expect(rulers.length).toBeGreaterThan(1)
+    for (const ruler of rulers) expect(place(ruler)).toEqual(['absolute', -1, 1])
+  }
+  await ui.unmount()
+})
+
 test('R29: a heading below a quote has an empty row above it; text before the first heading is a part; a blank start is no part', async ($, on) => {
   const files: Record<string, string> = { [NOTES]: '> Quote.\n## A\nText.\n  > not first\n## B' }
   engine(on, files)

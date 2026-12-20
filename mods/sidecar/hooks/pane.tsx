@@ -308,6 +308,8 @@ function sectionPieces(lines: string[], offset: number, above: number, draw: (te
 // are the rows of one drawing of the whole text: mermaid-render has one empty row between two parts, and none above a tight
 // heading. Claude Code refuses two parts with the same key in one tree, so each text has its own `id`: mermaid-render
 // starts the key of each part with it. The parts of the drawing go to `drawn.parts`.
+// The ruler of each part is in the empty column left of the text, with the ruler of the pane. Claude Code does not draw
+// the text under the region of a Client again while the document moves, so a ruler over the text kept old characters.
 async function documentOf($: EngineInterface, els: Elements['terminal'], path: string, title: string, text: string, width: number) {
   const { Box, Client } = els
   const draw = (part: string, id: string) =>
@@ -331,7 +333,7 @@ async function documentOf($: EngineInterface, els: Elements['terminal'], path: s
       {pieces.map((one, at) => (
         <Box key={`part ${at}`} flexDirection="column" marginTop={one.gap}>
           {bodies[at]}
-          <Box position="absolute" top={0} bottom={0} left={0} width={1}>
+          <Box position="absolute" top={0} bottom={0} left={-1} width={1}>
             <Client key={(drawn.parts[at] as { key: string }).key} module="./ruler.tsx" width={1} height="100%" />
           </Box>
         </Box>
