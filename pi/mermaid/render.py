@@ -3,9 +3,10 @@ import re
 import sys
 from pathlib import Path
 
-vendor = Path(__file__).resolve().parents[2] / "mods/mermaid-render/vendor"
-sys.path.insert(0, str(vendor / "termaid-0.16.0-py3-none-any.whl"))
+# The script of the Claude Code mod draws the diagram, so that both harnesses draw it alike.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mods/mermaid-render/scripts"))
 
+import display as shared
 from termaid import render
 from termaid.utils import display_width
 
@@ -16,15 +17,15 @@ def code_span(text):
 
 
 def display(source, width):
-    art = render(source).strip("\n")
-    lines = art.splitlines()
-    if max(map(display_width, lines), default=0) <= width - 2:
+    drawing = shared.display(source, width - 2)
+    if "lines" in drawing:
+        art = shared.text_of(drawing).strip("\n")
         fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", art)), default=0))
         return f"{fence}text\n{art}\n{fence}"
 
     # Open the sides of a single class box to give long signatures the full row.
     # Keep multi-class layouts with relationship arrows in Pi's native renderer.
-    rows = [line.strip() for line in lines if line.strip()]
+    rows = [line.strip() for line in render(source, gap=shared.GAP).splitlines() if line.strip()]
     if not (source.lstrip().startswith("classDiagram") and len(rows) >= 3
             and re.fullmatch("┌─+┐", rows[0]) and re.fullmatch("└─+┘", rows[-1])
             and all(re.fullmatch("│[^│]*│|├─+┤", row) for row in rows[1:-1])):

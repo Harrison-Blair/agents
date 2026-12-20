@@ -36,3 +36,10 @@ test("incomplete input, literal Markdown examples and user messages pass through
   assert.equal(screen(example, 80), example);
   assert.equal(screen(git, 80, "user"), git);
 });
+
+test("a class diagram that draws nothing keeps its source, and boxes have one row between them", () => {
+  const broken = "```mermaid\nclassDiagram\n class {\n```";
+  assert.equal(screen(broken, 80), broken);
+  const pair = screen("```mermaid\nclassDiagram\n User --> Account\n```", 80).split("\n");
+  assert.deepEqual(pair.slice(pair.findIndex(line => line.includes("User")) + 2, -1).map(line => line.trim()).slice(0, 3), ["│", "▼", "┌──────────────┐"]);
+});
