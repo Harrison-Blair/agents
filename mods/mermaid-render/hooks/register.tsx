@@ -5,7 +5,7 @@ type Chunk = { text: string; style: string }
 // How a run of a drawing looks: a theme key or a hex color, bold, dim, and a background.
 type Look = { color?: string; bold?: boolean; dimColor?: boolean; italic?: boolean; backgroundColor?: string }
 // The colors that the diagram sets with its `classDef`, `class`, `style` and `linkStyle` lines, by style key.
-type Styles = Record<string, { color?: string; bold?: boolean; dim?: boolean; background?: string }>
+type Styles = Record<string, { color?: string; bold?: boolean; background?: string }>
 // The lines of a drawing and the colors of the diagram, or why the diagram cannot be drawn.
 type Drawing = { lines: Chunk[][]; styles: Styles } | { reason: string }
 
@@ -58,7 +58,11 @@ const ROLES: Record<string, Look> = {
 // The colors of the sections of a chart (gantt, pie, kanban, xychart and others), in turn.
 const SECTIONS = ['suggestion', 'claude', 'success', 'warning', 'remember', 'merged']
 // The heavy lines of a `==>` edge: the main path of a diagram.
-const HEAVY = /([━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+)/
+const HEAVY = /^[━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+$/
+// The arrowheads and ends of a link. termaid gives them the key of a link that the diagram styles.
+const HEADS = /^[►◄▼▲○×]+$/
+// The runs of a link: heavy lines, heads, and the other characters.
+const LINK_RUNS = /([━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+|[►◄▼▲○×]+)/
 
 // The role under a key that the diagram styles: a class or a style of a node, of a subgraph, or of a link.
 function roleOf(key: string) {
@@ -80,17 +84,17 @@ function lookOf(key: string, styles: Styles): Look {
     ...role,
     ...(own.color ? { color: own.color } : {}),
     ...(own.bold ? { bold: true } : {}),
-    ...(own.dim ? { dimColor: true } : {}),
     ...(own.background ? { backgroundColor: own.background } : {}),
   }
 }
 
-// The runs of one chunk: the heavy lines of an edge that the diagram does not color take the accent.
+// The runs of one chunk. In a link that the diagram does not color, the heavy lines of a `==>` edge take the accent
+// and the heads keep the color of an arrowhead.
 function runsOf(chunk: Chunk, styles: Styles): [string, Look][] {
   const look = lookOf(chunk.style, styles)
   if (roleOf(chunk.style) !== 'edge' || styles[chunk.style]?.color) return [[chunk.text, look]]
-  // Split with a group keeps the heavy runs, at the odd places.
-  return chunk.text.split(HEAVY).map((text, at): [string, Look] => [text, at % 2 ? { ...look, color: 'suggestion' } : look]).filter(([text]) => text)
+  return chunk.text.split(LINK_RUNS).filter(Boolean).map((text): [string, Look] =>
+    [text, HEAVY.test(text) ? { ...look, color: 'suggestion' } : HEADS.test(text) ? { ...look, color: ROLES.arrow?.color } : look])
 }
 
 // A drawing as one Text for each line, with a Text for each run of one look. An empty line is one space,

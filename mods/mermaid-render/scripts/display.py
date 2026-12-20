@@ -44,12 +44,14 @@ def fitted(source, columns):
 HEX = re.compile(r"#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})")
 
 
-# A CSS color as `#rrggbb`: hex or a CSS color name. Anything else is no color.
+# A CSS color as `#rrggbb`: hex or a CSS color name. Anything else, and a transparent hex color, is no color.
 def hex_of(value):
     value = (value or "").replace("!important", "").strip().lower()
     digits = HEX.fullmatch(value)
     if digits:
         digits = digits.group(1)
+        if len(digits) in (4, 8) and set(digits[len(digits) // 4 * 3:]) == {"0"}:
+            return None
         return "#" + ("".join(c * 2 for c in digits[:3]) if len(digits) <= 4 else digits[:6])
     return "#" + CSS_COLORS[value] if value in CSS_COLORS else None
 
@@ -68,10 +70,9 @@ def style_of(graph, key):
     if part:
         style = {"color": hex_of(props.get("color"))}
     else:
-        style = {"color": hex_of(props.get("stroke") or props.get("color"))}
+        style = {"color": hex_of(props.get("stroke"))}
         width = (props.get("stroke-width") or "").replace("px", "").strip()
         style["bold"] = width not in ("", "0", "1")
-        style["dim"] = bool(props.get("stroke-dasharray"))
     if kind != "subgraphstyle" and kind != "linkstyle":
         style["background"] = hex_of(props.get("fill") or props.get("background-color") or props.get("background"))
     return {name: value for name, value in style.items() if value}

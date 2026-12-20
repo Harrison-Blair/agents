@@ -145,6 +145,19 @@ class MermaidDisplayTests(unittest.TestCase):
         drawing = display("flowchart TD\n subgraph S[Stage]\n A\n end\n style S stroke:green,color:#fff,fill:#000")
         self.assertEqual(drawing["styles"], {"subgraphstyle:S": {"color": "#008000"}, "subgraphstyle:S:text": {"color": "#ffffff"}})
 
+    def test_a_class_statement_colors_the_label_only_where_it_sets_only_color(self):
+        drawing = display("flowchart TD\n A --> B\n classDef hot color:red\n class A hot")
+        self.assertEqual(drawing["styles"], {"class:hot:text": {"color": "#ff0000"}})
+
+    def test_a_link_style_with_no_color_only_makes_the_second_link_bold(self):
+        drawing = display("flowchart TD\n A --> B --> C\n linkStyle 1 stroke-width:3px,stroke-dasharray:3")
+        self.assertEqual(drawing["styles"], {"linkstyle:1": {"bold": True}})
+        self.assertEqual([chunk["style"] for line in drawing["lines"] for chunk in line if chunk["text"] == "▼"], ["arrow", "linkstyle:1"])
+
+    def test_a_transparent_fill_is_no_background(self):
+        drawing = display("flowchart TD\n A[Build] --> B\n style A fill:#00000000,stroke:#0000ff")
+        self.assertEqual(drawing["styles"], {"nodestyle:A": {"color": "#0000ff"}})
+
     def test_a_turned_flowchart_keeps_its_colors(self):
         source = "flowchart LR\n A[Plan] --> B[Build] --> C[Test] --> D[Ship] --> E[Watch]\n style E stroke:#e5534b"
         self.assertEqual(display(source, 30)["styles"], {"nodestyle:E": {"color": "#e5534b"}})

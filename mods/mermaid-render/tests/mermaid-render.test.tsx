@@ -152,28 +152,29 @@ test('R8: each role of a drawing has its theme color; the heavy line of a `==>` 
   await ui.unmount()
 })
 
-test('R8a: the colors of the diagram replace the theme colors of their keys, and an edge label keeps its theme color', async ($, on) => {
+test('R8a: the colors of the diagram replace the theme colors of their keys; an edge label and a link with no color keep their theme colors', async ($, on) => {
   engine(on)
   script(on, {
     lines: [[
       { text: '┌─┐', style: 'nodestyle:A' }, { text: 'Build', style: 'nodestyle:A:text' }, { text: '━', style: 'linkstyle:0' },
       { text: '▼', style: 'linkstyle:0' }, { text: 'ok', style: 'edge_label' }, { text: '┌┐', style: 'subgraphstyle:S' },
-      { text: 'Stage', style: 'subgraphstyle:S:text' }, { text: '┌┐', style: 'class:hot' }, { text: '─', style: 'linkstyle:1' },
+      { text: 'Stage', style: 'subgraphstyle:S:text' }, { text: '┌┐', style: 'class:hot' }, { text: '─━►', style: 'linkstyle:1' },
     ]],
     styles: {
       'nodestyle:A': { color: '#e5534b', background: '#333333' },
       'nodestyle:A:text': { color: '#ffffff', background: '#333333' },
       'linkstyle:0': { color: '#57ab5a', bold: true },
       'subgraphstyle:S': { color: '#008000' },
-      'class:hot': { dim: true },
+      'class:hot': { bold: true },
+      'linkstyle:1': { bold: true },
     },
   })
   const ui = await $.ui.mount(block(DIAGRAM))
   expect(await runsOf(ui)).toEqual([
     ['┌─┐', { color: '#e5534b', backgroundColor: '#333333' }], ['Build', { bold: true, color: '#ffffff', backgroundColor: '#333333' }],
     ['━', { color: '#57ab5a', bold: true }], ['▼', { color: '#57ab5a', bold: true }], ['ok', { color: 'claude' }],
-    ['┌┐', { color: '#008000' }], ['Stage', { color: 'remember', bold: true }], ['┌┐', { color: 'suggestion', dimColor: true }],
-    ['─', { color: 'subtle' }],
+    ['┌┐', { color: '#008000' }], ['Stage', { color: 'remember', bold: true }], ['┌┐', { color: 'suggestion', bold: true }],
+    ['─', { color: 'subtle', bold: true }], ['━', { color: 'suggestion', bold: true }], ['►', { color: 'claude', bold: true }],
   ])
   await ui.unmount()
 })
