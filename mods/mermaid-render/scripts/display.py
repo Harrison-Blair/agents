@@ -20,7 +20,7 @@ from termaid.utils import fit_to_width, max_line_width
 # Space between boxes. termaid's default of 4 leaves two empty rows between the boxes of a chain.
 GAP = 2
 # The first `flowchart LR` or `graph LR` line. A drawing in a row is wide, and the same chart in a column often fits.
-LEFT_TO_RIGHT = re.compile(r"^([ \t]*(?:flowchart|graph))[ \t]+LR\b", re.M)
+LEFT_TO_RIGHT = re.compile(r"^([ \t]*(?:flowchart|graph))[ \t]+LR\b", re.M | re.I)
 
 
 def text_of(drawing):

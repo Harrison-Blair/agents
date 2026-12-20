@@ -1,9 +1,9 @@
 """Exercise the bundled renderer through the script that the mod runs."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 
 
@@ -19,7 +19,7 @@ CLASS = """classDiagram
 
 
 def display(source, columns=80):
-    result = subprocess.run(["python3", "-I", "-B", str(SCRIPT)], input=json.dumps({"source": source, "columns": columns}),
+    result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT)], input=json.dumps({"source": source, "columns": columns}),
                             capture_output=True, text=True, check=True, encoding="utf-8")
     return json.loads(result.stdout)
 
@@ -96,6 +96,8 @@ class MermaidDisplayTests(unittest.TestCase):
     def test_a_wide_left_to_right_flowchart_is_drawn_top_down(self):
         source = "flowchart LR\n A[Plan] --> B[Build] --> C[Test] --> D[Ship] --> E[Watch]"
         self.assertEqual(len(self.art(source, 40).splitlines()), 3)
+        for keyword in ("flowchart LR", "Graph lr"):
+            self.assertGreater(len(self.art(source.replace("flowchart LR", keyword), 30).splitlines()), 3)
         rows = self.art(source, 30).splitlines()
         self.assertLess(next(at for at, row in enumerate(rows) if "Plan" in row),
                         next(at for at, row in enumerate(rows) if "Watch" in row))
