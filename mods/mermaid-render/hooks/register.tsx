@@ -11,15 +11,18 @@ type Drawing = { lines: Chunk[][]; styles: Styles } | { reason: string }
 
 // The drawing of `source` in `columns` columns, from the bundled renderer. Undefined when no Python 3.9 or later
 // runs the script, or the script fails: the source then shows.
+// The drawing of the script, or the first line of its error. Undefined when no Python runs it.
 async function render($: EngineInterface, source: string, columns: number): Promise<Drawing | undefined> {
   const script = `${$.plugin.root}/scripts/display.py`
   const stdin = JSON.stringify({ source, columns })
+  let error: string | undefined
   for (const python of ['python3', 'python']) {
     const result = await $.process.run([python, '-I', '-B', script], { stdin, timeoutMs: 10_000 }).catch(() => undefined)
-    if (!result || result.exitCode !== 0 || result.isStdoutTruncated) continue
-    return JSON.parse(result.stdout) as Drawing
+    if (!result) continue
+    if (result.exitCode === 0 && !result.isStdoutTruncated) return JSON.parse(result.stdout) as Drawing
+    error ??= result.stderr.trim().split('\n').at(-1) || `the renderer stopped with exit code ${result.exitCode}`
   }
-  return undefined
+  return error === undefined ? undefined : { reason: error }
 }
 
 function cacheId(text: string, columns: number) {
@@ -113,6 +116,18 @@ function diagramOf({ Box, Text }: Pick<Elements['terminal'], 'Box' | 'Text'>, li
 
 // The columns of a reply that are left of its text: the bullet and the space after it.
 const GUTTER = 2
+
+// The fences of this turn that already have a note for the model, by their source.
+const noted = new Set<string>()
+
+// Tells the model, once for each fence in a turn, that a diagram of its reply shows as source, and why.
+async function note($: EngineInterface, source: string, reason: string) {
+  if (noted.has(source)) return
+  noted.add(source)
+  const start = source.trim().split('\n')[0] ?? ''
+  const text = `A Mermaid diagram of your reply did not draw in the terminal, so the person sees its source. Reason: ${reason.replace(/\.$/, '')}. The diagram starts with: ${start}`
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
+}
 
 // A fence is 3 or more backticks or tildes after any indent. It closes only at a line of any indent, then only the
 // character of the fence, at least as many as the fence has, then only blank characters.
@@ -398,8 +413,16 @@ export const register: Register = on => {
     const els = $.ui.resolve(e)
     if (!e.props.isClosed) return <els.Text dimColor>drawing…</els.Text>
     const drawing = await drawingOf($, e.props.source, (e.viewport?.columns ?? 80) - GUTTER)
-    if (!drawing || 'reason' in drawing) return next(e)
+    if (!drawing) return next(e)
+    if ('reason' in drawing) {
+      await note($, e.props.source, drawing.reason)
+      return next(e)
+    }
     return diagramOf(els, drawing.lines, drawing.styles)
+  })
+  on('turn.start', ($, e, next) => {
+    noted.clear()
+    return next(e)
   })
   // Another mod draws a Markdown document through this component, so that
   // each Mermaid block has one renderer. `columns` is the width it draws into.

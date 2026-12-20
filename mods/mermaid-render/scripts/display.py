@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 if sys.version_info < (3, 9):
-    sys.exit(1)
+    sys.exit("the renderer needs Python 3.9 or later")
 
 wheel = Path(__file__).resolve().parents[1] / "vendor" / "termaid-0.16.0-py3-none-any.whl"
 sys.path.insert(0, str(wheel))

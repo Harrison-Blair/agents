@@ -100,8 +100,9 @@ test('R4: a new width draws the fence again at that width; a repaint at a width 
   expect(runs.map(run => run.columns)).toEqual([118, 58])
 })
 
-test('R6: a machine without Python shows the source', async ($, on) => {
+test('R6: a machine without Python shows the source and adds no note', async ($, on) => {
   engine(on)
+  const session = mock.session(on)
   const tried: string[] = []
   on('process.run', (_, e) => {
     tried.push(e.argv[0] ?? '')
@@ -110,6 +111,7 @@ test('R6: a machine without Python shows the source', async ($, on) => {
   const ui = await $.ui.mount(block(DIAGRAM))
   expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
   expect(tried).toEqual(['python3', 'python'])
+  expect(session.appended()).toEqual([])
   await ui.unmount()
 })
 
@@ -177,6 +179,49 @@ test('R8a: the colors of the diagram replace the theme colors of their keys; an 
     ['─', { color: 'subtle', bold: true }], ['━', { color: 'suggestion', bold: true }], ['►', { color: 'claude', bold: true }],
   ])
   await ui.unmount()
+})
+
+test('R10: a fence that does not draw adds one note for the model in each turn, with the reason', async ($, on) => {
+  engine(on)
+  script(on, { reason: 'the drawing needs 120 columns and 78 are available.' })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  const session = mock.session(on)
+  const notes = () => session.appended().map(row => row.message.content.map(block => ('text' in block ? block.text : '')).join(''))
+  for (const columns of [80, 80, 60]) {
+    const ui = await $.ui.mount(block(DIAGRAM, true, columns))
+    await ui.unmount()
+  }
+  expect(notes()).toEqual([
+    'A Mermaid diagram of your reply did not draw in the terminal, so the person sees its source. '
+      + 'Reason: the drawing needs 120 columns and 78 are available. The diagram starts with: flowchart LR',
+  ])
+  await $.turn.start({ text: 'again', turnId: 't2' })
+  const ui = await $.ui.mount(block(DIAGRAM))
+  await ui.unmount()
+  expect(notes()).toHaveLength(2)
+})
+
+test('R10: the last line of an error of the script is the reason of the note', async ($, on) => {
+  engine(on)
+  on('process.run', (_, e) => ({
+    value: e.argv[0] === 'python3'
+      ? { exitCode: 1, stdout: '', stderr: 'Traceback (most recent call last):\n  File "display.py"\nValueError: bad input\n', isStdoutTruncated: false, isStderrTruncated: false }
+      : { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+  const session = mock.session(on)
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
+  await ui.unmount()
+  expect(session.appended().map(row => JSON.stringify(row.message.content))).toEqual([expect.stringContaining('Reason: ValueError: bad input.')])
+})
+
+test('R10: a drawn fence adds no note', async ($, on) => {
+  engine(on)
+  const session = mock.session(on)
+  script(on)
+  const drawn = await $.ui.mount(block(DIAGRAM))
+  await drawn.unmount()
+  expect(session.appended()).toEqual([])
 })
 
 test('a fence of another language and a reply are not drawn by the mod', async ($, on) => {
