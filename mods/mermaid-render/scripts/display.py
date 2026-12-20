@@ -1,8 +1,9 @@
 """Draw one Mermaid diagram with the bundled termaid, for the mod.
 
-Reads ``{"source": ..., "columns": ...}`` on stdin. Writes ``{"lines": ...}``, the
-styled lines of the drawing (see ``termaid.render_styled``), or ``{"reason": ...}``
-when the diagram cannot be drawn in that many columns.
+Reads ``{"source": ..., "columns": ...}`` on stdin. Writes ``{"lines": ..., "styles": ...}``,
+the styled lines of the drawing (see ``termaid.render_styled``) and the colors that the
+diagram sets for their style keys, or ``{"reason": ...}`` when the diagram cannot be
+drawn in that many columns.
 """
 import json
 import re
@@ -14,7 +15,9 @@ if sys.version_info < (3, 9):
 
 wheel = Path(__file__).resolve().parents[1] / "vendor" / "termaid-0.16.0-py3-none-any.whl"
 sys.path.insert(0, str(wheel))
-from termaid import _layout_width, _warnings, render_styled, type_problem
+from termaid import _layout_width, _warnings, parse, render_styled, type_problem
+from termaid.output.css_colors import CSS_COLORS
+from termaid.output.rich import _node_props
 from termaid.utils import fit_to_width, max_line_width
 
 # Space between boxes. termaid's default of 4 leaves two empty rows between the boxes of a chain.
@@ -38,6 +41,51 @@ def fitted(source, columns):
     return fit_to_width(draw, draw(), columns, gap=GAP, plain=text_of, measure=measure)
 
 
+HEX = re.compile(r"#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})")
+
+
+# A CSS color as `#rrggbb`: hex or a CSS color name. Anything else is no color.
+def hex_of(value):
+    value = (value or "").replace("!important", "").strip().lower()
+    digits = HEX.fullmatch(value)
+    if digits:
+        digits = digits.group(1)
+        return "#" + ("".join(c * 2 for c in digits[:3]) if len(digits) <= 4 else digits[:6])
+    return "#" + CSS_COLORS[value] if value in CSS_COLORS else None
+
+
+# What the diagram's `classDef`, `class`, `:::`, `style` and `linkStyle` lines set for a style key of its drawing, as
+# termaid's own color output reads them: a box or a line takes `stroke`, its label `color`, a node box `fill`.
+def style_of(graph, key):
+    base, _, part = key.rpartition(":") if key.endswith(":text") else (key, "", "")
+    kind, _, name = base.partition(":")
+    if kind == "linkstyle":
+        props = graph.link_styles.get(int(name)) or graph.link_styles.get(-1) or {}
+    elif kind in ("class", "nodestyle", "subgraphstyle"):
+        props = _node_props(graph, base)
+    else:
+        return None
+    if part:
+        style = {"color": hex_of(props.get("color"))}
+    else:
+        style = {"color": hex_of(props.get("stroke") or props.get("color"))}
+        width = (props.get("stroke-width") or "").replace("px", "").strip()
+        style["bold"] = width not in ("", "0", "1")
+        style["dim"] = bool(props.get("stroke-dasharray"))
+    if kind != "subgraphstyle" and kind != "linkstyle":
+        style["background"] = hex_of(props.get("fill") or props.get("background-color") or props.get("background"))
+    return {name: value for name, value in style.items() if value}
+
+
+def styles_of(source, lines):
+    keys = {chunk["style"] for line in lines for chunk in line}
+    own = sorted(key for key in keys if key.startswith(("class:", "nodestyle:", "subgraphstyle:", "linkstyle:")))
+    if not own:
+        return {}
+    graph = parse(source)
+    return {key: style for key in own if (style := style_of(graph, key))}
+
+
 def display(source, columns):
     problem = type_problem(source)
     if problem:
@@ -45,15 +93,16 @@ def display(source, columns):
     drawing = fitted(source, columns)
     width = max_line_width(text_of(drawing))
     if width > columns and LEFT_TO_RIGHT.search(source):
-        column = fitted(LEFT_TO_RIGHT.sub(r"\1 TD", source, count=1), columns)
+        turned = LEFT_TO_RIGHT.sub(r"\1 TD", source, count=1)
+        column = fitted(turned, columns)
         if max_line_width(text_of(column)) < width:
-            drawing, width = column, max_line_width(text_of(column))
+            source, drawing, width = turned, column, max_line_width(text_of(column))
     if not any(drawing["lines"]):
         # A line that the parser did not understand, else no statement at all.
         return {"reason": next(iter(_warnings(source)), "the diagram has no content")}
     if width > columns:
         return {"reason": f"the drawing needs {width} columns and {columns} are available"}
-    return {"lines": drawing["lines"]}
+    return {"lines": drawing["lines"], "styles": styles_of(source, drawing["lines"])}
 
 
 if __name__ == "__main__":

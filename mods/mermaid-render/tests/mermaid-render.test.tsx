@@ -42,7 +42,7 @@ function engine(on: On) {
 type Run = { argv: readonly string[]; source: string; columns: number }
 
 // The script answers `answer` for each run, and each run is recorded.
-function script(on: On, answer: unknown = { lines: LINES }) {
+function script(on: On, answer: unknown = { lines: LINES, styles: {} }) {
   const runs: Run[] = []
   on('process.run', (_, e) => {
     const { source, columns } = JSON.parse(e.init?.stdin ?? '{}')
@@ -52,8 +52,21 @@ function script(on: On, answer: unknown = { lines: LINES }) {
   return runs
 }
 
+// The text of an element and of the elements in it.
+function textOf(node: unknown): string {
+  if (typeof node === 'string') return node
+  return ((node as Drawn | undefined)?.children ?? []).map(textOf).join('')
+}
+
+// The outer Text elements of a tree: one for each line of a drawing.
+function linesOf(node: unknown): Drawn[] {
+  if (!node || typeof node !== 'object') return []
+  const element = node as Drawn
+  return element.type === 'Text' ? [element] : (element.children ?? []).flatMap(linesOf)
+}
+
 async function textsOf(ui: { drawn(): Promise<unknown> }) {
-  return elementsOf(await ui.drawn()).filter(element => element.type === 'Text').map(element => (element.children ?? []).join(''))
+  return linesOf(await ui.drawn()).map(textOf)
 }
 
 test('R1: a closed mermaid fence shows the drawing of the script, one Text for each line, two columns narrower than the reply', async ($, on) => {
@@ -105,6 +118,63 @@ test('R3: a diagram that the script cannot draw shows the source', async ($, on)
   script(on, { reason: 'the drawing needs 120 columns and 78 are available' })
   const ui = await $.ui.mount(block(DIAGRAM))
   expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
+  await ui.unmount()
+})
+
+// A drawing with each role of termaid, and one `==>` edge: `━` is its heavy line.
+const ROLES_DRAWING = {
+  lines: [
+    [{ text: '┌─┐', style: 'node' }, { text: ' ', style: 'default' }, { text: 'A', style: 'label' }, { text: '─', style: 'edge' },
+      { text: '━━', style: 'edge' }, { text: '►', style: 'arrow' }, { text: 'ok', style: 'edge_label' }],
+    [{ text: '┌┐', style: 'subgraph' }, { text: 'S', style: 'subgraph_label' }, { text: '██', style: 'section:0' }, { text: 'x', style: 'sectionfg:1' }],
+  ],
+  styles: {},
+}
+
+// Each run of a drawn line: its text and the look on its Text.
+async function runsOf(ui: { drawn(): Promise<unknown> }) {
+  return linesOf(await ui.drawn()).flatMap(line => (line.children ?? []) as Drawn[]).map(run => {
+    const { key: _, ...look } = run.props ?? {}
+    return [textOf(run), look]
+  })
+}
+
+test('R8: each role of a drawing has its theme color; the heavy line of a `==>` edge takes the accent; the characters stay', async ($, on) => {
+  engine(on)
+  script(on, ROLES_DRAWING)
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await runsOf(ui)).toEqual([
+    ['┌─┐', { color: 'suggestion' }], [' ', {}], ['A', { bold: true }], ['─', { color: 'subtle' }],
+    ['━━', { color: 'suggestion' }], ['►', { color: 'claude' }], ['ok', { color: 'claude' }],
+    ['┌┐', { color: 'inactive' }], ['S', { color: 'remember', bold: true }], ['██', { color: 'suggestion' }], ['x', { color: 'claude' }],
+  ])
+  expect(await textsOf(ui)).toEqual(['┌─┐ A─━━►ok', '┌┐S██x'])
+  await ui.unmount()
+})
+
+test('R8a: the colors of the diagram replace the theme colors of their keys, and an edge label keeps its theme color', async ($, on) => {
+  engine(on)
+  script(on, {
+    lines: [[
+      { text: '┌─┐', style: 'nodestyle:A' }, { text: 'Build', style: 'nodestyle:A:text' }, { text: '━', style: 'linkstyle:0' },
+      { text: '▼', style: 'linkstyle:0' }, { text: 'ok', style: 'edge_label' }, { text: '┌┐', style: 'subgraphstyle:S' },
+      { text: 'Stage', style: 'subgraphstyle:S:text' }, { text: '┌┐', style: 'class:hot' }, { text: '─', style: 'linkstyle:1' },
+    ]],
+    styles: {
+      'nodestyle:A': { color: '#e5534b', background: '#333333' },
+      'nodestyle:A:text': { color: '#ffffff', background: '#333333' },
+      'linkstyle:0': { color: '#57ab5a', bold: true },
+      'subgraphstyle:S': { color: '#008000' },
+      'class:hot': { dim: true },
+    },
+  })
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await runsOf(ui)).toEqual([
+    ['┌─┐', { color: '#e5534b', backgroundColor: '#333333' }], ['Build', { bold: true, color: '#ffffff', backgroundColor: '#333333' }],
+    ['━', { color: '#57ab5a', bold: true }], ['▼', { color: '#57ab5a', bold: true }], ['ok', { color: 'claude' }],
+    ['┌┐', { color: '#008000' }], ['Stage', { color: 'remember', bold: true }], ['┌┐', { color: 'suggestion', dimColor: true }],
+    ['─', { color: 'subtle' }],
+  ])
   await ui.unmount()
 })
 
@@ -661,6 +731,19 @@ const TWO_DOCUMENTS: Plugin = {
     })
   },
 }
+
+test('R9: the component draws a diagram in the same colors, and two documents with diagrams in one pane have their own keys', { plugins: [HOST, TWO_DOCUMENTS] }, async ($, on) => {
+  script(on, ROLES_DRAWING)
+  const one = await $.ui.mount(hostPane('terminal'))
+  const chat = (await runsOf(one)).filter(([text]) => text === '━━' || text === 'ok')
+  expect(chat).toEqual([['━━', { color: 'suggestion' }], ['ok', { color: 'claude' }]])
+  await one.unmount()
+  const keysOf = (tree: unknown) =>
+    elementsOf(tree).filter(element => element.props?.rowGap === 1).map(box => (box.children as Drawn[]).map(part => part.props?.key))
+  const two = await $.ui.mount({ ...hostPane('terminal'), plugin: 'two', requestId: 'two' } as never)
+  expect(keysOf(await two.drawn())).toEqual([['a0', 'a1', 'a2'], ['b0', 'b1', 'b2']])
+  await two.unmount()
+})
 
 test('the prop id puts its text before the key of each part, so two documents draw in one pane; with no id the keys are the indexes', { plugins: [HOST, TWO_DOCUMENTS] }, async ($, on) => {
   on('process.run', () => ({ deny: 'unexpected process' }))

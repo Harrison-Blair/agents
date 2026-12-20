@@ -6,6 +6,9 @@ import subprocess
 import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mods/mermaid-render/vendor/termaid-0.16.0-py3-none-any.whl"))
+import termaid  # noqa: E402
+
 
 MOD = Path(__file__).resolve().parents[1] / "mods/mermaid-render"
 SCRIPT = MOD / "scripts/display.py"
@@ -114,6 +117,37 @@ class MermaidDisplayTests(unittest.TestCase):
         drawing = display("flowchart LR\n A[Plan] -->|ok| B[Build]")
         styles = {chunk["style"] for line in drawing["lines"] for chunk in line}
         self.assertLessEqual({"node", "label", "edge", "arrow", "edge_label"}, styles)
+
+
+    def test_the_colors_do_not_change_the_characters(self):
+        for source in ("flowchart LR\n A ==> B --> C", "flowchart TD\n S[Prep] --> A\n A[Build]:::hot -->|ok| B\n classDef hot stroke:#e5534b"):
+            with self.subTest(source=source):
+                self.assertEqual(self.art(source, 200), termaid.render(source, gap=2))
+
+    def test_a_diagram_without_style_lines_sets_no_colors(self):
+        self.assertEqual(display("flowchart LR\n A ==> B -->|ok| C")["styles"], {})
+
+    def test_a_class_and_a_style_line_color_a_node_together(self):
+        drawing = display("flowchart LR\n A[Build]:::hot -->|ok| B\n classDef hot stroke:#e5534b,color:white\n style A fill:#333")
+        self.assertEqual(drawing["styles"], {
+            "nodestyle:A": {"color": "#e5534b", "background": "#333333"},
+            "nodestyle:A:text": {"color": "#ffffff", "background": "#333333"},
+        })
+        roles = {chunk["text"].strip(): chunk["style"] for line in drawing["lines"] for chunk in line}
+        self.assertEqual((roles["Build"], roles["ok"], roles["B"]), ("nodestyle:A:text", "edge_label", "label"))
+
+    def test_a_link_style_colors_the_arrowhead_of_a_short_link(self):
+        drawing = display("flowchart TD\n A ==> B\n linkStyle 0 stroke:#57ab5a,stroke-width:3px")
+        self.assertEqual(drawing["styles"], {"linkstyle:0": {"color": "#57ab5a", "bold": True}})
+        self.assertIn([{"text": "   ", "style": "default"}, {"text": "▼", "style": "linkstyle:0"}], drawing["lines"])
+
+    def test_a_subgraph_takes_its_stroke_and_text_color_but_no_fill(self):
+        drawing = display("flowchart TD\n subgraph S[Stage]\n A\n end\n style S stroke:green,color:#fff,fill:#000")
+        self.assertEqual(drawing["styles"], {"subgraphstyle:S": {"color": "#008000"}, "subgraphstyle:S:text": {"color": "#ffffff"}})
+
+    def test_a_turned_flowchart_keeps_its_colors(self):
+        source = "flowchart LR\n A[Plan] --> B[Build] --> C[Test] --> D[Ship] --> E[Watch]\n style E stroke:#e5534b"
+        self.assertEqual(display(source, 30)["styles"], {"nodestyle:E": {"color": "#e5534b"}})
 
 
 if __name__ == "__main__":
