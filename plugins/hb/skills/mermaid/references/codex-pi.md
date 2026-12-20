@@ -15,6 +15,7 @@ If the width is narrow or unknown, use short member rows. Break the signature ac
 
 Use a `text` fence in Codex 0.172.0 and in Pi 1.5.0 for these types:
 `timeline`, `gantt`, `block-beta`, `architecture-beta`, `mindmap`, `kanban`, `quadrantChart`, `xychart-beta`, `pie`, `treemap-beta`, `journey`, and `packet`.
+Use a `text` fence for `treeView-beta` in Codex and Pi too. It is not in the checks above.
 The two terminals showed the source of each type at 96 columns and at 48 columns. The Pi check used the Mermaid extension of the repository.
 
 For example, a narrow plain-text class can keep each argument visible:
