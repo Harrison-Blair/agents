@@ -1355,7 +1355,68 @@ test("the descriptions of the tools in Pi give the facts of Pi, not the pane, th
   const tabs = band.tools.get("sidecar_tabs")?.description ?? "";
   assert.match(show, /^Show a Markdown file in a tab of the Sidecar display area: the band above the prompt\. /);
   assert.match(show, /Put a new document in the document folder that the system prompt gives\./);
-  for (const fact of [CLAUDE_FACTS.plus, CLAUDE_FACTS.listScreen, CLAUDE_FACTS.lastClose, CLAUDE_FACTS.viewHeading, ...CLAUDE_FACTS.pane]) assert.ok(!tabs.includes(fact.trim()), fact);
+  for (const fact of [CLAUDE_FACTS.plus, CLAUDE_FACTS.listScreen, CLAUDE_FACTS.lastClose, CLAUDE_FACTS.renamed, CLAUDE_FACTS.viewHeading, ...CLAUDE_FACTS.pane]) assert.ok(!tabs.includes(fact.trim()), fact);
+  // Pi has no list of closed documents before PR 5.
+  assert.match(tabs, /^- `rename`, `path`, `title`: give the tab a new title\.$/m);
   assert.match(tabs, /After a draw of the band, also the headings on the screen\./);
   assert.match(tabs, /- `open_pane`, `close_pane`: this harness has no pane\. The actions change nothing\./);
+});
+
+// The review fixes 2 of PR 4.
+
+// A document longer than the band, so that a place moves the view.
+const LONG_NOTES = ["Notes", "Checks", "Later"].map((name, at) => `${at === 0 ? "#" : "##"} ${name}\n\n${Array.from({ length: 10 }, (_, line) => `${name} line ${line + 1}.`).join("\n\n")}`).join("\n\n");
+
+test("a change of the file between the check and the run of view gives the reply of a changed file: the tab is in view", async () => {
+  piFiles = { ...DOCS };
+  const band = await start();
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const view = band.prepare("sidecar_tabs", { action: "view", path: NOTES_DOC, heading: "Checks" });
+  piFiles = { ...DOCS, [NOTES_DOC]: (DOCS[NOTES_DOC] as string).replace("## Checks", "## Costs") };
+  const done = await view.run();
+  assert.equal(done.isError, true);
+  assert.match(done.text, /The file changed during the call\. The tab \/d\/notes\.md is in view/);
+  assert.equal(band.kept()?.shown, NOTES_DOC);
+});
+
+test("after a show or a view, list says that the part on the screen is not known until the next draw", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ rows: 30 });
+  const screen = async () => (await band.call("sidecar_tabs", { action: "list" })).text.split("\n").at(-1);
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes", heading: "Checks" });
+  band.lines();
+  assert.match(await screen() ?? "", /^On the screen: "Checks"/);
+  const unknown = "The part of the document on the screen is not known: the band did not measure it.";
+  // A new text of the same document, and a show of it with no draw.
+  piFiles = { [NOTES_DOC]: "# Notes\n\n## Only new heading\n\nText." };
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  assert.equal(await screen(), unknown);
+  band.lines();
+  assert.match(await screen() ?? "", /"Only new heading"/);
+  // A view at another heading of the same document, with no draw.
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  await band.emit("tool_result", { toolName: "write", input: { path: NOTES_DOC } });
+  band.lines();
+  await band.call("sidecar_tabs", { action: "view", path: NOTES_DOC, heading: "Later" });
+  assert.equal(await screen(), unknown);
+  band.lines();
+  assert.match(await screen() ?? "", /^On the screen: "Later"/);
+  // A rename to a plan title changes the drawing.
+  await band.call("sidecar_tabs", { action: "rename", path: NOTES_DOC, title: "Plan: Notes" });
+  assert.equal(await screen(), unknown);
+});
+
+test("the release of a close mark whose tab closed before it changes nothing: the document in view keeps its place", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ rows: 30 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const release = pressAt(band, "✕");
+  await band.call("sidecar_tabs", { action: "close", path: PLAN_DOC });
+  await band.call("sidecar_tabs", { action: "view", path: NOTES_DOC, heading: "Later" });
+  assert.equal(band.lines()[1]?.trim(), "Later");
+  release();
+  assert.equal(band.lines()[1]?.trim(), "Later");
+  assert.deepEqual(band.kept(), { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC });
 });

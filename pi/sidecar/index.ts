@@ -157,9 +157,9 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  // The check of an input of `tabs` on the tabs of now. An error changes nothing.
-  const checkTabs = (input: Record<string, unknown>) => {
-    const wrong = tabsErrorOf(input, band.docs.tabs, isOneLine, (path) => placeError(textOf(path) ?? band.docs.texts[path] ?? "", input));
+  // The check of an input of `tabs` on the tabs of now. An error changes nothing. `placeOf` checks the place.
+  const checkTabs = (input: Record<string, unknown>, placeOf: (path: string) => string) => {
+    const wrong = tabsErrorOf(input, band.docs.tabs, isOneLine, placeOf);
     if (wrong) fail(toolError(wrong));
   };
 
@@ -170,13 +170,15 @@ export default function (pi: ExtensionAPI) {
     parameters: TABS_SCHEMA as never,
     executionMode: "sequential",
     prepareArguments(args) {
-      checkTabs((args ?? {}) as Record<string, unknown>);
+      const input = (args ?? {}) as Record<string, unknown>;
+      checkTabs(input, (path) => placeError(textOf(path) ?? band.docs.texts[path] ?? "", input));
       return args as never;
     },
     async execute(_id, params) {
       const input = params as unknown as Input;
-      // The person can close or move a tab between the check and the run: the check runs again on the tabs of now.
-      checkTabs(input as unknown as Record<string, unknown>);
+      // The person can close or move a tab between the check and the run: the check of the tabs runs again on the tabs of
+      // now. The place is not checked again here: `view` reads the file, and a change of the file gives its own reply.
+      checkTabs(input as unknown as Record<string, unknown>, () => "");
       const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
       const { docs } = band;
       switch (input.action) {

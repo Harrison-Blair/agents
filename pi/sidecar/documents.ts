@@ -59,6 +59,9 @@ export class Docs {
   // shows one document, and a change of the tab puts the document at its top.
   private row = 0;
   private measure: Measure | undefined;
+  // Whether the last draw shows the document and the place of now. A change of the tab in view, of its place, of its text,
+  // or of its row makes the measure old until the next draw. A scroll still uses the bounds of the old measure.
+  private isMeasured = false;
 
   keep(): KeptDocs {
     return { tabs: this.tabs, shown: this.shown };
@@ -87,6 +90,7 @@ export class Docs {
 
   private change(event: TargetEvent) {
     this.target = targetAfter(this.target, event);
+    this.isMeasured = false;
   }
 
   // The words of a reply for a place, and the kept target. With no place, the kept target ends.
@@ -133,6 +137,8 @@ export class Docs {
   // A close of a tab: the tab in view goes to its neighbor. In the band, each close ends the kept target, and the band goes
   // to its top, as in Claude Code.
   close(path: string) {
+    // A close mark of a tab that closed before the release changes nothing.
+    if (!this.has(path)) return;
     const after = closedIn(this.tabs, this.shown, path);
     this.tabs = after.list;
     this.shown = after.shown;
@@ -146,8 +152,10 @@ export class Docs {
     return this.tabs.some((one) => one.path === path);
   }
 
+  // A title that starts with "Plan: " draws a plan table, so a rename makes the measure old.
   rename(path: string, title: string) {
     this.tabs = renamedIn(this.tabs, path, title);
+    this.isMeasured = false;
   }
 
   // A tab that closed during the call does not move.
@@ -188,7 +196,7 @@ export class Docs {
   // document in view.
   screen() {
     const measure = this.measure;
-    if (!measure || measure.path !== this.shown) return undefined;
+    if (!measure || !this.isMeasured || measure.path !== this.shown) return undefined;
     return screenOf(measure.parts, measure.top, measure.rows);
   }
 
@@ -221,6 +229,7 @@ export class Docs {
     }
     // A change of the text ends the target: the view then stays at the row of this draw.
     this.row = top;
+    this.isMeasured = true;
     this.measure = {
       path,
       parts: parts.map((part, at) => ({ gap: part.gap, rows: (drawn[at] as string[]).length, ...(part.kind === "text" && part.heading !== undefined ? { heading: part.heading } : {}) })),
