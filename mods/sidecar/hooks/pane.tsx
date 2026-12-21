@@ -1,12 +1,13 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { pageOf, rowOf, sectionsOf, tabRowsOf } from './helpers'
+import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowStartOf, rowTopOf, sectionsOf, slidFirst, tabRowsOf } from './helpers'
 import {
   band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
 } from './state'
 import { choose, close, closeUnasked, followTarget, isSelectorInView, pick, reseat, select, shownRows } from './actions'
 import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
-import { codeLinesOf, columnsOf, MARKS, planParts } from './list'
+import { codeLinesOf, planParts, planTableOf, TABLE_HEADER } from './list'
+import { LABELS } from './replies'
 import type { Row } from './list'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
@@ -16,8 +17,6 @@ const CLOSE = '✕'
 // The background of each second row of the selector, and of the row under the pointer.
 const TINT = '#2b2640'
 const HIGHLIGHT = '#3d3558'
-// The lines of each document in the selector.
-const ROW_LINES = 3
 
 // The data of a post of a module of the pane.
 type Post = { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; path?: unknown; keys?: unknown; move?: unknown; to?: unknown; drag?: unknown }
@@ -76,22 +75,12 @@ export async function message($: EngineInterface, e: Args<'ui.message'>) {
   return {}
 }
 
-// The first row of the pane of each row of the selector. The search field, the header and the line are the first three rows.
-function startOf(index: number) {
-  return 3 + index * ROW_LINES
-}
-
 // With the keys in the rows of the selector: the row that the keys chose comes completely into view. After a scroll
 // (a page key, the wheel, the bar), the chosen row is a row that is completely in view: the first one when the chosen
 // row went out above, the last one when it went out below.
 async function followSelectorRow($: EngineInterface, viewRows: number) {
-  if (keys.isRowWanted) {
-    const now = tops.get(SELECTOR) ?? 0
-    tops.set(SELECTOR, Math.max(Math.min(now, startOf(keys.row)), startOf(keys.row) + ROW_LINES - viewRows))
-  }
-  const top = tops.get(SELECTOR) ?? 0
-  const shown = (await shownRows($)).map((_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
-  if (shown.length > 0 && !shown.includes(keys.row)) keys.row = startOf(keys.row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
+  if (keys.isRowWanted) tops.set(SELECTOR, rowTopOf(tops.get(SELECTOR) ?? 0, keys.row, viewRows))
+  keys.row = rowInViewOf((await shownRows($)).length, tops.get(SELECTOR) ?? 0, viewRows, keys.row)
 }
 
 // The selector: a search field above a table of the documents of the project that are not open. A press on a row
@@ -103,7 +92,7 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
   if ((await readChoices($)).length === 0) {
     return (
       <Box width={width} height={viewRows} justifyContent="center" alignItems="center">
-        <Text dimColor>No documents</Text>
+        <Text dimColor>{LABELS.noDocuments}</Text>
       </Box>
     )
   }
@@ -111,7 +100,7 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
   const field = (
     <Input
       key={SEARCH}
-      label="Search"
+      label={LABELS.search}
       value={search.shown}
       onInput={text => {
         search.text = text
@@ -125,7 +114,7 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
       <Box flexDirection="column">
         {field}
         <Box width={width} height={viewRows - 1} justifyContent="center" alignItems="center">
-          <Text dimColor>No documents match your search</Text>
+          <Text dimColor>{LABELS.noMatch}</Text>
         </Box>
       </Box>
     )
@@ -134,9 +123,9 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
     <Box flexDirection="column">
       {field}
       <Box columnGap={2}>
-        <Box width="30%" flexShrink={0}><Text dimColor>Document</Text></Box>
-        <Box flexGrow={1} flexShrink={1}><Text dimColor>Path</Text></Box>
-        <Box width={16} flexShrink={0}><Text dimColor>Last shown</Text></Box>
+        <Box width="30%" flexShrink={0}><Text dimColor>{LABELS.columns[0]}</Text></Box>
+        <Box flexGrow={1} flexShrink={1}><Text dimColor>{LABELS.columns[1]}</Text></Box>
+        <Box width={16} flexShrink={0}><Text dimColor>{LABELS.columns[2]}</Text></Box>
       </Box>
       <Text dimColor>{'─'.repeat(width - 1)}</Text>
       {rows.map((one, index) => (
@@ -191,9 +180,7 @@ function buttonRowOf($: EngineInterface, { Box, Button, Text }: Elements['termin
 function slideRow(list: Tab[], fit: number, isPicking: boolean, path: string) {
   if (fit !== drawn.fit && !isPicking) drawn.wanted = path
   drawn.fit = fit
-  const index = list.findIndex(one => one.path === drawn.wanted)
-  if (index >= 0) drawn.first = Math.max(Math.min(drawn.first, index), index - fit + 1)
-  drawn.first = Math.max(0, Math.min(drawn.first, list.length - fit))
+  drawn.first = slidFirst(drawn.first, list.length, fit, list.findIndex(one => one.path === drawn.wanted))
 }
 
 // The mark of the keys is on a tab of the list, in the row. A mark on a closed tab goes to the tab in view,
@@ -266,19 +253,19 @@ function tableLineOf(els: Elements['terminal'], key: string, mark: RenderElement
 // of the columns come from all rows, with the cap of the band: half of the width of the table.
 function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
   const { Text } = els
-  const widths = columnsOf(rows, width)
-  const header = tableLineOf(els, 'header', <Text key="mark">{'  '}</Text>, ['Task', 'Agent', 'Model'], { dimColor: true }, widths, width)
+  const { widths, lines } = planTableOf(rows, width)
+  const header = tableLineOf(els, 'header', <Text key="mark">{'  '}</Text>, TABLE_HEADER, { dimColor: true }, widths, width)
   return [
     header,
-    ...rows.map((row, at) => {
-      const { glyph, color, bold, strikethrough } = MARKS[row.mark]
+    ...lines.map(({ indent, glyph, style, values }, at) => {
+      const { color, bold } = style
       const mark = (
         <Text key="mark" bold={bold}>
-          {'  '.repeat(row.level)}
+          {indent}
           <Text color={color} bold={bold}>{glyph}</Text>{' '}
         </Text>
       )
-      return tableLineOf(els, `task ${at}`, mark, [row.text, row.agent, row.model], { color, bold, strikethrough }, widths, width)
+      return tableLineOf(els, `task ${at}`, mark, values, style, widths, width)
     }),
   ]
 }
@@ -362,7 +349,7 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const doc = list.find(one => one.path === path)
   const text = (await readTexts($))[path]
   const isPicking = await isSelectorInView($, list)
-  if (!isPicking && (!doc || text === undefined)) return <Text dimColor>No document.</Text>
+  if (!isPicking && (!doc || text === undefined)) return <Text dimColor>{LABELS.noDocument}</Text>
   // A terminal that became too narrow for the dock moves the pane above the prompt. The documents go to the band, and
   // the mod seats the pane again after this draw (reseat).
   const isInline = e.props.placement === 'inline'
@@ -396,7 +383,7 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
       await documentOf($, els, (doc as Tab).title, text as string, width)
   if (!isPicking) followTarget(path, text as string)
   // The last row that can be the first row in view. The document fits when this is 0.
-  const last = Math.max(0, drawn.contentRows - viewRows)
+  const last = lastTopOf(drawn.contentRows, viewRows)
   drawn.view = isPicking ? SELECTOR : path
   drawn.isDocked = e.props.placement === 'dock'
   drawn.rows = viewRows

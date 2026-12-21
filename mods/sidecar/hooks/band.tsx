@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
-import { byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, namesCells, namesOf, nextHidden, parse, partOf, planOf } from './list'
+import { BAND_COMMAND, BAND_LINES, byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, parse, partOf, planOf, taskLineOf, topCellsOf } from './list'
 import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -25,15 +25,6 @@ export type BandDocuments = {
   draw: (columns: number) => Promise<RenderElement>
   select: (path: string) => Promise<void>
   close: (path: string) => Promise<void>
-}
-
-// The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
-export const BAND_LINES = {
-  hidden: 'the band is hidden. A new list, a new document, or /band shows it again.',
-  shown: 'the band is shown.',
-  none: 'there is no task list.',
-  argument: 'the command /band takes no argument.',
-  collapsed: 'Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
 }
 
 // The band folder, the folder `band` in the scratchpad directory of the session, and the separator of the paths
@@ -174,39 +165,21 @@ async function withFrame<C extends 'AskUserQuestion' | 'Ask'>($: EngineInterface
 // The elements of the band that its draw uses.
 type Parts = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
 
-// The columns of the top line that are not names: "╭─ " before the names, at least " ── " between the names and the
-// control, and " ─╮" after the control.
-const TOP_FRAME = 3 + 4 + 3
-
 // The top line of the frame: a Button for each name that shows, the name in view in bold, and `+n` for the hidden
-// names, then the line, the control "Show completed" or "Hide completed", and the corner. The names are the titles of the
-// documents, then the names of the task lists. `index` is the name in view. A press on a name puts that document or list
-// in view. The document in view has a close mark after its title. With no task list, there is no control. The control is
-// its arrow alone below 34 columns, when the top line with the whole control is wider than the frame (the names with
-// their counts and `+n` cannot be cut more than to the counts), and when the whole control leaves no character of the
-// name in view: the name is cut to nothing or to "…" alone.
+// names, then the line, the control "Show completed" or "Hide completed", and the corner (`topCellsOf`). The names are
+// the titles of the documents, then the names of the task lists. `index` is the name in view. A press on a name puts that
+// document or list in view.
 function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, docs: BandDocuments, index: number, columns: number, expanded: boolean) {
   const plain = docs.tabs.length
   const isDocument = index < plain
-  const hasControl = lists.length > 0
-  const arrow = expanded ? '▾' : '▸'
-  const whole = hasControl ? arrow + (expanded ? ' Hide completed' : ' Show completed') : ''
-  // The close mark and the space before it.
-  const mark = isDocument ? 2 : 0
   const all = [...docs.tabs.map(one => one.title), ...lists.map(labelOf)]
-  const namesFor = (control: string) => namesOf(all, index, columns - TOP_FRAME - control.length - mark, plain)
-  const names = namesFor(whole)
-  const label = names.labels[index] as string
-  const name = isDocument ? label : label.slice(0, label.lastIndexOf(' '))
-  const fits = columns >= 34 && namesCells(names) <= columns - TOP_FRAME - whole.length - mark && name !== '' && name !== '…'
-  const toggle = !hasControl ? '' : fits ? whole : arrow
-  const { shown, hidden, labels } = namesFor(toggle)
   // A press on a name: a document comes into view at the top of the band, or a task list comes into view. The press
   // keeps the path of the name that the band drew: a read of the lists can change their order before the press. While
   // the pane shows the documents, a press on a list keeps the document in view for the band of a later narrow terminal.
+  const pathOf = (at: number) => (at < plain ? (docs.tabs[at] as { path: string }).path : (lists[at - plain] as List).path)
   const pressOf = (at: number) => {
     const isName = at < plain
-    const path = isName ? (docs.tabs[at] as { path: string }).path : (lists[at - plain] as List).path
+    const path = pathOf(at)
     // A press on the document in view changes nothing: the band keeps its place.
     if (isName && at === index && isDocument) return async () => {}
     return async () => {
@@ -223,38 +196,32 @@ function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, docs: BandD
       }
     }
   }
-  const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
-  shown.forEach((at, place) => {
-    if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
-    const key = at < plain ? `document ${(docs.tabs[at] as { path: string }).path}` : (lists[at - plain] as List).path
-    top.push(
-      <Button key={key} plain label={labels[at]} dimColor={at !== index} onPress={pressOf(at)}>
-        <Text bold={at === index}>{labels[at]}</Text>
-      </Button>,
-    )
-    if (at === index && isDocument) {
-      const path = (docs.tabs[at] as { path: string }).path
-      top.push(<Text key="close gap"> </Text>, <Button key="close" plain label="✕" dimColor onPress={() => docs.close(path)} />)
+  return topCellsOf(all, plain, index, columns, lists.length > 0 ? { isExpanded: expanded } : undefined).flatMap((cell): RenderChildren[] => {
+    switch (cell.kind) {
+      case 'frame': return [<Text key={cell.key} color="subtle">{cell.text}</Text>]
+      case 'name': {
+        const key = cell.at < plain ? `document ${pathOf(cell.at)}` : pathOf(cell.at)
+        return [
+          <Button key={key} plain label={cell.label} dimColor={!cell.isView} onPress={pressOf(cell.at)}>
+            <Text bold={cell.isView}>{cell.label}</Text>
+          </Button>,
+        ]
+      }
+      case 'close': {
+        const path = pathOf(cell.at)
+        return [<Text key="close gap"> </Text>, <Button key="close" plain label="✕" dimColor onPress={() => docs.close(path)} />]
+      }
+      case 'more': return [<Button key="+more" plain label={cell.label} dimColor onPress={pressOf(cell.at)} />]
+      case 'fill':
+        return [
+          <Box key="fill" flexGrow={1} width={0} height={1} overflow="hidden">
+            <Text color="subtle">{'─'.repeat(columns)}</Text>
+          </Box>,
+        ]
+      default:
+        return [<Button key="completed" plain label={cell.label} dimColor onPress={() => update($, completedIn, now => (now === listsFolder ? '' : listsFolder))} />]
     }
   })
-  if (hidden > 0) {
-    top.push(<Text key="gap more" color="subtle"> ── </Text>)
-    top.push(<Button key="+more" plain label={`+${hidden}`} dimColor onPress={pressOf(nextHidden(all.length, shown, index))} />)
-  }
-  top.push(<Text key="fill start" color="subtle"> </Text>)
-  top.push(
-    <Box key="fill" flexGrow={1} width={0} height={1} overflow="hidden">
-      <Text color="subtle">{'─'.repeat(columns)}</Text>
-    </Box>,
-  )
-  if (hasControl) {
-    top.push(<Text key="fill end" color="subtle"> </Text>)
-    top.push(
-      <Button key="completed" plain label={toggle} dimColor onPress={() => update($, completedIn, now => (now === listsFolder ? '' : listsFolder))} />,
-    )
-  }
-  top.push(<Text key="corner end" color="subtle">{hasControl ? ' ─╮' : '─╮'}</Text>)
-  return top
 }
 
 // A line of the body between the two side borders. A Box that grows starts at width 0, so it takes only the free columns.
@@ -291,8 +258,8 @@ function blankOf({ Box, Text }: Parts, count: number) {
 // long ends with …. The style of the row is only on the values, not on the blank cells.
 function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widths) {
   const { Box, Text } = parts
-  const { glyph, color, bold, strikethrough } = MARKS[row.mark]
-  const style = { color, bold, strikethrough }
+  const { indent, glyph, style, values: [text, agent, model] } = taskLineOf(row)
+  const { color, bold } = style
   const column = (key: string, value: string, width: number) =>
     width === 0 ? null : (
       <Box key={key} flexShrink={0} width={width + 1}>
@@ -303,15 +270,15 @@ function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widt
     )
   return side(parts, columns, `row ${at}`, [
     <Text key="mark" bold={bold}>
-      {'  '.repeat(row.level)}
+      {indent}
       <Text color={color} bold={bold}>{glyph}</Text>{' '}
     </Text>,
     <Box key="text" flexGrow={1} width={0}>
-      <Text wrap="truncate" {...style}>{row.text}</Text>
+      <Text wrap="truncate" {...style}>{text}</Text>
       {blankOf(parts, columns)}
     </Box>,
-    column('agent', row.agent, widths.agent),
-    column('model', row.model, widths.model),
+    column('agent', agent, widths.agent),
+    column('model', model, widths.model),
   ])
 }
 
@@ -333,7 +300,7 @@ function bodyOf(parts: Parts, rows: Row[], lines: number, columns: number) {
 // The band step of `session.start`. The entry module calls it after `next`.
 export async function startBand($: EngineInterface, e: SessionStartInput) {
   // The command runs at once, also during a turn. Its line is for the person alone.
-  await $.command.register({ name: 'band', description: 'Hide or show the band of Sidecar above the prompt', immediate: true })
+  await $.command.register({ name: 'band', description: BAND_COMMAND, immediate: true })
   isInteractive = e.isInteractive
   if (isInteractive) {
     $.clock.every(1000, () => readBand($))

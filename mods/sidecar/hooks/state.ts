@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Entry, Tab } from '../types/index.d.ts'
+import { movedTop } from './helpers'
 
 // The shared state of the sidecar part: the atoms that Claude Code keeps, and the state of the drawing and of the keys.
 // Claude Code reads and writes an atom only in the file that declares it, so this file declares each atom once and gives
@@ -160,7 +161,5 @@ export const handledKeys = new Map<string, number>()
 // Move the view by `by` rows, within the rows of the document. Only the person moves the view so: a kept target ends.
 export function moveView(viewRows: number, by: number) {
   target.path = ''
-  const last = drawn.contentRows - viewRows
-  const top = Math.min(tops.get(drawn.view) ?? 0, last)
-  tops.set(drawn.view, Math.max(0, Math.min(last, top + by)))
+  tops.set(drawn.view, movedTop(tops.get(drawn.view) ?? 0, drawn.contentRows, viewRows, by))
 }

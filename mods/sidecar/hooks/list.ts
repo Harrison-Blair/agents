@@ -401,3 +401,88 @@ export function dialogOf(lists: List[], view: number): Dialog {
   if (more.down !== '') body.push({ kind: 'more', text: more.down })
   return { names: shown.map(at => ({ label: labels[at] as string, isView: at === view })), more: hidden > 0 ? `+${hidden}` : '', body }
 }
+
+// The layout of the top line of the band and of the plan table, as cells with style names. Each harness draws the cells
+// with its own elements.
+
+// The columns of the top line that are not names: "╭─ " before the names, at least " ── " between the names and the
+// control, and " ─╮" after the control.
+export const TOP_FRAME = 3 + 4 + 3
+
+// A cell of the top line: a piece of the frame (in the style `subtle`), a name (the name in view is bold, the others are
+// dim), the close mark of the document in view, `+n` for the hidden names (a press shows the name `at`), the line that
+// fills the free columns, and the control "Show completed" or "Hide completed".
+export type TopCell =
+  | { kind: 'frame'; key: string; text: string }
+  | { kind: 'name'; at: number; label: string; isView: boolean }
+  | { kind: 'close'; at: number }
+  | { kind: 'more'; label: string; at: number }
+  | { kind: 'fill' }
+  | { kind: 'control'; label: string }
+
+// The cells of the top line of the band, `columns` wide. `names` are the titles of the documents (the first `plain`
+// names), then the labels of the task lists. `index` is the name in view. The document in view has a close mark after
+// its title. With no task list (`control` undefined), there is no control. The control is its arrow alone below 34
+// columns, when the top line with the whole control is wider than the frame (the names with their counts and `+n` cannot
+// be cut more than to the counts), and when the whole control leaves no character of the name in view: the name is cut to
+// nothing or to "…" alone.
+export function topCellsOf(names: string[], plain: number, index: number, columns: number, control: { isExpanded: boolean } | undefined) {
+  const isDocument = index < plain
+  const arrow = control?.isExpanded ? '▾' : '▸'
+  const whole = control ? arrow + (control.isExpanded ? ' Hide completed' : ' Show completed') : ''
+  // The close mark and the space before it.
+  const mark = isDocument ? 2 : 0
+  const namesFor = (text: string) => namesOf(names, index, columns - TOP_FRAME - text.length - mark, plain)
+  const first = namesFor(whole)
+  const label = first.labels[index] as string
+  const name = isDocument ? label : label.slice(0, label.lastIndexOf(' '))
+  const fits = columns >= 34 && namesCells(first) <= columns - TOP_FRAME - whole.length - mark && name !== '' && name !== '…'
+  const toggle = !control ? '' : fits ? whole : arrow
+  const { shown, hidden, labels } = namesFor(toggle)
+  const cells: TopCell[] = [{ kind: 'frame', key: 'corner', text: '╭─ ' }]
+  shown.forEach((at, place) => {
+    if (place > 0) cells.push({ kind: 'frame', key: `gap ${place}`, text: ' ── ' })
+    cells.push({ kind: 'name', at, label: labels[at] as string, isView: at === index })
+    if (at === index && isDocument) cells.push({ kind: 'close', at })
+  })
+  if (hidden > 0) cells.push({ kind: 'frame', key: 'gap more', text: ' ── ' }, { kind: 'more', label: `+${hidden}`, at: nextHidden(names.length, shown, index) })
+  cells.push({ kind: 'frame', key: 'fill start', text: ' ' }, { kind: 'fill' })
+  if (control) cells.push({ kind: 'frame', key: 'fill end', text: ' ' }, { kind: 'control', label: toggle })
+  cells.push({ kind: 'frame', key: 'corner end', text: control ? ' ─╮' : '─╮' })
+  return cells
+}
+
+// A line of the plan table and of a task list in the band: the indent and the mark of the task, the task, the agent and
+// the model, and the style of the mark and of the values.
+export type TableLine = {
+  indent: string
+  glyph: string
+  style: { color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }
+  values: [string, string, string]
+}
+
+export function taskLineOf(row: Row): TableLine {
+  const { glyph, color, bold, strikethrough } = MARKS[row.mark]
+  return { indent: '  '.repeat(row.level), glyph, style: { color, bold, strikethrough }, values: [row.text, row.agent, row.model] }
+}
+
+// The header of the plan table. It is dim.
+export const TABLE_HEADER: [string, string, string] = ['Task', 'Agent', 'Model']
+
+// The plan table of `width` columns: the widths of the agent and model columns from all rows, with the cap of the band
+// (`columnsOf`), and one line for each task line.
+export function planTableOf(rows: Row[], width: number) {
+  return { widths: columnsOf(rows, width), lines: rows.map(taskLineOf) }
+}
+
+// The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
+export const BAND_LINES = {
+  hidden: 'the band is hidden. A new list, a new document, or /band shows it again.',
+  shown: 'the band is shown.',
+  none: 'there is no task list.',
+  argument: 'the command /band takes no argument.',
+  collapsed: 'Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
+}
+
+// The description of the command /band.
+export const BAND_COMMAND = 'Hide or show the band of Sidecar above the prompt'

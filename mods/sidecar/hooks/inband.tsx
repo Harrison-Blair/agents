@@ -1,5 +1,6 @@
 import type { Elements, EngineInterface, RenderInput } from 'claude-code'
 import { hashOf } from './helpers'
+import { LABELS } from './replies'
 import { band, readDocs, readShown, readTexts, screen, target } from './state'
 import { close, isInBand, putInView, select } from './actions'
 import { piecesOf } from './pane'
@@ -76,7 +77,7 @@ async function drawDocument($: EngineInterface, e: RenderInput<'AbovePrompt'>, c
   const path = await readShown($)
   const doc = (await readDocs($)).find(one => one.path === path)
   const text = (await readTexts($))[path]
-  if (!doc || text === undefined) return <Text dimColor>No document.</Text>
+  if (!doc || text === undefined) return <Text dimColor>{LABELS.noDocument}</Text>
   const pieces = piecesOf($, els, doc.title, text, columns)
   const bodies = await Promise.all(pieces.map((one, at) => one.draw(`${at}-`)))
   // A collapsed band shows no part of the drawing: the moves wait until the band shows it. A draw that ends after a newer
