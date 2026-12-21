@@ -123,6 +123,7 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `register.tsx`: the handlers. `hooks/hooks.json` names only this module.
 - `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings.
   It also holds the tab state and the scroll and target math. Each tab-state function takes the state and gives the state after one change.
+  It also holds the changes of the kept target of a place (`targetAfter`) and the rows of the list of closed documents.
   This module imports nothing.
 - `replies.ts`: the tool contract. It holds the descriptions and the schemas of the tools, the check of each input, and the text of each reply and notice.
   This module imports nothing.
@@ -158,6 +159,8 @@ The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
 It also contains the mark and the style of each row state.
 It also contains the layout of the top line of the band and of the plan table, as cells with style names.
+It also contains the decisions of the band: the list in view, the hide, the rows of a task list, and the answer of /band.
+It also contains the parts of a document (`documentParts`): the sections, and the plan table of a plan.
 It also contains the lines and the description of the command /band.
 The band, the plan table of the pane, and the count of the tool `show` use the one task-line rule of `list.ts`.
 They also use the one section rule of `list.ts`.

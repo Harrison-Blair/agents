@@ -2,11 +2,11 @@ import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from
 import type { Tab } from '../types/index.d.ts'
 import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowTopOf, sectionsOf, slidFirst, tabRowsOf } from './helpers'
 import {
-  band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
+  band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, changeTarget, tops,
 } from './state'
 import { choose, close, closeUnasked, followTarget, isSelectorInView, pick, reseat, select, shownRows } from './actions'
 import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
-import { codeLinesOf, planParts, planTableOf, TABLE_HEADER } from './list'
+import { documentParts, planTableOf, TABLE_HEADER } from './list'
 import { LABELS } from './replies'
 import type { Row } from './list'
 
@@ -68,7 +68,7 @@ export async function message($: EngineInterface, e: Args<'ui.message'>) {
   else if (e.element.startsWith('ruler ') && typeof data.rows === 'number') partRows.set(e.element, data.rows)
   else if (e.element === 'pane-bar' && typeof data.top === 'number') {
     tops.set(drawn.view, data.top)
-    target.path = ''
+    changeTarget({ kind: 'end' })
   }
   else return {}
   $.ui.invalidate('ui.render')
@@ -275,40 +275,18 @@ function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
 // first line and its heading.
 export type Piece = { draw: (id: string) => Promise<RenderElement> | RenderElement[]; gap: number; line?: number; heading?: string }
 
-// The sections of `lines` as parts. `lineOf` gives the line of the source of a line of `lines`. The first part has `above`
-// empty rows above it. The drawing has one empty row between two parts, and none above a tight heading. A section of blank
-// lines draws nothing, so it is no part.
-function sectionPieces(lines: string[], lineOf: (at: number) => number, above: number, draw: (text: string, id: string) => Promise<RenderElement>) {
-  const pieces: Piece[] = []
-  sectionsOf(lines, codeLinesOf(lines)).forEach((one, at, all) => {
-    const text = lines.slice(one.start, all[at + 1]?.start ?? lines.length).join('\n')
-    if (text.trim() === '') return
-    const gap = pieces.length === 0 ? above : one.isTight ? 0 : 1
-    pieces.push({ draw: id => draw(text, id), gap, line: lineOf(one.start), ...(one.heading === undefined ? {} : { heading: one.heading }) })
-  })
-  return pieces
-}
-
-// The parts of a document of `width` columns, as the pane and the band draw them. The mod `mermaid-render` draws the text,
-// so that Mermaid has one renderer. A tab whose title starts with "Plan: " draws the `## Tasks` section of its plan as a
-// table: the text up to the heading `## Tasks`, the table, the other lines of the section, then the text after the
-// section, with one empty row between these four. Each heading section is a part. The rows are the rows of one drawing of
-// the whole text: mermaid-render has one empty row between two parts, and none above a tight heading. Claude Code refuses
-// two parts with the same key in one tree, so each text has its own `id`: mermaid-render starts the key of each part with it.
+// The parts of a document of `width` columns, as the pane and the band draw them (`documentParts`). The mod
+// `mermaid-render` draws the text, so that Mermaid has one renderer. The rows are the rows of one drawing of the whole text:
+// mermaid-render has one empty row between two parts, and none above a tight heading. Claude Code refuses two parts with
+// the same key in one tree, so each text has its own `id`: mermaid-render starts the key of each part with it.
 export function piecesOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
   const draw = (part: string, id: string) =>
     $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width, id } })
-  const parts = title.startsWith('Plan: ') ? planParts(text) : undefined
-  return parts
-    ? [
-      ...sectionPieces(parts.before.split('\n'), at => at, 0, draw),
-      { draw: () => tableOf(els, parts.rows, width), gap: 1 },
-      // Each heading in the other lines of the section is a part, so that a place goes to it.
-      ...sectionPieces(parts.rest.split('\n'), at => parts.restLines[at] as number, 1, draw),
-      // A plan with parts has a section `## Tasks`.
-      ...sectionPieces(parts.after.split('\n'), at => parts.end + at, 1, draw),
-    ]
-    : sectionPieces(text.split(/\r?\n/), at => at, 0, draw)
+  return documentParts(title, text, sectionsOf).map((part): Piece =>
+    part.kind === 'table'
+      ? { draw: () => tableOf(els, part.rows, width), gap: part.gap }
+      : { draw: id => draw(part.text, id), gap: part.gap, line: part.line, ...(part.heading === undefined ? {} : { heading: part.heading }) },
+  )
 }
 
 // The body of a document tab in the pane. The pane draws each heading section by itself, with a ruler, so that it knows

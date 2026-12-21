@@ -1,9 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { closedIn, dateOf, isMatch, isTabShape, lastIn, movedIn, placeOf, restoredIn, targetTopOf } from './helpers'
+import { closedIn, closedRowsOf, isTabShape, isTargetOf, lastIn, movedIn, restoredIn, targetTopOf } from './helpers'
 import { goneNotice, restoreNotice } from './replies'
 import {
-  band, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
+  band, changeTarget, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
   updateChoices, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
 import { changeList, listChoices, remember } from './store'
@@ -41,14 +41,12 @@ async function keepText($: EngineInterface, path: string, text: string) {
 
 // A text `text` of the tab `path` that is not the text of its kept target ends the target.
 function endChangedTarget(path: string, text: string) {
-  if (target.path !== path || target.text === text) return
-  target.path = ''
-  band.wanted = ''
+  if (changeTarget({ kind: 'text', path, text })) band.wanted = ''
 }
 
 // Each open of the selector reads the list again and starts at its top, with no search text.
 export async function pick($: EngineInterface) {
-  target.path = ''
+  changeTarget({ kind: 'end' })
   search.text = ''
   search.shown = ''
   await listChoices($)
@@ -88,12 +86,8 @@ export async function choose($: EngineInterface, path: string) {
 
 // The rows of the selector that the search text keeps, each with the texts that it shows: the title, the path, and the date.
 export async function shownRows($: EngineInterface) {
-  const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
-  const rows = (await readChoices($)).map(one => ({
-    path: one.path,
-    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix), dateOf(one.shown)],
-  }))
-  return rows.filter(row => isMatch(row.cells, search.text))
+  const homes = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
+  return closedRowsOf(await readChoices($), homes, search.text)
 }
 
 // While the pane has its seat and a tab is in view, and while the band draws a document, the mod reads the file of the tab
@@ -146,7 +140,8 @@ export async function isSelectorInView($: EngineInterface, list?: Tab[]) {
 // the tab of the target from a different tab. The tab in view keeps its target.
 // A close of the tab during the read of its file leaves the tab in view as it is, and the result is false.
 export async function select($: EngineInterface, path: string) {
-  if (path !== target.path || path !== (await readShown($))) target.path = ''
+  // The tab in view is read only for the tab of the target.
+  changeTarget({ kind: 'select', path, shown: path === target.path ? await readShown($) : '' })
   band.top = path
   await rereadDocument($, path)
   if (!(await readDocs($)).some(one => one.path === path)) return false
@@ -173,7 +168,7 @@ export async function close($: EngineInterface, gone: string) {
   const path = await readShown($)
   const isPicking = await isSelectorInView($, list)
   const after = closedIn(list, path, gone)
-  if (await isInBand($)) target.path = ''
+  changeTarget({ kind: 'close', isInBand: await isInBand($) })
   band.top = after.shown
   // The tab in view goes: its neighbor, whose text is in `texts`, comes into view before the list loses the tab. A draw
   // between the two writes then has the tab row and its stops, so the ring of Claude Code stays on its stop.
@@ -241,9 +236,11 @@ export async function openPane($: EngineInterface, isFull: boolean) {
 // to that section. A change of the text ends the target, and the view keeps its row.
 export function followTarget(path: string, text: string) {
   // A draw with a different text started before the change of the text. The change ended the target (keepText).
-  if (target.path !== path || text !== target.text) return
+  if (!isTargetOf(target, path, text)) return
   if (target.line === 0) return tops.set(path, 0)
-  const top = targetTopOf(drawn.parts.map(one => one.gap), drawn.parts.map(one => partRows.get(one.key)), drawn.parts.findIndex(one => one.line === target.line))
+  // Only the parts down to the target count.
+  const parts = drawn.parts.slice(0, drawn.parts.findIndex(one => one.line === target.line) + 1)
+  const top = targetTopOf(parts.map(one => one.gap), parts.map(one => partRows.get(one.key)))
   if (top !== undefined) tops.set(path, top)
 }
 

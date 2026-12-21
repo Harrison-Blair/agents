@@ -117,15 +117,18 @@ export function placeWords(place: { heading?: string } | undefined) {
   return place.heading === undefined ? ' at the top of the document' : ` at the heading ${JSON.stringify(place.heading)}`
 }
 
-// The reason that `show` refuses a call whose `path` or `title` is not text, or whose title is empty.
-export const SHOW_TYPES = toolError('give `path` and `title` as text.')
-
-// The reason that `show` refuses a call with a path and a title, or '' when it shows the file.
-// `text` is the text of the file, or undefined when the mod did not read it or cannot read it. `isOneLine` and
+// The reason that `show` refuses a call before it reads the file, or '' when it reads the file. `isOneLine` and
 // `isDocument` are the checks of the title and of the path.
-export function showError(path: string, isOneLine: boolean, isDocument: boolean, text: string | undefined) {
-  if (!isOneLine) return toolError(ONE_LINE)
-  if (!isDocument) return toolError(`${path} is not the absolute path of a .md file.`)
+export function showInputError(path: unknown, title: unknown, isOneLine: (title: string) => boolean, isDocument: (path: string) => boolean) {
+  if (typeof path !== 'string' || typeof title !== 'string' || title === '') return toolError('give `path` and `title` as text.')
+  if (!isOneLine(title)) return toolError(ONE_LINE)
+  if (!isDocument(path)) return toolError(`${path} is not the absolute path of a .md file.`)
+  return ''
+}
+
+// The reason that `show` refuses the text of the file `path`, or '' when it shows the file. `text` is undefined when the
+// file cannot be read.
+export function showTextError(path: string, text: string | undefined) {
   if (text === undefined) return toolError(`cannot read ${path}.`)
   if (text.length > MAX_CHARACTERS) return toolError(`${path} has ${text.length} characters. The display area shows a maximum of ${MAX_CHARACTERS}.`)
   return ''
@@ -200,9 +203,6 @@ export function tasksNote({ tasks, open }: { tasks: number; open: number }, skil
   if (open === 0) return 'Each task of the plan is done.'
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }
-
-// A document is a plan when its title starts with this text.
-export const PLAN_TITLE = 'Plan: '
 
 // The reply of `show`. `at` gives the words of the place, `note` the note of the band or of the pane, and `plan` the
 // note of the tasks of a plan ('' for a document that is not a plan).
@@ -286,7 +286,7 @@ export function listReply(tabs: { path: string; title: string }[], shown: string
   }
   // No person sees a session with no screen: the reply gives no instructions for a person.
   if (place.where === 'none') return `${bandNote(place.band)} No tab is open.`
-  const pane = place.paneNote || 'The pane is open.'
+  const pane = openPaneReply(place.paneNote)
   if (tabs.length === 0) return `${pane} No tab is open.`
   return [
     `${pane} The open tabs, in the order of the row:`,

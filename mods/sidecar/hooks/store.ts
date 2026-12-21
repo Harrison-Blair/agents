@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Entry } from '../types/index.d.ts'
-import { documentFolderOf, isTabShape } from './helpers'
+import { closedOf, documentFolderOf, isTabShape } from './helpers'
 import { readDocs, updateChoices } from './state'
 
 // The list of the documents of the project in the store of the mod: its key, its entries, and the choices of the selector.
@@ -36,8 +36,8 @@ export async function remember($: EngineInterface, path: string, title: string) 
 // The selector lists the documents of the project that are not open as tabs.
 // A document whose file cannot be read leaves the list of the project.
 export async function listChoices($: EngineInterface) {
-  const open = new Set((await readDocs($)).map(one => one.path))
-  const list = entriesOf(await $.store.get(await storeKey($))).filter(one => !open.has(one.path))
+  const tabs = await readDocs($)
+  const list = closedOf(entriesOf(await $.store.get(await storeKey($))), tabs)
   const files = await Promise.all(list.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
   const gone = new Set(files.filter(each => each.text === undefined).map(each => each.one.path))
   if (gone.size > 0) await changeList($, all => all.filter(one => !gone.has(one.path)))

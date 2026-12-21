@@ -1,8 +1,8 @@
 import type { Register } from 'claude-code'
 import { bandState, drawBand, loadBand, registerBand, showDocument, startBand } from './band'
-import { planTasks } from './list'
+import { isPlan, planTasks } from './list'
 import { documentFolderOf, firstOf, isDocument, isOneLine, scrollStep, shownIn, tabRowsOf } from './helpers'
-import { PLAN_TITLE, SHOW_TYPES, SIDECAR_COMMAND, showError, showReply, tasksNote, toolError } from './replies'
+import { SIDECAR_COMMAND, showInputError, showReply, showTextError, tasksNote, toolError } from './replies'
 import { band, drawn, keys, moveView, PANE, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
 import { isInBand, openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
@@ -47,14 +47,14 @@ export const register: Register = on => {
   })
 
   on('tool.run', { tool: 'mcp__sidecar__show' }, async ($, e) => {
-    const { path, title } = e as unknown as { path: unknown; title: unknown }
-    if (typeof path !== 'string' || typeof title !== 'string' || title === '') {
-      return { deny: SHOW_TYPES }
-    }
-    // The file is read only for a title of one line and the path of a document.
-    const text = isOneLine(title) && isDocument(path) ? await $.fs.read(path).catch(() => undefined) : undefined
-    const wrong = showError(path, isOneLine(title), isDocument(path), text)
+    const input = e as unknown as { path: unknown; title: unknown }
+    const wrong = showInputError(input.path, input.title, isOneLine, isDocument)
     if (wrong !== '') return { deny: wrong }
+    // The check gives '' only for a path and a title that are text.
+    const { path, title } = input as { path: string; title: string }
+    const text = await $.fs.read(path).catch(() => undefined)
+    const wrongText = showTextError(path, text)
+    if (wrongText !== '') return { deny: wrongText }
     // The check gives '' only with the text of the file.
     const shownText = text as string
     const wrongPlace = placeError(shownText, e as { heading?: unknown; line?: unknown })
@@ -77,7 +77,7 @@ export const register: Register = on => {
     // With no seat for the pane, the band above the prompt shows the document.
     const inBand = await isInBand($)
     await showDocument($, inBand)
-    const plan = title.startsWith(PLAN_TITLE) ? tasksNote(planTasks(shownText), 'sidecar:tasks') : ''
+    const plan = isPlan(title) ? tasksNote(planTasks(shownText), 'sidecar:tasks') : ''
     const note = inBand ? bandNote(await bandState($)) : await paneNote($)
     return { result: showReply(title, at, inBand, note, plan) }
   })

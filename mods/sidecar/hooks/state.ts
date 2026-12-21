@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Entry, Tab } from '../types/index.d.ts'
-import { movedTop } from './helpers'
+import { movedTop, targetAfter } from './helpers'
+import type { TargetEvent } from './helpers'
 
 // The shared state of the sidecar part: the atoms that Claude Code keeps, and the state of the drawing and of the keys.
 // Claude Code reads and writes an atom only in the file that declares it, so this file declares each atom once and gives
@@ -108,6 +109,13 @@ export const partRows = new Map<string, number>()
 // the calls with a place, so that the band moves again for a new call with the same target.
 export const target = { path: '', line: 0, text: '', call: 0 }
 
+// Change the kept target as the event asks (`targetAfter`). It gives whether the target changed.
+export function changeTarget(event: TargetEvent) {
+  const after = targetAfter(target, event)
+  Object.assign(target, after)
+  return after !== target
+}
+
 // The documents in the band above the prompt. Claude Code scrolls the band. `id` is the id of the band, from its last
 // draw. `top`: the tab whose next draw in the band moves the band to its top (a change of the tab, a new show, a close).
 // A draw of a different tab that Claude Code started before the change does not move the band. `reached`: the `sign` of the last move that Claude Code made, so that a redraw does not move the
@@ -160,6 +168,6 @@ export const handledKeys = new Map<string, number>()
 
 // Move the view by `by` rows, within the rows of the document. Only the person moves the view so: a kept target ends.
 export function moveView(viewRows: number, by: number) {
-  target.path = ''
+  changeTarget({ kind: 'end' })
   tops.set(drawn.view, movedTop(tops.get(drawn.view) ?? 0, drawn.contentRows, viewRows, by))
 }

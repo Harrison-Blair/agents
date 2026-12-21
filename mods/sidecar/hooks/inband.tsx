@@ -1,7 +1,7 @@
 import type { Elements, EngineInterface, RenderInput } from 'claude-code'
 import { hashOf } from './helpers'
 import { LABELS } from './replies'
-import { band, readDocs, readShown, readTexts, screen, target } from './state'
+import { band, changeTarget, readDocs, readShown, readTexts, screen, target } from './state'
 import { close, isInBand, putInView, select } from './actions'
 import { piecesOf } from './pane'
 
@@ -50,7 +50,7 @@ function want($: EngineInterface, wanted: string, sign: string) {
 
 // The person scrolled the band: the kept target ends, as in the pane, and a new call for the same target moves the band.
 export function endBandTarget() {
-  target.path = ''
+  changeTarget({ kind: 'end' })
   band.wanted = ''
   band.reached = ''
 }
@@ -105,7 +105,7 @@ async function drawDocument($: EngineInterface, e: RenderInput<'AbovePrompt'>, c
 // A press on the tab of a document in the band shows it, at the top of the band: it ends the kept target, also the
 // target of that tab. The tab row of the pane shows that tab when the pane is docked again.
 async function selectInBand($: EngineInterface, path: string) {
-  target.path = ''
+  changeTarget({ kind: 'end' })
   await select($, path)
   putInView($, path)
 }

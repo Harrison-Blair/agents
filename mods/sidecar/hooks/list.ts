@@ -486,3 +486,98 @@ export const BAND_LINES = {
 
 // The description of the command /band.
 export const BAND_COMMAND = 'Hide or show the band of Sidecar above the prompt'
+
+// The decisions of the band. The harness keeps the state and gives it to these functions.
+
+// The list in view after a read of the band folder: the list in view stays, else the next list in the sequence comes in
+// view, else the list before it. `stored` is the path in view, and `prefix` the band folder with its separator: a path
+// in view that is not in this folder counts as no list in view.
+export function listInViewOf(found: List[], stored: string, prefix: string) {
+  const path = stored.startsWith(prefix) ? stored : ''
+  return found.some(one => one.path === path) ? path : (found.find(one => one.path > path) ?? found.at(-1))?.path ?? ''
+}
+
+// The hide of the band after a read: while the band is hidden, the hide gets the paths of this read. A path that the
+// hide did not have (a new list) ends the hide: then the result is null.
+export function hideAfterRead(hide: string[], paths: string[]) {
+  return paths.some(path => !hide.includes(path)) ? null : paths
+}
+
+// What the band shows: the document in view, while the band has documents and no press on a task list covers them, else
+// the list in view. `index` is the name in view in the top line: the documents first, then the task lists.
+export function bandViewOf(tabs: { path: string }[], view: string, lists: List[], listPath: string, isCovered: boolean) {
+  const isDocument = tabs.length > 0 && (lists.length === 0 || !isCovered)
+  const index = isDocument
+    ? Math.max(0, tabs.findIndex(one => one.path === view))
+    : tabs.length + Math.max(0, lists.findIndex(one => one.path === listPath))
+  return { isDocument, index }
+}
+
+// The rows of a task list in the band: with "Show completed" on, each row, else the rows that are not done.
+export function rowsInBand(list: List, isExpanded: boolean) {
+  return isExpanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
+}
+
+// The answer of the command /band: a line of `BAND_LINES` that changes nothing, or `toggle`. With an argument, with no
+// list and no document, or while the band is collapsed, /band changes nothing.
+export function bandCommandOf(args: string, listCount: number, documentCount: number, isCollapsed: boolean) {
+  if (args.trim() !== '') return BAND_LINES.argument
+  if (listCount === 0 && documentCount === 0) return BAND_LINES.none
+  if (isCollapsed) return BAND_LINES.collapsed
+  return 'toggle'
+}
+
+// The hide after /band: a shown band hides with the paths of the lists, a hidden band shows.
+export function toggledHide(hide: string[] | null, paths: string[]) {
+  return hide === null ? paths : null
+}
+
+// The line of /band for the hide after it.
+export function hideLineOf(hide: string[] | null) {
+  return hide === null ? BAND_LINES.shown : BAND_LINES.hidden
+}
+
+// A document is a plan when its title starts with this text.
+export const PLAN_TITLE = 'Plan: '
+
+export function isPlan(title: string) {
+  return title.startsWith(PLAN_TITLE)
+}
+
+// A part of the drawing of a document: a section of the source (its text, the line of the source of its first line, and
+// its heading), or the plan table. `gap` is the empty rows above the part.
+export type DocumentPart =
+  | { kind: 'text'; text: string; gap: number; line: number; heading?: string }
+  | { kind: 'table'; rows: Row[]; gap: number }
+
+// The heading rule of the sections (`sectionsOf` of `helpers.ts`). The caller gives it: this module imports nothing.
+type SectionsOf = (lines: string[], isCode: boolean[]) => { start: number; heading?: string; isTight: boolean }[]
+
+// The sections of `lines` as parts. `lineOf` gives the line of the source of a line of `lines`. The first part has `above`
+// empty rows above it. The drawing has one empty row between two parts, and none above a tight heading. A section of blank
+// lines draws nothing, so it is no part.
+function sectionParts(lines: string[], lineOf: (at: number) => number, above: number, sectionsOf: SectionsOf) {
+  const parts: DocumentPart[] = []
+  sectionsOf(lines, codeLinesOf(lines)).forEach((one, at, all) => {
+    const text = lines.slice(one.start, all[at + 1]?.start ?? lines.length).join('\n')
+    if (text.trim() === '') return
+    const gap = parts.length === 0 ? above : one.isTight ? 0 : 1
+    parts.push({ kind: 'text', text, gap, line: lineOf(one.start), ...(one.heading === undefined ? {} : { heading: one.heading }) })
+  })
+  return parts
+}
+
+// The parts of a document, as the pane and the band draw them. Each heading section is a part. A plan (`isPlan`) with a
+// section `## Tasks` draws that section as a table: the text up to the heading `## Tasks`, the table, the other lines of
+// the section, then the text after the section, with one empty row between these four. Each heading in the other lines of
+// the section is a part, so that a place goes to it.
+export function documentParts(title: string, text: string, sectionsOf: SectionsOf): DocumentPart[] {
+  const parts = isPlan(title) ? planParts(text) : undefined
+  if (!parts) return sectionParts(text.split(/\r?\n/), at => at, 0, sectionsOf)
+  return [
+    ...sectionParts(parts.before.split('\n'), at => at, 0, sectionsOf),
+    { kind: 'table', rows: parts.rows, gap: 1 },
+    ...sectionParts(parts.rest.split('\n'), at => parts.restLines[at] as number, 1, sectionsOf),
+    ...sectionParts(parts.after.split('\n'), at => parts.end + at, 1, sectionsOf),
+  ]
+}

@@ -6,7 +6,7 @@ import {
   viewReply, listReply,
 } from './replies'
 import type { BandState, Input } from './replies'
-import { drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, target, tops, updateDocs } from './state'
+import { changeTarget, drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, tops, updateDocs } from './state'
 import { changeList } from './store'
 import { close, isInBand, moveTab, openPane, putInView, select } from './actions'
 import { placeNow } from './focus'
@@ -55,13 +55,13 @@ export function placeError(text: string, input: { heading?: unknown; line?: unkn
 // Each call with a place is a new request, also for the same target: `call` counts them.
 export function keepTarget(path: string, text: string, place: { heading: string } | { line: number } | undefined) {
   if (!place) {
-    target.path = ''
+    changeTarget({ kind: 'end' })
     return ''
   }
   const { sections } = sectionsOfText(text)
   // The check of the place gives '' only for a place that the text has.
   const one = sections[targetOf(sections, place)] as { start: number; heading?: string }
-  Object.assign(target, { path, line: one.start, text, call: target.call + 1 })
+  changeTarget({ kind: 'place', path, line: one.start, text })
   return placeWords(one)
 }
 
@@ -92,7 +92,7 @@ async function viewByTool($: EngineInterface, input: Input, band: () => Promise<
   const { path } = input
   // A view with no place ends the kept target before the read of the file: a draw during the read keeps the request for
   // the top of the band.
-  if (!placeIn(input)) target.path = ''
+  if (!placeIn(input)) changeTarget({ kind: 'end' })
   if (!(await select($, path))) return viewGoneReply(path)
   putInView($, path)
   // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
@@ -101,7 +101,7 @@ async function viewByTool($: EngineInterface, input: Input, band: () => Promise<
   const text = (await readTexts($))[path] as string
   const wrong = placeIn(input) ? placeError(text, input) : ''
   if (wrong) {
-    target.path = ''
+    changeTarget({ kind: 'end' })
     return { deny: viewChangedError(wrong, path) }
   }
   const at = keepTarget(path, text, placeIn(input))

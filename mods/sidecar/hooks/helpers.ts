@@ -213,10 +213,10 @@ export function slidFirst(first: number, count: number, fit: number, index: numb
   return firstOf(index >= 0 ? Math.max(Math.min(first, index), index - fit + 1) : first, count, fit)
 }
 
-// The first row of the part `index` of a drawing, from the empty rows above each part and the rows of each part.
-// Undefined when a part above it has no measure.
-export function targetTopOf(gaps: number[], rows: (number | undefined)[], index: number) {
-  const starts = startsOf(gaps.slice(0, index + 1), rows.slice(0, index + 1))
+// The first row of the last part of the parts down to a target, from the empty rows above each part and the rows of
+// each part. Undefined with no part, or when a part has no measure.
+export function targetTopOf(gaps: number[], rows: (number | undefined)[]) {
+  const starts = startsOf(gaps, rows)
   return starts && starts.length > 0 ? starts[starts.length - 1] : undefined
 }
 
@@ -252,4 +252,58 @@ export function rowInViewOf(count: number, top: number, viewRows: number, row: n
   const shown = Array.from({ length: count }, (_, index) => index).filter(index => rowStartOf(index) >= top && rowStartOf(index) + ROW_LINES <= top + viewRows)
   if (shown.length === 0 || shown.includes(row)) return row
   return rowStartOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
+}
+
+// The kept target of a place: the tab, the first line of the target section, the text of the tab at the call, and the
+// count of the calls with a place. The path is empty when no target is kept.
+export type Target = { path: string; line: number; text: string; call: number }
+
+// The events that change the kept target:
+// - `place`: a call with a place keeps a new target. Each call is a new request, also for the same target.
+// - `text`: the text of the tab `path` is now `text`. A different text ends the target of that tab.
+// - `select`: the tab `path` comes into view, and `shown` was the tab in view. A different tab ends the target, also a
+//   return to the tab of the target from a different tab. `shown` counts only when `path` is the tab of the target.
+// - `close`: a close of a tab. In the band each close ends the target. The pane keeps the target of the tab in view.
+// - `end`: the person moved the view, a call with no place, an open of the selector, or a place that became wrong.
+export type TargetEvent =
+  | { kind: 'place'; path: string; line: number; text: string }
+  | { kind: 'text'; path: string; text: string }
+  | { kind: 'select'; path: string; shown: string }
+  | { kind: 'close'; isInBand: boolean }
+  | { kind: 'end' }
+
+// The kept target after the event. The result is `target` itself when the event does not change it.
+export function targetAfter(target: Target, event: TargetEvent): Target {
+  const ended = { ...target, path: '' }
+  switch (event.kind) {
+    case 'place': return { path: event.path, line: event.line, text: event.text, call: target.call + 1 }
+    case 'text': return target.path !== event.path || target.text === event.text ? target : ended
+    case 'select': return event.path !== target.path || event.path !== event.shown ? ended : target
+    case 'close': return event.isInBand ? ended : target
+    default: return ended
+  }
+}
+
+// Whether a draw of the tab `path` with the text `text` goes to the kept target. A draw with a different text started
+// before the change of the text, which ended the target.
+export function isTargetOf(target: Target, path: string, text: string) {
+  return target.path === path && target.text === text
+}
+
+// The list of closed documents.
+
+// The documents of the project that the list shows: each document that is not an open tab.
+export function closedOf<T extends { path: string }>(documents: T[], tabs: { path: string }[]) {
+  const open = new Set(tabs.map(one => one.path))
+  return documents.filter(one => !open.has(one.path))
+}
+
+// The rows of the list that the search text `text` keeps, each with the texts that it shows: the title, the path, and the
+// date. `homes` gives the home folder of Unix and of Windows: a path with a drive uses the home folder of Windows.
+export function closedRowsOf(choices: { path: string; title: string; shown: number }[], homes: { unix: string | undefined; windows: string | undefined }, text: string) {
+  const rows = choices.map(one => ({
+    path: one.path,
+    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? homes.windows : homes.unix), dateOf(one.shown)],
+  }))
+  return rows.filter(row => isMatch(row.cells, text))
 }

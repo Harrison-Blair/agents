@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
-import { BAND_COMMAND, BAND_LINES, byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, parse, partOf, planOf, taskLineOf, topCellsOf } from './list'
+import { BAND_COMMAND, bandCommandOf, bandViewOf, byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, hideAfterRead, hideLineOf, listInViewOf, parse, partOf, planOf, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
 import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -96,15 +96,13 @@ async function readBand($: EngineInterface) {
   isForgotten = false
   // A path in view that is not in this folder counts as no list in view.
   const stored = await read($, listInView)
-  const path = stored.startsWith(`${folder}${separator}`) ? stored : ''
-  const next = found.some(one => one.path === path) ? path : (found.find(one => one.path > path) ?? found.at(-1))?.path ?? ''
+  const next = listInViewOf(found, stored, `${folder}${separator}`)
   // The view changes only when it still has the value that this read saw: the user can select a list during a wait.
   if (next !== stored) await update($, listInView, now => (now === stored ? next : now))
   // While the band is hidden, the hide gets the paths of this read. A path that the last read did not have ends the hide.
   const hide = await read($, hidden)
   if (hide !== null) {
-    const paths = found.map(one => one.path)
-    const after = paths.some(path => !hide.includes(path)) ? null : paths
+    const after = hideAfterRead(hide, found.map(one => one.path))
     const same = (one: string[] | null, two: string[] | null) => JSON.stringify(one) === JSON.stringify(two)
     // The hide changes only when it still has the value that this read saw: /band can change it during a wait.
     if (!same(after, hide)) await update($, hidden, now => (same(now, hide) ? after : now))
@@ -349,17 +347,14 @@ export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>
   const hide = await read($, hidden)
   const completed = await read($, completedIn)
   if (documentCount === 0 && !isForgotten && (await read($, covered))) isForgotten = true
-  const isDocument = docs.tabs.length > 0 && (lists.length === 0 || !(await isCovered($)))
+  const isListPressed = docs.tabs.length > 0 && lists.length > 0 && (await isCovered($))
+  const { isDocument, index } = bandViewOf(docs.tabs, docs.view, lists, path, isListPressed)
   if (hide !== null || e.props.hasSurvey || (lists.length === 0 && docs.tabs.length === 0) || lines < 1) return next(e)
   const parts = $.ui.resolve(e)
   const { Box, Text } = parts
   const columns = e.props.bodyColumns
-  const index = isDocument
-    ? Math.max(0, docs.tabs.findIndex(one => one.path === docs.view))
-    : docs.tabs.length + Math.max(0, lists.findIndex(one => one.path === path))
   const expanded = completed === listsFolder
-  const list = lists[index - docs.tabs.length] as List
-  const rows = isDocument ? [] : expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
+  const rows = isDocument ? [] : rowsInBand(lists[index - docs.tabs.length] as List, expanded)
   // The document has 1 empty column on each side, so that a wide Mermaid diagram fits.
   return (
     <Box flexDirection="column" width={columns}>
@@ -385,11 +380,10 @@ export function registerBand(on: On) {
   // collapsed band.
   on('command.run', { command: 'band' }, async ($, e) => {
     const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
-    if (e.args.trim() !== '') return say(BAND_LINES.argument)
-    if (lists.length === 0 && documentCount === 0) return say(BAND_LINES.none)
-    if (isCollapsed) return say(BAND_LINES.collapsed)
+    const answer = bandCommandOf(e.args, lists.length, documentCount, isCollapsed)
+    if (answer !== 'toggle') return say(answer)
     const paths = lists.map(one => one.path)
-    const after = await update($, hidden, now => (now === null ? paths : null))
-    return say(after === null ? BAND_LINES.shown : BAND_LINES.hidden)
+    const after = await update($, hidden, now => toggledHide(now, paths))
+    return say(hideLineOf(after))
   })
 }
