@@ -33,7 +33,7 @@ PR 2 of the stack adds the Pi extension. "Planned in PR n" names the pull reques
 | `/band` hides and shows the band | Yes | Yes, with the same lines. Pi shows the line as a notice. | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
 | The list in view, the hide and "Show completed" stay over a reload | Claude Code keeps the values of the mod over a reload of the mod | Pi keeps them for the band folder over `/reload` in the same process | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
 | Collapse key | Ctrl+X Ctrl+A of Claude Code | Difference: Pi has no collapse key. | None |
-| Band above a question dialog | Claude Code hides the band. The mod draws a frame with one task list above the dialog. | Difference: Pi keeps the whole band above the dialog. The band then takes at most a third of the terminal rows. It takes fewer rows when the dialog and the other widgets need them. The dialog of `pi/ask-user-question` counts the rows of the band, so that each row of the dialog shows. | `band.test.tsx`, `tests/test_pi_sidecar.ts`, `tests/test_ask_user_question.ts`, live check |
+| Band above a question dialog | Claude Code hides the band. The mod draws a frame with one task list above the dialog. | Difference: Pi keeps the whole band above the dialog. The band then takes at most a third of the terminal rows. It takes fewer rows when the dialog and the other widgets need them. In a short terminal it has no rows, and its keys go to the dialog. The dialog of `pi/ask-user-question` counts the rows of the band, so that each row of the dialog shows. | `band.test.tsx`, `tests/test_pi_sidecar.ts`, `tests/test_ask_user_question.ts`, live check |
 
 ## Documents
 

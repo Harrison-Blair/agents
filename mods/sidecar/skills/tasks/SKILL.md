@@ -51,4 +51,4 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - USER hides the band with `/band`. A new list file shows it again.
 - **Show completed** adds finished tasks to all lists for the session. A list with all tasks done does not show. A long list shows the part around the task in focus.
 - USER scrolls a long list with Shift+PageUp and Shift+PageDown. In fullscreen mode, the mouse wheel over the band also scrolls it. Alt+[ and Alt+] show the list before or after the list in view.
-- A question dialog shows the band above it. The band then takes at most a third of the terminal rows.
+- A question dialog shows the band above it. The band then takes at most a third of the terminal rows. In a short terminal, the dialog can take all rows. Then the band does not show, and its keys go to the dialog until the dialog closes.
