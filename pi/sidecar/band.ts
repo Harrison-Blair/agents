@@ -75,11 +75,12 @@ export function bandFolderOf(agentDir: string, cwd: string, sessionId: string) {
 // (HOST_ROWS) and 10 rows of the dialog, which give a question body of 4 rows.
 const DIALOG_ROWS = 16;
 
-// The rows of the band: at most half of the terminal rows, as in Claude Code. While a dialog has the keyboard, the band
-// takes at most a third of the rows, and less when the dialog and the other widgets above the prompt (`otherRows`) need
-// the rows. Then the band can have no rows.
-export function bandRowsOf(terminalRows: number, isDialog: boolean, otherRows: number) {
-  if (!isDialog) return Math.floor(terminalRows / 2);
+// The rows of the band: at most half of the terminal rows, as in Claude Code. While the pane beside the chat shows the
+// documents (`isSplit`), the band takes at most a third of the rows, so the pane keeps rows for the document. While a
+// dialog has the keyboard, the band takes at most a third of the rows, and less when the dialog and the other widgets
+// above the prompt (`otherRows`) need the rows. Then the band can have no rows.
+export function bandRowsOf(terminalRows: number, isDialog: boolean, otherRows: number, isSplit = false) {
+  if (!isDialog) return Math.floor(terminalRows / (isSplit ? 3 : 2));
   return Math.max(0, Math.min(Math.floor(terminalRows / 3), terminalRows - DIALOG_ROWS - otherRows));
 }
 
@@ -123,6 +124,11 @@ const paintOf = (pieces: Piece[]) => pieces.map(([text, paint]) => paint(text)).
 // A press target of the top line: the columns from `from` to `to`, and its work. The work keeps the path of the list
 // that the band drew: a read can change the lists before the click.
 type Target = { from: number; to: number; press: () => void };
+
+// A surface that draws the band: the band above the prompt, or the window. The window is the full window of /sidecar, or
+// the pane beside the chat while it shows the documents. The band and the pane draw in one frame, so each surface has its
+// own press targets.
+type Where = "band" | "window";
 
 // The state of the band that Pi keeps over /reload (see index.ts).
 export type Kept = { view: string; hidden: string[] | null; isExpanded: boolean };
@@ -185,15 +191,18 @@ export class Band {
   start: number | null = null;
   // The full window of /sidecar is open: it draws the band, and the band above the prompt draws nothing.
   isInWindow = false;
+  // Whether the pane beside the chat shows the documents now: then the window is the pane. The pane shows the documents
+  // and "+", and the band above the prompt shows only the task lists. index.ts gives the rule.
+  isSplit: () => boolean = () => false;
   // The person or a call put the list of closed documents ("+") in view in the full window.
   private wantsPicker = false;
   readonly picker = new Picker();
   // A notice of the full window: it is in the place of the line of the keys until the next key.
   notice = "";
-  // The press targets of the top line, the target of the last press, the lines of the body, and the first row of the
-  // body at the last draw.
-  private targets: Target[] = [];
-  private pressed: Target | undefined;
+  // The press targets of the top line of each surface, the target of the last press on each surface, the lines of the
+  // body, and the first row of the body at the last draw.
+  private targets: Record<Where, Target[]> = { band: [], window: [] };
+  private pressed: Partial<Record<Where, Target>> = {};
   private bodyLines = 0;
   private drawnStart = 0;
   // The last draw showed the band. A band that a dialog took all rows from does not take the keys.
@@ -215,7 +224,25 @@ export class Band {
 
   // Whether the band shows: it has lists or documents, and /band did not hide it.
   isShown() {
-    return this.hidden === null && (this.lists.length > 0 || this.docs.tabs.length > 0);
+    return this.hidden === null && (this.lists.length > 0 || this.bandDocs().length > 0);
+  }
+
+  // The documents of the band above the prompt: none while the pane shows them.
+  private bandDocs() {
+    return this.isSplit() ? [] : this.docs.tabs;
+  }
+
+  // The task lists of the window: the pane has none.
+  private windowLists() {
+    return this.isSplit() ? [] : this.lists;
+  }
+
+  // The documents and the task lists of a surface.
+  private docsOf(where: Where) {
+    return where === "band" ? this.bandDocs() : this.docs.tabs;
+  }
+  private listsOf(where: Where) {
+    return where === "band" ? this.lists : this.windowLists();
   }
 
   // Whether the band had no row for a document at its last draw.
@@ -238,15 +265,17 @@ export class Band {
     return isText || JSON.stringify([this.lists, this.view, this.hidden]) !== before;
   }
 
-  // What the band shows: the document in view, else the list in view. `index` is the name in view in the top line.
-  private shownView() {
-    const { tabs, shown, covered } = this.docs;
-    return bandViewOf(tabs, shown, this.lists, this.view, covered);
+  // What a surface shows: the document in view, else the list in view. `index` is the name in view in the top line. While
+  // the pane shows the documents, the band shows only the lists and the pane only the documents: no list covers them.
+  private shownView(where: Where) {
+    const { shown, covered } = this.docs;
+    if (!this.isSplit()) return bandViewOf(this.docs.tabs, shown, this.lists, this.view, covered);
+    return where === "band" ? bandViewOf([], "", this.lists, this.view, false) : bandViewOf(this.docs.tabs, shown, [], "", false);
   }
 
   // The index of the list in view.
-  private index() {
-    return Math.max(0, this.shownView().index - this.docs.tabs.length);
+  private index(where: Where) {
+    return Math.max(0, this.shownView(where).index - this.docsOf(where).length);
   }
 
   // A show puts its document in view, and shows the band again after /band hid it.
@@ -257,24 +286,24 @@ export class Band {
   // The name before (`by` -1) or after (`by` 1) the name in view of the top line comes into view: a document or a list.
   step(by: number) {
     if (!this.isShown() || !this.isDrawn) return false;
-    const next = this.nextName(this.shownView().index, by, 0);
-    if (next !== undefined) this.pressAt(next);
+    const next = this.nextName(this.shownView("band").index, by, 0, "band");
+    if (next !== undefined) this.pressAt(next, "band");
     return true;
   }
 
   // The name before (`by` -1) or after (`by` 1) the name `index` of a top line with `shift` names before the documents.
   // At the first or the last name, it gives undefined: the key changes nothing, and the document or the list keeps its
   // scroll.
-  private nextName(index: number, by: number, shift: number) {
-    const next = firstOf(index + by, shift + this.docs.tabs.length + this.lists.length, 1);
+  private nextName(index: number, by: number, shift: number, where: Where) {
+    const next = firstOf(index + by, shift + this.docsOf(where).length + this.listsOf(where).length, 1);
     return next === index ? undefined : next;
   }
 
   // A press on the name `at` of the documents and the lists: a document, else a task list.
-  private pressAt(at: number) {
-    const plain = this.docs.tabs.length;
-    if (at < plain) this.pressDocument((this.docs.tabs[at] as { path: string }).path);
-    else this.pressList((this.lists[at - plain] as List).path);
+  private pressAt(at: number, where: Where) {
+    const docs = this.docsOf(where);
+    if (at < docs.length) this.pressDocument((docs[at] as { path: string }).path);
+    else this.pressList((this.listsOf(where)[at - docs.length] as List).path);
   }
 
   // A press on the tab of a document: the document comes into view at its top. A press on the document in view, or on a
@@ -284,49 +313,51 @@ export class Band {
     this.docs.press(path);
   }
 
-  // A press on the tab of a task list: the list comes into view, at the part around its task in focus. With documents, the
-  // list covers the document in view. A list that a read removed changes nothing.
+  // A press on the tab of a task list: the list comes into view, at the part around its task in focus. With documents in
+  // the band, the list covers the document in view. A list that a read removed changes nothing.
   private pressList(path: string) {
     if (!this.lists.some((one) => one.path === path)) return;
     this.view = path;
     this.start = null;
-    if (this.docs.tabs.length > 0) this.docs.covered = true;
+    if (this.bandDocs().length > 0) this.docs.covered = true;
   }
 
   // A scroll of `by` rows, within the rows of the document or the list in view and the body of the last draw.
   scroll(by: number) {
     if (!this.isShown() || !this.isDrawn) return false;
-    return this.scrollBody(by);
+    return this.scrollBody(by, "band");
   }
 
-  private scrollBody(by: number) {
-    if (this.shownView().isDocument) return this.docs.scroll(by);
-    const rows = rowsInBand(this.lists[this.index()] as List, this.isExpanded).length;
+  private scrollBody(by: number, where: Where) {
+    if (this.shownView(where).isDocument) return this.docs.scroll(by);
+    const rows = rowsInBand(this.lists[this.index(where)] as List, this.isExpanded).length;
     this.start = listTopAfter(this.start ?? this.drawnStart, rows, this.bodyLines, by);
     return true;
   }
 
   // A scroll of one page. One page keeps two rows of the page before it.
   page(by: number) {
-    return this.scroll(by * pageOf(this.pageRows()));
+    return this.scroll(by * pageOf(this.pageRows("band")));
   }
 
-  // The rows of a page: the rows of the view of the document in view, else the lines of the body of the task list.
-  private pageRows() {
-    return this.shownView().isDocument ? this.docs.viewRows() : this.bodyLines;
+  // The rows of a page of a surface: the rows of the view of the document in view, else the lines of the body of the task
+  // list.
+  private pageRows(where: Where) {
+    return this.shownView(where).isDocument ? this.docs.viewRows() : this.bodyLines;
   }
 
-  // A press at the column `x` of the top line. It gives whether the press hit a target. The click after it does the work.
-  down(x: number) {
-    this.pressed = this.targets.find((one) => one.from <= x && x < one.to);
-    return this.pressed !== undefined;
+  // A press at the column `x` of the top line of a surface. It gives whether the press hit a target. The click after it
+  // does the work.
+  down(x: number, where: Where) {
+    this.pressed[where] = this.targets[where].find((one) => one.from <= x && x < one.to);
+    return this.pressed[where] !== undefined;
   }
 
   // The click after a press: a name puts its list in view, `+n` the next hidden list, and the control turns "Show
   // completed" on or off. The target is the target of the press, also after a redraw. It gives whether it did the work.
-  click(x: number) {
-    const target = this.pressed;
-    this.pressed = undefined;
+  click(x: number, where: Where) {
+    const target = this.pressed[where];
+    this.pressed[where] = undefined;
     if (target === undefined || x < target.from || x >= target.to) return false;
     target.press();
     return true;
@@ -334,7 +365,7 @@ export class Band {
 
   // The command /band: the line for the person.
   command(args: string) {
-    const answer = bandCommandOf(args, this.lists.length, this.docs.tabs.length, false);
+    const answer = bandCommandOf(args, this.lists.length, this.bandDocs().length, false);
     if (answer !== "toggle") return answer;
     this.hidden = toggledHide(this.hidden, this.lists.map((one) => one.path));
     return hideLineOf(this.hidden);
@@ -344,12 +375,12 @@ export class Band {
   // While the full window is open, the band above the prompt draws nothing.
   lines(width: number, rows: number, style: Style) {
     if (this.isInWindow) return [];
-    this.targets = [];
+    this.targets.band = [];
     const body = rows - 2;
     this.isTooShort = body < 1;
     this.isDrawn = this.isShown() && body >= 1;
     if (!this.isDrawn) return [];
-    const lines = [this.topLine(this.shownView().index, width, style), ...this.bodyOf(width, body, style), this.bottomOf(width, style)];
+    const lines = [this.topLine(this.shownView("band").index, width, style, "band"), ...this.bodyOf(width, body, style, "band"), this.bottomOf(width, style)];
     return lines.map((line) => finishedLine(line, width, style));
   }
 
@@ -357,14 +388,14 @@ export class Band {
     return paintOf(fit([[`╰${"─".repeat(Math.max(0, width - 2))}╯`, style.frame]], width, style.widthOf));
   }
 
-  // The `body` lines of the document or of the task list in view.
-  private bodyOf(width: number, body: number, style: Style) {
-    if (this.shownView().isDocument) {
+  // The `body` lines of the document or of the task list in view of a surface.
+  private bodyOf(width: number, body: number, style: Style, where: Where) {
+    if (this.shownView(where).isDocument) {
       const fill = (line: string, columns: number) => padTo(line, columns, style.widthOf);
       const drawer = { text: (text: string, columns: number) => style.document(text, columns), table: (rows: Row[], columns: number) => tableLines(rows, columns, style) };
       return this.docs.lines(width, body, drawer, fill);
     }
-    const index = this.index();
+    const index = this.index(where);
     const list = this.lists[index] as List;
     const shown = rowsInBand(list, this.isExpanded);
     const marks = shown.map((row) => row.mark);
@@ -394,10 +425,10 @@ export class Band {
 
   // The full window of /sidecar: the band at full height. The top line has a "+" name before the documents: it shows
   // the list of closed documents. With no document and no task list, the list is in view.
-  // The list of closed documents is in view: the person or a call put it in view, or no document and no task list is
-  // left. The state of each event gives it, also before the next draw.
+  // The list of closed documents is in view: the person or a call put it in view, or the window has no document and no
+  // task list left. The state of each event gives it, also before the next draw.
   get isPicking() {
-    return this.wantsPicker || (this.docs.tabs.length === 0 && this.lists.length === 0);
+    return this.wantsPicker || (this.docs.tabs.length === 0 && this.windowLists().length === 0);
   }
 
   set isPicking(isPicking: boolean) {
@@ -406,7 +437,7 @@ export class Band {
 
   // The index of the name in view in the top line of the full window: 0 is "+".
   private windowIndex() {
-    return this.isPicking ? 0 : this.shownView().index + 1;
+    return this.isPicking ? 0 : this.shownView("window").index + 1;
   }
 
   // The list of closed documents comes into view.
@@ -417,10 +448,15 @@ export class Band {
   // After each event: a new visit to "+" starts the list at its top with no search text, and ends the kept target of a
   // place, as in Claude Code. It gives true for a new visit: the list then reads the store again.
   settle(wasPicking: boolean) {
-    if (wasPicking || !this.isInWindow || !this.isPicking) return false;
+    if (wasPicking || !this.hasWindow() || !this.isPicking) return false;
     this.picker.reset();
     this.docs.endTarget();
     return true;
+  }
+
+  // Whether the person sees the window: the full window is open, or the pane shows the documents.
+  hasWindow() {
+    return this.isInWindow || this.isSplit();
   }
 
   // The rows of the body of the full window in a terminal of `rows` rows: the top line, the bottom line and the line of
@@ -432,27 +468,27 @@ export class Band {
   // The state of the full window for the replies of the tools, in a terminal of `rows` rows.
   windowState(rows: number) {
     const isPicking = this.isPicking;
-    return { isTooShort: Band.windowBodyOf(rows) < 1, isPicking, isListInView: !isPicking && !this.shownView().isDocument };
+    return { isTooShort: Band.windowBodyOf(rows) < 1, isPicking, isListInView: !isPicking && !this.shownView("window").isDocument };
   }
 
   // The name before (`by` -1) or after (`by` 1) the name in view of the top line of the full window comes into view.
   windowStep(by: number) {
-    const next = this.nextName(this.windowIndex(), by, 1);
+    const next = this.nextName(this.windowIndex(), by, 1, "window");
     if (next === undefined) return;
     if (next === 0) return this.pick();
     this.isPicking = false;
-    this.pressAt(next - 1);
+    this.pressAt(next - 1, "window");
   }
 
   // A scroll of `by` rows in the full window, or of `by` pages (`isPage`), in a terminal of `rows` rows.
   windowScroll(by: number, isPage: boolean, homes: Homes, rows: number) {
     if (this.isPicking) return this.picker.scroll(by, isPage, this.picker.rows(this.docs.tabs, homes).length, Band.windowBodyOf(rows));
-    this.scrollBody(isPage ? by * pageOf(this.pageRows()) : by);
+    this.scrollBody(isPage ? by * pageOf(this.pageRows("window")) : by, "window");
   }
 
   // The document in view, or undefined while the list of closed documents or a task list is in view.
   private documentInView() {
-    return this.isPicking || !this.shownView().isDocument ? undefined : this.docs.shown;
+    return this.isPicking || !this.shownView("window").isDocument ? undefined : this.docs.shown;
   }
 
   // Close the document in view: its neighbor comes into view.
@@ -482,21 +518,22 @@ export class Band {
     this.isPicking = false;
   }
 
-  // The lines of the full window, `width` columns and `rows` rows: the top line, the body, the bottom line, and the line
-  // of the keys.
+  // The lines of the window (the full window or the pane), `width` columns and `rows` rows: the top line, the body, the
+  // bottom line, and the line of the keys.
   windowLines(width: number, rows: number, style: Style & PickStyle, homes: Homes) {
-    this.targets = [];
+    this.targets.window = [];
     if (width < 1 || rows < 1) return [];
     const index = this.windowIndex();
     const body = Band.windowBodyOf(rows);
-    this.isDrawn = body >= 1;
+    // The pane draws in the same frame as the band: the band keeps its own state of the draw.
+    if (!this.isSplit()) this.isDrawn = body >= 1;
     const keys = this.isPicking
       ? "Type to search · ↑↓ choose · Enter open · ←→ tab · Esc back"
-      : `←→ tab · ⇧←→ move · ↑↓ PgUp PgDn scroll · x close${this.lists.length > 0 ? " · c completed" : ""} · Esc back`;
+      : `←→ tab · ⇧←→ move · ↑↓ PgUp PgDn scroll · x close${this.windowLists().length > 0 ? " · c completed" : ""} · Esc back`;
     const keyLine = this.notice === "" ? style.dim(cutTo(keys, width, style.widthOf)) : style.color("warning", cutTo(this.notice, width, style.widthOf));
-    const top = this.topLine(index, width, style, true);
+    const top = this.topLine(index, width, style, "window");
     if (body < 1) return [top, keyLine].slice(0, rows).map((line) => finishedLine(line, width, style));
-    const drawn = this.isPicking ? this.picker.lines(this.docs.tabs, homes, width, body, style) : this.bodyOf(width, body, style);
+    const drawn = this.isPicking ? this.picker.lines(this.docs.tabs, homes, width, body, style) : this.bodyOf(width, body, style, "window");
     const blank = " ".repeat(width);
     const lines = [top, ...drawn, ...Array.from({ length: body - drawn.length }, () => blank), this.bottomOf(width, style), keyLine];
     return lines.map((line) => finishedLine(line, width, style));
@@ -505,14 +542,16 @@ export class Band {
   // The top line from the cells of `topCellsOf`: the names of the lists, `+n`, the line, the control, and the corners.
   // A top line that is wider than `width` loses its last columns before the end corner. A press target is a piece that
   // the cut keeps, at the columns where it shows.
-  // In the full window (`hasPlus`), the first name is "+": the list of closed documents, with no close mark.
-  private topLine(index: number, width: number, style: Style, hasPlus = false) {
+  // In the window, the first name is "+": the list of closed documents, with no close mark.
+  private topLine(index: number, width: number, style: Style, where: Where) {
     const { widthOf } = style;
-    const docs = this.docs.tabs;
+    const hasPlus = where === "window";
+    const docs = this.docsOf(where);
+    const lists = this.listsOf(where);
     const shift = hasPlus ? 1 : 0;
     const plain = docs.length + shift;
-    const names = [...(hasPlus ? ["+"] : []), ...docs.map((one) => one.title), ...this.lists.map(labelOf)];
-    const all = topCellsOf(names, plain, index, width, this.lists.length > 0 ? { isExpanded: this.isExpanded } : undefined);
+    const names = [...(hasPlus ? ["+"] : []), ...docs.map((one) => one.title), ...lists.map(labelOf)];
+    const all = topCellsOf(names, plain, index, width, lists.length > 0 ? { isExpanded: this.isExpanded } : undefined);
     const cells = all.filter((cell) => !(hasPlus && cell.kind === "close" && cell.at === 0));
     const cellText = (cell: (typeof cells)[number]) =>
       cell.kind === "frame" ? cell.text : cell.kind === "close" ? " ✕" : cell.kind === "name" || cell.kind === "more" || cell.kind === "control" ? cell.label : "";
@@ -524,7 +563,7 @@ export class Band {
         // The press keeps the path and the kind of the name that the band drew: a read or a call can change the tabs and the
         // lists before the click.
         const isDocument = cell.at < plain;
-        const path = isDocument ? (docs[cell.at - shift] as { path: string }).path : (this.lists[cell.at - plain] as List).path;
+        const path = isDocument ? (docs[cell.at - shift] as { path: string }).path : (lists[cell.at - plain] as List).path;
         const press = isDocument ? () => this.pressDocument(path) : () => this.pressList(path);
         // In the full window, a press on a name also takes the list of closed documents out of view.
         return [text, cell.kind === "name" && cell.isView ? style.bold : style.dim, hasPlus ? () => { this.isPicking = false; press(); } : press];
@@ -540,7 +579,7 @@ export class Band {
     const kept = fit([...fit(pieces.slice(0, -1), width - widthOf(end[0]), widthOf), end], width, widthOf);
     let x = 0;
     for (const [text, , work] of kept) {
-      if (work) this.targets.push({ from: x, to: x + widthOf(text), press: work });
+      if (work) this.targets[where].push({ from: x, to: x + widthOf(text), press: work });
       x += widthOf(text);
     }
     return paintOf(kept);

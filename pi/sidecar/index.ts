@@ -5,12 +5,27 @@
 // below reach the mod in the clone. The band itself is in band.ts.
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { type Component, compositeTuiLine, type Container, decodePrintableKey, isKeyRelease, matchesKey, type TUI, type TuiAltScreen, type TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  compositeTuiLine,
+  type Container,
+  decodePrintableKey,
+  HStack,
+  isKeyRelease,
+  matchesKey,
+  ScrollView,
+  type TUI,
+  type TuiAltScreen,
+  type TuiMainScreen,
+  type TuiMouseEvent,
+  VStack,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import { readFileSync, realpathSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { closedOf, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
+import { closedOf, hasDockRoom, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
 import { BAND_COMMAND, graphemesOf, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
 import {
   bandNote,
@@ -23,6 +38,7 @@ import {
   openPaneReply,
   openWindowReply,
   SIDECAR_COMMAND,
+  SPLIT_NOTICE,
   storeError,
   storeNotice,
   windowClosedReply,
@@ -65,6 +81,59 @@ const READ_MS = 1000;
 // process, so the state stays for the same session, as Claude Code keeps the values of the mod over a reload.
 const KEPT = Symbol.for("sidecar.band");
 const keptBands = ((globalThis as Record<symbol, unknown>)[KEPT] ??= new Map<string, Kept>()) as Map<string, Kept>;
+
+// The pane beside the chat. In fullscreen mode, the screen of Pi draws one layout tree: a VStack of the transcript (the
+// primary ScrollView) and the dock (the band, the prompt and the footer). The split puts the transcript and the pane side
+// by side in an HStack above the dock, so the dock keeps the full width. Pi sets its tree with the public method
+// `setLayoutRoot`, and keeps it in the private field `layoutRoot`: the extension reads that field, and a test with the
+// installed Pi checks it. Pi gives a widget a reference that follows the screen of now, also after a change of the mode.
+const rootOf = (tui: TUI) => (tui as unknown as { layoutRoot?: Component }).layoutRoot;
+
+// The mark of the tree of the split: it keeps the tree of Pi. /reload loads the extension again: the new instance finds a
+// split that an old instance left, and a split never holds a split.
+const SPLIT = Symbol.for("sidecar.split");
+type Split = VStack & { [SPLIT]: VStack };
+
+// The tree of Pi in fullscreen mode, when it has the shape that the split needs: a VStack of the transcript and the dock.
+// The tree of a split gives the tree of Pi below it. Else undefined.
+export function piTreeOf(root: unknown) {
+  const tree = (root as Partial<Split> | undefined)?.[SPLIT] ?? root;
+  if (!(tree instanceof VStack) || tree.children.length !== 2) return undefined;
+  const transcript = tree.children[0];
+  return transcript instanceof ScrollView && transcript.primary ? tree : undefined;
+}
+
+// The tree of the split for the tree of Pi, for a screen of `width` columns: a row of the transcript and the pane above the dock. The entries of the row and
+// of the dock keep the sizes of the tree of Pi. The pane takes the right half of the columns, after 1 empty column, and the
+// odd column of an even width. Below 110 columns, Pi hides the pane and the chat takes each column. `onRowMouse` is the
+// handler of the mouse of the row.
+function splitOf(tree: VStack, pane: Component, width: number, onRowMouse: (event: TuiMouseEvent) => undefined) {
+  const [transcript, dock] = tree.children as [Component, Component];
+  const row = new HStack([], { gap: 1 });
+  row.handleMouse = onRowMouse;
+  // Pi gives the free columns of a row mostly to its first entry, so the row gets the columns of each part for the width of
+  // the screen. Pi measures this component first in each frame, with that width. It has no rows.
+  let columns = 0;
+  const sizer: Component = {
+    render(width: number) {
+      if (width === columns) return [];
+      columns = width;
+      row.clear();
+      row.addChild(transcript, { basis: Math.floor((width - 1) / 2), grow: 1, shrink: 1, minSize: 1 });
+      row.addChild(pane, { basis: Math.ceil((width - 1) / 2), grow: 0, shrink: 1, minSize: 1, visible: (viewport) => hasDockRoom(viewport.width) });
+      return [];
+    },
+    invalidate() {},
+  };
+  const split = new VStack([
+    { component: sizer, basis: "auto", grow: 0, shrink: 0, minSize: 0 },
+    { component: row, basis: 0, grow: 1, shrink: 1, minSize: 1 },
+    { component: dock, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
+  ]) as Split;
+  split[SPLIT] = tree;
+  sizer.render(width);
+  return split;
+}
 
 // The rows of the widgets above the prompt other than the band. Both Pi renderers mount the transcript first, then the
 // sections of the input dock. The widgets are in one section, after 1 spacer row that Pi keeps also with no widget.
@@ -136,12 +205,26 @@ export default function (pi: ExtensionAPI) {
   // A person sees the session: Pi draws the band.
   let isInteractive = false;
   const redraw = () => tui?.requestRender();
-  // The tabs and the tab in view after a change go to an entry of the session, so that a resume and /tree find them.
-  // `kept` is the last entry of the active branch.
+  // The pane beside the chat: the tree of the split while the pane is open, the pane, its last width, the component that
+  // had the keys before the pane took them, and the styles of the theme of the band.
+  let split: Split | undefined;
+  let pane: (Component & { capturesViewportInput: boolean }) | undefined;
+  let paneWidth = 0;
+  let prompt: Component | null = null;
+  let style: ReturnType<typeof styleOf> | undefined;
+  // The pane shows the documents: it is open on the screen of now, and the terminal has room for it.
+  const isSplit = () => split !== undefined && tui !== undefined && rootOf(tui) === split && hasDockRoom(tui.terminal.columns);
+  // The tabs and the tab in view after a change go to an entry of the session, so that a resume and /tree find them. The
+  // entry also says that the pane is open. `kept` is the last entry of the active branch.
   let kept = "";
+  const keptNow = (): KeptDocs => ({ ...band.docs.keep(), ...(split ? { pane: true } : {}) });
+  // The count of the tabs at the last change: the close of the last tab closes the pane, as in Claude Code.
+  let tabCount = 0;
   const keepDocs = () => {
-    const now = JSON.stringify(band.docs.keep());
-    if (now !== kept) pi.appendEntry(ENTRY, band.docs.keep());
+    if (band.docs.tabs.length === 0 && tabCount > 0) closeSplit();
+    tabCount = band.docs.tabs.length;
+    const now = JSON.stringify(keptNow());
+    if (now !== kept) pi.appendEntry(ENTRY, keptNow());
     kept = now;
     redraw();
   };
@@ -154,6 +237,15 @@ export default function (pi: ExtensionAPI) {
   let uiContext: ExtensionContext | undefined;
   // The state of the full window for the replies: the rows of the terminal decide whether a body fits.
   const windowState = () => band.windowState((windowTerminal ?? tui?.terminal)?.rows ?? Number.MAX_SAFE_INTEGER);
+  // The rows of the pane: the terminal rows minus the rows of the dock of Pi at this frame. Pi gives the rest of the screen,
+  // at least 1 row, to the chat and the pane.
+  const paneRows = () => {
+    if (!tui || !split) return 0;
+    const dock = split.children[2] as Component;
+    return Math.max(1, tui.terminal.rows - dock.render(tui.terminal.columns).length);
+  };
+  // The note of the pane for the replies: '' while it shows the tab in view.
+  const paneNote = () => windowNote(band.windowState(paneRows()), "pane");
   // A failure of the store during a work of the person: the full window and the chat show it, and Pi stays.
   const report = (error: unknown) => {
     band.notice = storeNotice(messageOf(error));
@@ -167,7 +259,7 @@ export default function (pi: ExtensionAPI) {
   // again (`isListChanged`).
   const settle = (wasPicking: boolean, isListChanged: boolean) => {
     const isNewVisit = band.settle(wasPicking);
-    if (band.isInWindow && band.isPicking && (isNewVisit || isListChanged)) inUi(readChoices());
+    if (band.hasWindow() && band.isPicking && (isNewVisit || isListChanged)) inUi(readChoices());
   };
   // The state of the store fails a call: the call changes nothing.
   const saved = async (work: Promise<unknown>) => {
@@ -228,11 +320,17 @@ export default function (pi: ExtensionAPI) {
       const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input));
       band.showDocument();
       band.isPicking = false;
+      // A show opens the pane beside the chat, as a show opens the docked pane in Claude Code. The full window stays.
+      if (!band.isInWindow) openSplit();
       keepDocs();
       settle(wasPicking, true);
       const plan = isPlan(input.title) ? tasksNote(planTasks(shownText), "tasks") : "";
-      // The full window takes the place of the pane: the display area shows the document.
-      const said = band.isInWindow ? showReply(input.title, at, false, windowNote(windowState()), plan) : showReply(input.title, at, true, bandNote(bandState()), plan);
+      // The pane, or the full window in its place, is the display area of the document.
+      const said = band.isInWindow
+        ? showReply(input.title, at, false, windowNote(windowState()), plan)
+        : band.isSplit()
+          ? showReply(input.title, at, false, paneNote(), plan)
+          : showReply(input.title, at, true, bandNote(bandState()), plan);
       return { content: [{ type: "text", text: said }], details: {} };
     },
   });
@@ -266,6 +364,10 @@ export default function (pi: ExtensionAPI) {
         case "list": {
           const state = bandState();
           if (band.isInWindow) return reply(listReply(docs.tabs, docs.shown, { where: "window", window: windowState(), screen: screenNote(docs.screen(), "full window") }));
+          if (band.isSplit()) {
+            const seen = band.windowState(paneRows());
+            return reply(listReply(docs.tabs, docs.shown, { where: "pane", paneNote: windowNote({ ...seen, isPicking: false }, "pane"), isPicking: seen.isPicking, screen: screenNote(docs.screen(), "pane") }));
+          }
           if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
           // The person sees no document with no screen, with a hidden band, or with no room for the band.
           const isSeen = state.isInteractive && !state.isHidden && !state.isTooShort;
@@ -287,7 +389,7 @@ export default function (pi: ExtensionAPI) {
         case "move":
           docs.move(input.path, input.position);
           keepDocs();
-          return reply(moveReply(input.path, input.position, band.isInWindow ? windowNote(windowState()) : bandNote(bandState())));
+          return reply(moveReply(input.path, input.position, band.isInWindow ? windowNote(windowState()) : band.isSplit() ? paneNote() : bandNote(bandState())));
         case "view": {
           // The file can change between the check of the place and this read.
           const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
@@ -306,14 +408,26 @@ export default function (pi: ExtensionAPI) {
           const at = docs.view(input.path, place);
           keepDocs();
           settle(wasPicking, true);
-          return reply(band.isInWindow ? windowViewReply(input.path, at, windowState()) : viewReply(input.path, at, bandState(), ""));
+          if (band.isInWindow) return reply(windowViewReply(input.path, at, windowState()));
+          return reply(band.isSplit() ? viewReply(input.path, at, undefined, paneNote()) : viewReply(input.path, at, bandState(), ""));
         }
         case "open_pane":
-          // With no screen, no person sees the full window.
+          // With no screen, no person sees the pane or the full window.
           if (!isInteractive) return reply(openPaneReply(bandNote(bandState())));
+          // The pane beside the chat opens where the screen has room for it, else the full window.
+          if (!band.isInWindow && openSplit(ctx)) {
+            keepDocs();
+            settle(wasPicking, false);
+            return reply(openPaneReply(paneNote()));
+          }
           openWindow(ctx);
           return reply(openWindowReply(windowState()));
         default:
+          if (split) {
+            closeSplit();
+            keepDocs();
+            return reply(windowClosedReply(bandNote(bandState()), docs.tabs.length > 0, "pane"));
+          }
           closeWindow?.();
           return reply(windowClosedReply(bandNote(bandState()), docs.tabs.length > 0));
       }
@@ -352,7 +466,7 @@ export default function (pi: ExtensionAPI) {
       redraw();
       const held = heldEnter;
       heldEnter = undefined;
-      if (held !== band.picker.visit || !band.isInWindow || !band.isPicking) return;
+      if (held !== band.picker.visit || !band.hasWindow() || !band.isPicking) return;
       const entry = band.picker.chosen(band.docs.tabs, homesOf());
       if (entry) await openChosen(entry);
     } catch (error) {
@@ -390,14 +504,15 @@ export default function (pi: ExtensionAPI) {
     keepDocs();
   };
 
-  // The keys of the full window. With the list of closed documents in view, a character types in the search field.
-  const windowKey = (data: string, rows: number) => {
+  // The keys of the window: the full window or the pane. With the list of closed documents in view, a character types in
+  // the search field. Escape does `onEscape`.
+  const windowKey = (data: string, rows: number, onEscape: () => void) => {
     if (isKeyRelease(data)) return;
     heldEnter = undefined;
     band.notice = "";
     const wasPicking = band.isPicking;
     const typed = typedOf(data);
-    if (matchesKey(data, "escape")) return closeWindow?.();
+    if (matchesKey(data, "escape")) return onEscape();
     if (matchesKey(data, "shift+left") || matchesKey(data, "shift+right")) band.moveInView(matchesKey(data, "shift+left") ? -1 : 1);
     else if (matchesKey(data, "left") || matchesKey(data, "right")) band.windowStep(matchesKey(data, "left") ? -1 : 1);
     else if (matchesKey(data, "pageUp") || matchesKey(data, "pageDown")) band.windowScroll(matchesKey(data, "pageUp") ? -1 : 1, true, homesOf(), rows);
@@ -418,8 +533,49 @@ export default function (pi: ExtensionAPI) {
     settle(wasPicking, false);
   };
 
-  // /sidecar and `open_pane`: the full window of /sidecar over the screen. It shows the band at full height, with a "+"
-  // name for the list of closed documents. Escape closes it.
+  // The component of the window for `rows` rows: its lines, its keys, and its mouse. In fullscreen mode, the wheel scrolls
+  // the document or the list, a click on the top line presses a name or a close mark, and a click on a row of the list
+  // opens its document. Pi sends the click after the release only to the component that took the press.
+  const windowOf = (style: ReturnType<typeof styleOf>, rows: () => number, onEscape: () => void, requestRender: () => void) => {
+    // The path of the row under the left button, on a line of the list that the last draw showed. The list starts at the
+    // second line of the window, and has the rows of the body of now: a smaller window (also with no body) leaves no row of
+    // an older draw under a line.
+    const pathAt = (event: { button: string; y: number }) =>
+      event.button === "left" && band.isPicking && event.y >= 1 && event.y <= Band.windowBodyOf(rows()) ? band.picker.pathAt(event.y - 1) : undefined;
+    let pressedPath: string | undefined;
+    return {
+      render: (width: number) => band.windowLines(width, rows(), style, homesOf()),
+      invalidate() {},
+      handleInput(data: string) {
+        windowKey(data, rows(), onEscape);
+        requestRender();
+      },
+      handleMouse(event: TuiMouseEvent) {
+        const wasPicking = band.isPicking;
+        if (event.type === "wheel") band.windowScroll(event.wheelDelta ?? 0, false, homesOf(), rows());
+        else if (event.type === "press" && event.y === 0 && band.down(event.x, "window")) return { handled: true, render: false };
+        else if (event.type === "press" && pathAt(event) !== undefined) {
+          pressedPath = pathAt(event);
+          return { handled: true, render: false };
+        } else if (event.type === "click" && pathAt(event) !== undefined) {
+          // The release opens the row of the press, when the line at the release still shows that row.
+          const path = pathAt(event);
+          const isSame = path === pressedPath;
+          pressedPath = undefined;
+          const entry = closedOf(band.picker.entries, band.docs.tabs).find((one) => one.path === path);
+          if (!isSame || !entry) return undefined;
+          inUi(openChosen(entry));
+        } else if (!(event.type === "click" && band.click(event.x, "window"))) return undefined;
+        band.notice = "";
+        keepDocs();
+        settle(wasPicking, false);
+        return { handled: true, render: true };
+      },
+    };
+  };
+
+  // /sidecar and `open_pane` below 110 columns or in regular mode: the full window of /sidecar over the screen. It shows
+  // the band at full height, with a "+" name for the list of closed documents. Escape closes it.
   const endWindow = () => {
     band.isInWindow = false;
     band.isPicking = false;
@@ -431,6 +587,11 @@ export default function (pi: ExtensionAPI) {
   const openWindow = (ctx: ExtensionContext) => {
     if (closeWindow) return;
     uiContext = ctx;
+    // The full window takes the place of a pane that the terminal has no room for.
+    if (split) {
+      closeSplit();
+      keepDocs();
+    }
     band.isInWindow = true;
     band.docs.unmeasure();
     // With no tab and no task list, "+" is in view: the first visit reads the list. A document in view reads nothing.
@@ -445,57 +606,97 @@ export default function (pi: ExtensionAPI) {
             endWindow();
             done();
           };
-          const style = styleOf(theme);
-          const rows = () => windowTui.terminal.rows;
-          // The path of the row under the left button, on a line of the list that the last draw showed. The list starts at
-          // the second line of the window, and has the rows of the body of now: a smaller terminal (also with no body)
-          // leaves no row of an older draw under a line.
-          const pathAt = (event: { button: string; y: number }) =>
-            event.button === "left" && band.isPicking && event.y >= 1 && event.y <= Band.windowBodyOf(rows()) ? band.picker.pathAt(event.y - 1) : undefined;
-          let pressedPath: string | undefined;
-          return {
-            render: (width: number) => band.windowLines(width, rows(), style, homesOf()),
-            invalidate() {},
-            handleInput(data: string) {
-              windowKey(data, rows());
-              windowTui.requestRender();
-            },
-            // In fullscreen mode, the wheel scrolls the document or the list, a click on the top line presses a name or a
-            // close mark, and a click on a row of the list opens its document. Pi sends the click after the release only to
-            // the component that took the press.
-            handleMouse(event) {
-              const wasPicking = band.isPicking;
-              if (event.type === "wheel") band.windowScroll(event.wheelDelta ?? 0, false, homesOf(), rows());
-              else if (event.type === "press" && event.y === 0 && band.down(event.x)) return { handled: true, render: false };
-              else if (event.type === "press" && pathAt(event) !== undefined) {
-                pressedPath = pathAt(event);
-                return { handled: true, render: false };
-              } else if (event.type === "click" && pathAt(event) !== undefined) {
-                // The release opens the row of the press, when the line at the release still shows that row.
-                const path = pathAt(event);
-                const isSame = path === pressedPath;
-                pressedPath = undefined;
-                const entry = closedOf(band.picker.entries, band.docs.tabs).find((one) => one.path === path);
-                if (!isSame || !entry) return undefined;
-                inUi(openChosen(entry));
-              } else if (!(event.type === "click" && band.click(event.x))) return undefined;
-              band.notice = "";
-              keepDocs();
-              settle(wasPicking, false);
-              return { handled: true, render: true };
-            },
-          };
+          return windowOf(styleOf(theme), () => windowTui.terminal.rows, () => closeWindow?.(), () => windowTui.requestRender());
         },
         { overlay: true, overlayOptions: { width: "100%", maxHeight: "100%", anchor: "top-left", row: 0, col: 0 } },
       )
       .then(endWindow);
   };
 
+  // The pane takes the keys from the prompt, or from a dialog, and gives them back to it.
+  const takeKeys = () => {
+    if (!tui || !pane || tui.getFocusedComponent() === pane) return;
+    prompt = tui.getFocusedComponent();
+    tui.setFocus(pane);
+    redraw();
+  };
+  const giveBackKeys = () => {
+    if (!tui || !pane || tui.getFocusedComponent() !== pane) return;
+    tui.setFocus(prompt);
+    redraw();
+  };
+
+  // The pane beside the chat: the window for the rows of the pane. A press in the pane gives it the keys of the full
+  // window, and Escape gives them back. A press that hits no target goes on, so Pi selects text there. The pane takes each
+  // wheel event over it, also at the ends of the document. Its keys skip the scroll keys of the transcript.
+  const paneOf = (paneStyle: ReturnType<typeof styleOf>) => {
+    const window = windowOf(paneStyle, paneRows, giveBackKeys, redraw);
+    return {
+      ...window,
+      capturesViewportInput: true,
+      render(width: number) {
+        paneWidth = width;
+        return window.render(width);
+      },
+      // The pane is off the screen (fewer than 110 columns, a change of the mode): the key goes to the prompt.
+      handleInput(data: string) {
+        if (isSplit()) return window.handleInput(data);
+        giveBackKeys();
+        prompt?.handleInput?.(data);
+      },
+      handleMouse(event: TuiMouseEvent) {
+        if (event.type === "press") takeKeys();
+        return window.handleMouse(event);
+      },
+    };
+  };
+
+  // Open the pane beside the chat on the screen of now. It gives false when the screen cannot split: no screen, regular
+  // mode, fewer than 110 columns, or a tree of Pi of a different shape. A different shape gives a notice in `ctx`.
+  const openSplit = (ctx?: ExtensionContext) => {
+    if (isSplit()) return true;
+    if (!tui || !style || tui.mode !== "fullscreen" || !hasDockRoom(tui.terminal.columns)) return false;
+    const tree = piTreeOf(rootOf(tui));
+    if (!tree) {
+      ctx?.ui.notify(SPLIT_NOTICE, "error");
+      return false;
+    }
+    if (ctx) uiContext = ctx;
+    pane ??= paneOf(style);
+    // A press in the chat gives the keys back to the prompt. The press goes on: Pi selects text there.
+    split = splitOf(tree, pane, tui.terminal.columns, (event) => {
+      if (event.type === "press" && event.x < event.width - paneWidth) giveBackKeys();
+      return undefined;
+    });
+    band.docs.unmeasure();
+    (tui as TuiAltScreen).setLayoutRoot(split);
+    return true;
+  };
+
+  // Close the pane: the screen gets the tree of Pi back, and the keys go back to the prompt. The tabs stay.
+  const closeSplit = () => {
+    if (!split) return;
+    giveBackKeys();
+    if (tui && rootOf(tui) === split) (tui as TuiAltScreen).setLayoutRoot(split[SPLIT]);
+    split = undefined;
+    band.isPicking = false;
+    band.docs.unmeasure();
+    redraw();
+  };
+
+  // A resume and /tree: the pane opens when the active branch kept it open, and closes when it kept it closed.
+  const loadPane = (ctx: ExtensionContext) => {
+    if (keptDocsOf(ctx)?.pane === true) openSplit();
+    else closeSplit();
+    kept = JSON.stringify(keptNow());
+    redraw();
+  };
+
   // A resume and /tree: the tabs of the active branch come back with the text of their files.
   const loadDocs = async (ctx: ExtensionContext) => {
     await band.docs.restore(keptDocsOf(ctx));
-    kept = JSON.stringify(band.docs.keep());
-    redraw();
+    tabCount = band.docs.tabs.length;
+    loadPane(ctx);
   };
   pi.on("session_tree", async (_event, ctx) => loadDocs(ctx));
 
@@ -515,6 +716,7 @@ export default function (pi: ExtensionAPI) {
     store = new Store(join(project, "store"));
     const sessionFile = ctx.sessionManager.getSessionFile();
     band = new Band(sessionFile ? bandFolderOf(getAgentDir(), ctx.cwd, ctx.sessionManager.getSessionId()) : "");
+    band.isSplit = isSplit;
     const kept = keptBands.get(band.folder);
     if (kept) band.restore(kept);
     await loadDocs(ctx);
@@ -538,14 +740,15 @@ export default function (pi: ExtensionAPI) {
     ctx.ui.setWidget("sidecar", (widgetTui, theme) => {
       tui = widgetTui;
       const screen = widgetTui as TuiMainScreen | TuiAltScreen;
-      const style = styleOf(theme);
+      const bandStyle = styleOf(theme);
+      style = bandStyle;
       const component: Component = {
         render(width: number) {
-          // A dialog in the place of the prompt has the keyboard. The prompt editor has `getText`.
+          // A dialog in the place of the prompt has the keyboard. The prompt editor has `getText`. The pane is no dialog.
           const focus = screen.getFocusedComponent();
-          const isDialog = focus !== null && focus !== undefined && !("getText" in focus);
+          const isDialog = focus !== null && focus !== undefined && focus !== pane && !("getText" in focus);
           const others = isDialog ? otherRowsOf(screen, component, width) : 0;
-          return band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog, others), style);
+          return band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog, others, band.isSplit()), bandStyle);
         },
         invalidate() {},
         // The wheel over the band scrolls the band, and the transcript stays. A click on the top line presses a name, `+n`,
@@ -553,8 +756,8 @@ export default function (pi: ExtensionAPI) {
         // component that took the press.
         handleMouse(event) {
           if (event.type === "wheel" && band.scroll(event.wheelDelta ?? 0)) return { handled: true, render: true };
-          if (event.type === "press" && event.y === 0 && band.down(event.x)) return { handled: true, render: false };
-          if (event.type === "click" && band.click(event.x)) {
+          if (event.type === "press" && event.y === 0 && band.down(event.x, "band")) return { handled: true, render: false };
+          if (event.type === "click" && band.click(event.x, "band")) {
             // A press can close a document or put a document in view.
             keepDocs();
             return { handled: true, render: true };
@@ -564,15 +767,27 @@ export default function (pi: ExtensionAPI) {
       };
       return component;
     });
+    // A resume opens the pane again when the session kept it open.
+    loadPane(ctx);
     // The keys of the band reach it also while a question dialog has the keyboard: shift+PageUp and shift+PageDown scroll,
     // alt+[ and alt+] put the document or the list before or after the one in view in view. Other keys go on. A terminal with the Kitty
     // keyboard protocol also reports the release of a key: the release does nothing, and a repeat moves again.
+    // While the pane shows the documents, these keys scroll the pane and select its tabs.
     stopInput = ctx.ui.onTerminalInput((data) => {
       // The full window takes each key while it is open.
       if (isKeyRelease(data) || band.isInWindow) return undefined;
       const page = matchesKey(data, "shift+pageUp") ? -1 : matchesKey(data, "shift+pageDown") ? 1 : 0;
       const step = matchesKey(data, "alt+[") ? -1 : matchesKey(data, "alt+]") ? 1 : 0;
-      const isUsed = page !== 0 ? band.page(page) : step !== 0 ? band.step(step) : false;
+      if (page === 0 && step === 0) return undefined;
+      if (band.isSplit()) {
+        const wasPicking = band.isPicking;
+        if (page !== 0) band.windowScroll(page, true, homesOf(), paneRows());
+        else band.windowStep(step);
+        keepDocs();
+        settle(wasPicking, false);
+        return { consume: true };
+      }
+      const isUsed = page !== 0 ? band.page(page) : band.step(step);
       if (!isUsed) return undefined;
       keepDocs();
       return { consume: true };
@@ -580,6 +795,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", () => {
+    // /reload and a change of the session: the screen gets the tree of Pi back.
+    closeSplit();
     if (band.folder !== "") keptBands.set(band.folder, band.keep());
     clearInterval(timer);
     stopInput?.();
@@ -595,10 +812,16 @@ export default function (pi: ExtensionAPI) {
     event.systemPromptOptions.sections.sidecar = band.folder === "" ? documents : `${documents} ${lists}`;
   });
 
-  // /sidecar opens the full window.
+  // /sidecar opens the pane beside the chat in fullscreen mode from 110 columns, and closes it again. Else it opens the full
+  // window.
   pi.registerCommand("sidecar", {
     description: SIDECAR_COMMAND,
-    handler: async (_args, ctx) => openWindow(ctx),
+    handler: async (_args, ctx) => {
+      if (band.isSplit()) closeSplit();
+      else if (openSplit(ctx)) settle(false, false);
+      else return openWindow(ctx);
+      keepDocs();
+    },
   });
 
   // /band hides the band, or shows it again. Only the person sees the line.

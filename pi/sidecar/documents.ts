@@ -26,8 +26,9 @@ import { placeWords } from "../../mods/sidecar/hooks/replies.ts";
 // A tab: the path of its file and its title.
 export type Doc = { path: string; title: string };
 
-// The state of the documents that the session keeps (index.ts writes it as an entry of the session).
-export type KeptDocs = { tabs: Doc[]; shown: string };
+// The state of the documents that the session keeps (index.ts writes it as an entry of the session). `pane` is true while
+// the pane beside the chat is open.
+export type KeptDocs = { tabs: Doc[]; shown: string; pane?: boolean };
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
 type Drawer = {
