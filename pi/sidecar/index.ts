@@ -49,7 +49,7 @@ import { drawDocument } from "../mermaid-render/index.ts";
 import { Band, bandFolderOf, bandRowsOf, type Kept, projectKeyOf } from "./band.ts";
 import { type KeptDocs, type Place, placeError } from "./documents.ts";
 import type { Homes } from "./picker.ts";
-import { eachLimited, isMissing, READS, Store } from "./store.ts";
+import { eachLimited, type Entry, isMissing, READS, Store } from "./store.ts";
 
 const here = realpathSync(dirname(fileURLToPath(import.meta.url)));
 // The one copy of the skill `tasks`, in the Claude Code mod.
@@ -334,30 +334,40 @@ export default function (pi: ExtensionAPI) {
   // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
   // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
   // replaces an older one that ends later.
-  // An Enter before the first read of a visit to "+": the read opens the chosen row when it lands.
-  let isEnterHeld = false;
+  // The visit to "+" of an Enter on a list with no row yet, before the first read of the visit. The read opens its chosen
+  // row only in that visit. A later key (also a change of the search text) or a failed read cancels the Enter. A return
+  // to "+" is a new visit.
+  let heldEnter: number | undefined;
   let reads = 0;
   const readChoices = async () => {
     const at = ++reads;
-    const since = band.picker.version;
-    const entries = await store.read();
-    const closed = closedOf(entries, band.docs.tabs);
-    const gone = (await eachLimited(closed, READS, async (one) => ((await isGone(one.path)) ? one.path : ""))).filter((one) => one !== "");
-    if (at !== reads) return;
-    for (const path of gone) await store.remove(path);
-    band.picker.landed(entries.filter((one) => !gone.includes(one.path)), since);
-    redraw();
-    if (!isEnterHeld) return;
-    isEnterHeld = false;
-    if (band.isInWindow && band.isPicking) await openChosen();
+    const since = band.picker.beginRead();
+    try {
+      const entries = await store.read();
+      const closed = closedOf(entries, band.docs.tabs);
+      const gone = (await eachLimited(closed, READS, async (one) => ((await isGone(one.path)) ? one.path : ""))).filter((one) => one !== "");
+      if (at !== reads) return;
+      for (const path of gone) await store.remove(path);
+      band.picker.landed(entries.filter((one) => !gone.includes(one.path)), since);
+      redraw();
+      const held = heldEnter;
+      heldEnter = undefined;
+      if (held !== band.picker.visit || !band.isInWindow || !band.isPicking) return;
+      const entry = band.picker.chosen(band.docs.tabs, homesOf());
+      if (entry) await openChosen(entry);
+    } catch (error) {
+      heldEnter = undefined;
+      throw error;
+    } finally {
+      band.picker.endRead();
+    }
   };
 
-  // Enter on the chosen row, or a click on the row of `path`: the document comes into view as a tab, with the title that
-  // the store has now. A row whose file is gone opens nothing: the row leaves the list and the store, and a notice names
-  // it. A different error of the file or of the store opens nothing and shows the error.
-  const openChosen = async (path?: string) => {
-    const shown = path === undefined ? band.picker.chosen(band.docs.tabs, homesOf()) : closedOf(band.picker.entries, band.docs.tabs).find((one) => one.path === path);
-    if (!shown) return;
+  // Enter or a click on a row: the document of the row at the key or the press comes into view as a tab, with the title
+  // that the store has now. A row whose file is gone opens nothing, also when a read changed the list since: the row
+  // leaves the list and the store, and a notice names it. A different error of the file or of the store opens nothing
+  // and shows the error.
+  const openChosen = async (shown: Entry) => {
     const entry = (await store.get(shown.path)) ?? shown;
     let text: string;
     try {
@@ -383,6 +393,7 @@ export default function (pi: ExtensionAPI) {
   // The keys of the full window. With the list of closed documents in view, a character types in the search field.
   const windowKey = (data: string, rows: number) => {
     if (isKeyRelease(data)) return;
+    heldEnter = undefined;
     band.notice = "";
     const wasPicking = band.isPicking;
     const typed = typedOf(data);
@@ -394,8 +405,9 @@ export default function (pi: ExtensionAPI) {
       const count = band.picker.rows(band.docs.tabs, homesOf()).length;
       if (matchesKey(data, "up") || matchesKey(data, "down")) band.picker.choose(matchesKey(data, "up") ? -1 : 1, count);
       else if (matchesKey(data, "enter")) {
-        if (band.picker.isLoaded) inUi(openChosen());
-        else isEnterHeld = true;
+        const entry = band.picker.chosen(band.docs.tabs, homesOf());
+        if (entry) inUi(openChosen(entry));
+        else if (!band.picker.isLoaded) heldEnter = band.picker.visit;
       }
       else if (matchesKey(data, "backspace")) band.picker.erase();
       else if (typed !== undefined) band.picker.type(typed);
@@ -464,8 +476,9 @@ export default function (pi: ExtensionAPI) {
                 const path = pathAt(event);
                 const isSame = path === pressedPath;
                 pressedPath = undefined;
-                if (!isSame) return undefined;
-                inUi(openChosen(path));
+                const entry = closedOf(band.picker.entries, band.docs.tabs).find((one) => one.path === path);
+                if (!isSame || !entry) return undefined;
+                inUi(openChosen(entry));
               } else if (!(event.type === "click" && band.click(event.x))) return undefined;
               band.notice = "";
               keepDocs();

@@ -51,9 +51,30 @@ export class Picker {
 
   // The list has the result of the first read of this visit to "+". Until then, Enter waits for the read.
   isLoaded = false;
-  // The changes of this session, with their versions: a read that started before a change does not undo it.
+  // Each visit to "+" has its own number: an Enter held for one visit does nothing in a later one.
+  visit = 0;
+  // The changes of this session, with their versions, while a read is in progress: a read that started before a change
+  // does not undo it. With no read in progress, the list keeps no change.
   version = 0;
   private changes: { version: number; apply(entries: Entry[]): Entry[] }[] = [];
+  private reads = 0;
+
+  // The changes that the list keeps for the reads in progress.
+  get changeCount() {
+    return this.changes.length;
+  }
+
+  // A read of the store starts: it gives the version of the list at its start.
+  beginRead() {
+    this.reads++;
+    return this.version;
+  }
+
+  // A read ends, with or without a result. After the last read in progress, the list keeps no change.
+  endRead() {
+    this.reads = Math.max(0, this.reads - 1);
+    if (this.reads === 0) this.changes = [];
+  }
 
   // A show, a rename or an open of this session changes the entry at once: the list shows no old title, and an open
   // does not write an old title back.
@@ -66,14 +87,14 @@ export class Picker {
   }
 
   private change(apply: (entries: Entry[]) => Entry[]) {
-    this.changes.push({ version: ++this.version, apply });
+    this.version++;
+    if (this.reads > 0) this.changes.push({ version: this.version, apply });
     this.entries = apply(this.entries);
   }
 
   // The entries of a read that started at the version `since`, with each later change of this session.
   landed(entries: Entry[], since: number) {
-    this.changes = this.changes.filter((one) => one.version > since);
-    this.entries = this.changes.reduce((all, one) => one.apply(all), entries);
+    this.entries = this.changes.filter((one) => one.version > since).reduce((all, one) => one.apply(all), entries);
     this.isLoaded = true;
   }
 
@@ -90,6 +111,7 @@ export class Picker {
     this.top = 0;
     this.isRowWanted = false;
     this.isLoaded = false;
+    this.visit++;
   }
 
   // The rows that the list shows: each document that is not an open tab, and that the search keeps.

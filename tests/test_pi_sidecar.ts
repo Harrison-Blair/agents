@@ -2505,13 +2505,15 @@ test("S3: an old read held through a show does not undo the show, and x and Ente
 test("S3: a read that started before a change of this session keeps the change", async () => {
   const { Picker } = await import("../pi/sidecar/picker.ts");
   const picker = new Picker();
-  const since = picker.version;
+  const since = picker.beginRead();
   picker.upsert({ path: "/d/new.md", title: "New", shown: 9 });
   picker.retitle("/d/a.md", "A renamed");
   picker.landed([{ path: "/d/a.md", title: "A", shown: 1 }], since);
+  picker.endRead();
   assert.deepEqual(picker.entries, [{ path: "/d/new.md", title: "New", shown: 9 }, { path: "/d/a.md", title: "A renamed", shown: 1 }]);
   // A read that started after the changes gives the store as it is.
-  picker.landed([{ path: "/d/a.md", title: "A from the store", shown: 1 }], picker.version);
+  picker.landed([{ path: "/d/a.md", title: "A from the store", shown: 1 }], picker.beginRead());
+  picker.endRead();
   assert.deepEqual(picker.entries, [{ path: "/d/a.md", title: "A from the store", shown: 1 }]);
 });
 
@@ -2573,4 +2575,135 @@ test("rename reads only the entry of its path: an unreadable entry of a differen
   }
   assert.deepEqual(await store.get("/p/a.md"), { path: "/p/a.md", title: "A renamed", shown: 1 });
   rmSync(folder, { recursive: true, force: true });
+});
+
+// The fixes of the fourth review of PR 5.
+
+// Zoe is closed, Alice is in view. Then /sidecar, with the first read of the store held.
+async function aliceAndZoe(isAliceGone: boolean) {
+  piFiles = { ...DOCS, "/d/zoe.md": "Zoe.", "/d/alice.md": "Alice." };
+  const band = await start({ cwd: `/home/u/project-${++projects}` });
+  // Two times: in one millisecond, the order of the two rows in a read of the store is not known.
+  await showAt(band, [["/d/zoe.md", "Zoe", dayAt(1, 1)]]);
+  await band.call("sidecar_tabs", { action: "close", path: "/d/zoe.md" });
+  await showAt(band, [["/d/alice.md", "Alice", dayAt(1, 2)]]);
+  if (isAliceGone) {
+    const { "/d/alice.md": _gone, ...rest } = piFiles;
+    piFiles = rest;
+  }
+  await band.command("", "sidecar");
+  return { band, read: await storeRead(band, true) };
+}
+
+test("Enter opens the row of the key: a gone file opens nothing and gives the notice, not the next row, also when the read lands later", async () => {
+  const { band, read } = await aliceAndZoe(true);
+  band.window.key("x");
+  assert.deepEqual(titlesIn(band), ["Alice", "Zoe"]);
+  band.window.key("enter");
+  read.release();
+  await read.landed();
+  await until(() => band.notes.some((note) => note.includes("Alice")) || (band.kept()?.tabs.length ?? 0) > 0);
+  assert.deepEqual(band.kept()?.tabs, []);
+  assert.deepEqual(titlesIn(band), ["Zoe"]);
+});
+
+test("Enter opens the row of the key: a Down after it, before the read lands, does not change the document", async () => {
+  const { band, read } = await aliceAndZoe(false);
+  band.window.key("x");
+  band.window.key("enter");
+  band.window.key("down");
+  read.release();
+  await read.landed();
+  await until(() => (band.kept()?.tabs.length ?? 0) > 0);
+  assert.deepEqual(band.kept()?.tabs, [{ path: "/d/alice.md", title: "Alice" }]);
+});
+
+// A tab "Current" and a closed document "Review A" that only the store knows: the list of "+" has no row before the
+// first read of a visit.
+async function coldList() {
+  piFiles = { ...DOCS, "/d/a.md": "A.", "/d/current.md": "Current." };
+  const cwd = `/home/u/project-${++projects}`;
+  const store = await storeOf(cwd);
+  await store.remember("/d/a.md", "Review A", 1);
+  const band = await start({ cwd });
+  await band.call("sidecar_show", { path: "/d/current.md", title: "Current" });
+  await band.command("", "sidecar");
+  return { band, store };
+}
+
+test("an Enter with no row yet waits for the read of its visit, and opens its chosen row", async () => {
+  const { band } = await coldList();
+  const read = await storeRead(band, true);
+  band.window.key("left");
+  assert.deepEqual(titlesIn(band), []);
+  band.window.key("enter");
+  read.release();
+  await read.landed();
+  await until(() => (band.kept()?.tabs.length ?? 0) > 1);
+  assert.deepEqual(band.kept()?.tabs.at(-1), { path: "/d/a.md", title: "Review A" });
+});
+
+test("a key after an Enter with no row yet cancels the Enter", async () => {
+  const { band } = await coldList();
+  const read = await storeRead(band, true);
+  const files = await watchFiles(band);
+  band.window.key("left");
+  band.window.key("enter");
+  band.window.key("down");
+  read.release();
+  await read.landed();
+  files.stop();
+  assert.ok(titlesIn(band).includes("Review A"));
+  assert.equal(files.opensOf("/d/a.md"), 0);
+  assert.equal(band.kept()?.tabs.length, 1);
+});
+
+test("an Enter with no row yet does nothing in a later visit to \"+\"", async () => {
+  const { band } = await coldList();
+  const first = await storeRead(band, true);
+  band.window.key("left");
+  band.window.key("enter");
+  // The tab leaves "+" and closes. The full window shows "+" again: a new visit, with a read of its own.
+  await band.call("sidecar_tabs", { action: "view", path: "/d/current.md" });
+  const files = await watchFiles(band);
+  const second = await storeRead(band);
+  await band.call("sidecar_tabs", { action: "close", path: "/d/current.md" });
+  await second.landed();
+  files.stop();
+  assert.ok(titlesIn(band).includes("Review A"));
+  assert.equal(files.opensOf("/d/a.md"), 0);
+  first.release();
+  assert.deepEqual(band.kept()?.tabs, []);
+});
+
+test("a failed read cancels an Enter with no row yet: the next read of the visit opens nothing", async () => {
+  const { band, store } = await coldList();
+  const stop = failOn("readdir", store.folder);
+  band.window.key("left");
+  band.window.key("enter");
+  await until(() => band.notes.some((note) => note.startsWith("Sidecar: the list of closed documents failed")));
+  stop();
+  // A rename while "+" is in view reads the list again, in the same visit.
+  const files = await watchFiles(band);
+  const read = await storeRead(band);
+  await band.call("sidecar_tabs", { action: "rename", path: "/d/current.md", title: "Current 2" });
+  await read.landed();
+  files.stop();
+  assert.ok(titlesIn(band).includes("Review A"));
+  assert.equal(files.opensOf("/d/a.md"), 0);
+  assert.deepEqual(band.kept()?.tabs, [{ path: "/d/current.md", title: "Current 2" }]);
+});
+
+test("the list keeps a change of this session only while a read is in progress", async () => {
+  const { Picker } = await import("../pi/sidecar/picker.ts");
+  const picker = new Picker();
+  for (let at = 0; at < 1000; at++) picker.upsert({ path: "/d/a.md", title: `A ${at}`, shown: at });
+  assert.equal(picker.changeCount, 0);
+  const since = picker.beginRead();
+  picker.upsert({ path: "/d/b.md", title: "B", shown: 2000 });
+  assert.equal(picker.changeCount, 1);
+  picker.landed([], since);
+  picker.endRead();
+  assert.equal(picker.changeCount, 0);
+  assert.deepEqual(picker.entries, [{ path: "/d/b.md", title: "B", shown: 2000 }]);
 });
