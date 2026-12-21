@@ -2144,6 +2144,22 @@ link_agents_md
         self.run_setup("--uninstall")
         self.assertEqual(sorted(p.name for p in extensions.iterdir()), ["foreign"])
 
+    def test_the_pi_link_mermaid_goes_and_mermaid_render_takes_its_place(self):
+        # pi/mermaid became pi/mermaid-render. The link of an older install has no target now.
+        (self.repo / "pi/mermaid-render").mkdir(parents=True)
+        extensions = self.home / ".pi/agent/extensions"
+        extensions.mkdir(parents=True)
+        old = extensions / "mermaid"
+        for option in ((), ("--sync",)):
+            old.symlink_to(self.repo.resolve() / "pi/mermaid")
+            result = self.run_setup(*option)
+            # A sync writes no report.
+            if not option:
+                self.assertIn("pruned: mermaid", result.stdout.splitlines())
+            self.assertFalse(old.is_symlink(), option)
+            self.assertEqual((extensions / "mermaid-render").resolve(),
+                             (self.repo / "pi/mermaid-render").resolve())
+
     def test_bootstrap_honours_an_empty_or_spaced_agents_home(self):
         loose = self.base / "loose/setup.sh"
         loose.parent.mkdir()

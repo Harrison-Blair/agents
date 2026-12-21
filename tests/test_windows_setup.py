@@ -330,6 +330,23 @@ class WindowsSetupTests(unittest.TestCase):
         self.run_setup("--uninstall")
         self.assertEqual(sorted(p.name for p in extensions.iterdir()), ["foreign"])
 
+    def test_the_pi_junction_mermaid_goes_and_mermaid_render_takes_its_place(self):
+        # pi/mermaid became pi/mermaid-render. The junction of an older install has no target now.
+        (self.repo / "pi/mermaid-render").mkdir(parents=True)
+        extensions = self.home / ".pi/agent/extensions"
+        extensions.mkdir(parents=True)
+        old = extensions / "mermaid"
+        for option in ((), ("--sync",)):
+            self.dangling_junction(old, self.repo / "pi/mermaid")
+            result = self.run_setup(*option)
+            # A sync writes no report.
+            if not option:
+                self.assertIn("pruned: mermaid", result.stdout.splitlines())
+            self.assertFalse(self.is_junction(old), self.targets(old))
+            link = extensions / "mermaid-render"
+            self.assertTrue(self.is_junction(link))
+            self.assertEqual(link.resolve(), (self.repo / "pi/mermaid-render").resolve())
+
     def test_a_broken_junction_in_the_claude_folder_goes_only_with_the_name_of_its_target(self):
         # The same test runs with symlinks in test_setup.py.
         local = self.add_skill(self.shared / "machine-shared")
