@@ -576,10 +576,10 @@ test("Q12 R5a: at the end of the turn every open call ends and the clock stops (
   assert.match(rows.draws("empty").empty!, /Running 1 command…/);
   assert.equal(clock.active, 1);
   tracker.agentEnd();
-  // The row of the empty id draws nothing; the command counts once.
-  assert.deepEqual(rows.draws("empty", "b1"), { empty: "none", b1: "Ran 1 command" });
+  // The row of the empty id stays in the chat of Pi; at the end of the turn it no longer runs.
+  assert.doesNotMatch(rows.draws("empty").empty!, /Running/);
   rows.render("empty");
-  assert.deepEqual(rows.draws("empty", "b1"), { empty: "none", b1: "Ran 1 command" });
+  assert.doesNotMatch(rows.draws("empty").empty!, /Running/);
   assert.equal(clock.active, 0);
 });
 

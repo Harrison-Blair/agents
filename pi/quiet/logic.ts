@@ -105,8 +105,6 @@ export class Tracker {
   private others = new WeakSet<object>();
   // The icon of the running lines: the frame in view, and the clock that runs while a row draws a running line.
   private frame = 0;
-  // Calls that no message held at the end of their turn (a call id that changed while the call streamed): their rows draw nothing.
-  private orphans = new Set<string>();
   private stopClock: (() => void) | undefined;
   private readonly every: Every;
   /** True while a tick of the icon redraws the rows: only the icon changed, so a row need not draw its stock parts again. */
@@ -167,13 +165,10 @@ export class Tracker {
   }
 
   /**
-   * The turn ends (agent_end): each call has ended. A call that no message holds is the row of a call id that changed
-   * while the call streamed (it gets no tool_execution_end; Pi clears its own pending tools here): it leaves the runs.
+   * The turn ends (agent_end): each call has ended, also a row of a call id that changed while the call streamed
+   * (it gets no tool_execution_end). Pi clears its own pending tools here.
    */
   agentEnd(): void {
-    const held = callIds(this.committed);
-    for (const call of this.runs.pendingCalls()) if (!held.has(call.id)) this.orphans.add(call.id);
-    this.runs.clearPending();
     for (const item of this.runs.items()) if (item.kind === "call") this.runs.end(item.id);
     this.update();
   }
@@ -218,8 +213,7 @@ export class Tracker {
     const row = this.rows.get(state);
     const clicked = row !== undefined && row.expanded !== expanded;
     this.rows.set(state, { id, invalidate, expanded, shown: row?.shown });
-    // An orphan joins no run.
-    if (!this.orphans.has(id) && this.runs.addCall({ id, tool, input: args })) {
+    if (this.runs.addCall({ id, tool, input: args })) {
       this.update(state);
     } else if (clicked && this.runs.first(id) === id) {
       // A click on the count line unfolds the run, a second click folds it.
@@ -248,7 +242,6 @@ export class Tracker {
    */
   private drawOf(id: string): Draw {
     if (!this.quiet) return { kind: "stock" };
-    if (this.orphans.has(id)) return { kind: "none" };
     const draw = this.runs.draw(id) ?? { kind: "stock" };
     if (draw.kind === "stock") return draw;
     return this.expanded(this.runs.first(id)) ? { kind: "stock" } : draw;
