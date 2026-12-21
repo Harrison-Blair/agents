@@ -231,6 +231,14 @@ export class Tracker {
   }
 }
 
+/**
+ * The text of the lines of a run: the count line dim, then the running line directly under it in the accent color
+ * (the working color of Pi). `fg` is theme.fg of Pi.
+ */
+export function lineText(draw: Extract<Draw, { kind: "line" }>, fg: (color: "dim" | "accent", text: string) => string): string {
+  return [...(draw.count === undefined ? [] : [fg("dim", draw.count)]), ...(draw.running === undefined ? [] : [fg("accent", draw.running)])].join("\n");
+}
+
 /** The file of the choice in the Pi agent folder (getAgentDir()). */
 export const quietPath = (agentDir: string) => join(agentDir, "quiet.json");
 

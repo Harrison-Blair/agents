@@ -19,8 +19,9 @@ export type Item =
 /**
  * What the row of one call draws: the lines of its run, nothing, or the stock row. The lines of a run are
  * the count line of its ended calls, then the running line of its open calls; a run draws one or both.
+ * The harness draws the count line dim and the running line in its working color.
  */
-export type Draw = { kind: "line"; lines: string[] } | { kind: "none" } | { kind: "stock" };
+export type Draw = { kind: "line"; count?: string; running?: string } | { kind: "none" } | { kind: "stock" };
 
 const CATEGORIES: Record<Harness, Record<string, Category>> = {
   claude: {
@@ -150,7 +151,7 @@ function phrase(harness: Harness, calls: readonly Call[], words: Words): string 
 }
 
 /** A key of a drawing: two drawings with one key draw the same. */
-export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.lines.join("\n")}` : draw.kind);
+export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.count ?? ""}\n${draw.running ?? ""}` : draw.kind);
 // A call without a row of its own (NO_ROW) is not in a run.
 const hasRow = (harness: Harness, item: Item) => item.kind !== "call" || !NO_ROW[harness].has(item.tool);
 const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
@@ -273,9 +274,11 @@ export function layout(harness: Harness, items: readonly Item[], open: ReadonlyS
   for (const run of runsOf(rows)) {
     const ended = run.filter((id) => !open.has(id)).map((id) => calls.get(id)!);
     const running = run.filter((id) => open.has(id)).map((id) => calls.get(id)!);
-    const lines = [...(ended.length > 0 ? [countLine(harness, ended)] : []), ...(running.length > 0 ? [runningLine(harness, running)] : [])];
+    const first: Draw = { kind: "line" };
+    if (ended.length > 0) first.count = countLine(harness, ended);
+    if (running.length > 0) first.running = runningLine(harness, running);
     run.forEach((id, index) => {
-      draws.set(id, index === 0 ? { kind: "line", lines } : { kind: "none" });
+      draws.set(id, index === 0 ? first : { kind: "none" });
       firsts?.set(id, run[0]!);
     });
   }

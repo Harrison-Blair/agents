@@ -408,3 +408,19 @@ test('Q8 R9: a live group whose last call is Poll (it waits for a dispatched scr
   await row.redraw({ ...ended.props, isActive: false })
   expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])
 })
+
+test('Q8 R10: the count line draws dim and the running line in the spinner color (claude)', async ($, on) => {
+  engine(on, SLEEP)
+  await quietOn($)
+  const first = await $.ui.mount(use('r1', 'Read'))
+  const [count, running] = (await first.findAll({ type: 'Text' })).map(found => ({ text: found.text, dimColor: found.props.dimColor, color: found.props.color }))
+  expect(count).toEqual({ text: 'Read 2 files', dimColor: true, color: undefined })
+  expect(running).toEqual({ text: 'Running 1 command', dimColor: undefined, color: 'claude' })
+})
+
+test('Q8 R10: a run with only open calls draws its running line alone, in the spinner color', async ($, on) => {
+  engine(on, [said('user', 'Go.'), inFlight(['b1', 'Bash', { command: 'sleep 10' }], ['b2', 'Bash', { command: 'sleep 10' }])])
+  await quietOn($)
+  const first = await $.ui.mount(use('b1', 'Bash', { running: true }))
+  expect((await first.findAll({ type: 'Text' })).map(found => [found.text, found.props.color, found.props.dimColor])).toEqual([['Running 2 commands', 'claude', undefined]])
+})

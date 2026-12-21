@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { layout, Runs } from "../mods/quiet/hooks/rules.ts";
 import { CASES, RUNS_CASES } from "../mods/quiet/tests/cases.ts";
-import { compactedEntries, itemsOfEntries, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
+import { compactedEntries, itemsOfEntries, lineText, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
 
 // ---- Shared cases (also run by mods/quiet/tests/rules.test.ts) ----
 
@@ -65,7 +65,7 @@ function screen(tracker: Tracker) {
       return;
     }
     const result = tracker.row(row.state, row.id, row.tool, {}, row.expanded, invalidate);
-    row.draw = result.kind === "line" ? result.lines.join(" | ") : result.kind;
+    row.draw = result.kind === "line" ? [result.count, result.running].filter((text) => text !== undefined).join(" | ") : result.kind;
     if (tracker.showsResult(row.id) !== (result.kind === "stock")) throw new Error("the result does not follow the call");
   };
   return {
@@ -455,6 +455,20 @@ test("Q8 R7: a run with an open call draws as stock while it is unfolded (ctrl+o
   tracker.toolStart({ toolCallId: "b2", toolName: "bash", args: {} });
   rows.add("b2", "bash");
   assert.deepEqual(rows.draws(), { r1: "stock", b1: "stock", b2: "stock" });
+});
+
+test("Q8 R10: the count line draws dim and the running line in the accent color, directly under it", () => {
+  const calls: [string, string][] = [];
+  const fg = (color: string, text: string) => {
+    calls.push([color, text]);
+    return `<${color}>${text}`;
+  };
+  assert.equal(lineText({ kind: "line", count: "Read 2 files", running: "Running 1 command" }, fg), "<dim>Read 2 files\n<accent>Running 1 command");
+  assert.deepEqual(calls, [["dim", "Read 2 files"], ["accent", "Running 1 command"]]);
+  calls.length = 0;
+  assert.equal(lineText({ kind: "line", running: "Running 2 commands" }, fg), "<accent>Running 2 commands");
+  assert.equal(lineText({ kind: "line", count: "Ran 2 commands" }, fg), "<dim>Ran 2 commands");
+  assert.deepEqual(calls, [["accent", "Running 2 commands"], ["dim", "Ran 2 commands"]]);
 });
 
 // ---- The stored choice ----

@@ -31,17 +31,14 @@ function endedOf(messages: readonly SessionMessage[]): string[] {
 // A row that has its output, an error or an interrupt shows a call that has ended.
 const hasEnded = (call: Pick<ToolGroupCall, 'output' | 'isErrored' | 'isInterrupted'>) => call.output !== undefined || call.isErrored || call.isInterrupted
 
-// The lines of a run: the count line, then the running line directly under it, with the blank line above and the
-// indent of a stock group line.
-function countRow($: EngineInterface, e: RenderInput, lines: readonly string[]) {
+// The lines of a run: the count line (dim), then the running line directly under it in the spinner color, with the
+// blank line above and the indent of a stock group line.
+function countRow($: EngineInterface, e: RenderInput, draw: Extract<Draw, { kind: 'line' }>) {
   const { Box, Text } = $.ui.resolve(e)
   return (
     <Box marginTop={1} paddingLeft={2} flexDirection="column">
-      {lines.map((line, at) => (
-        <Text key={String(at)} dimColor>
-          {line}
-        </Text>
-      ))}
+      {draw.count !== undefined && <Text dimColor>{draw.count}</Text>}
+      {draw.running !== undefined && <Text color="claude">{draw.running}</Text>}
     </Box>
   )
 }
@@ -162,7 +159,7 @@ export const register: Register = on => {
     if (!quiet || e.props.isExpanded) return next(e)
     const draw = drawOf($, e.props.tool_use_id, e.props.tool, e.props.input)
     if (draw.kind === 'stock') return next(e)
-    if (draw.kind === 'line') return countRow($, e, draw.lines)
+    if (draw.kind === 'line') return countRow($, e, draw)
     const { Box } = $.ui.resolve(e)
     return <Box display="none" />
   })
@@ -190,7 +187,7 @@ export const register: Register = on => {
     if (!quiet || e.props.isExpanded || isStock) return next(e)
     const found = e.props.calls.map(call => drawOf($, call.tool_use_id!, call.tool, call.input))
     const line = found.find(draw => draw.kind === 'line')
-    if (line?.kind === 'line') return countRow($, e, line.lines)
+    if (line?.kind === 'line') return countRow($, e, line)
     const { Box } = $.ui.resolve(e)
     return found.every(draw => draw.kind === 'none') ? <Box display="none" /> : next(e)
   })

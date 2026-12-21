@@ -11,7 +11,7 @@ import type { ExtensionAPI, ToolRenderers, ToolRenderResultOptions } from "@eare
 import { getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, type Component, Container, getCapabilities, getImageDimensions, imageFallback, Text } from "@earendil-works/pi-tui";
 import { isQuestion } from "../../mods/quiet/hooks/rules.ts";
-import { compactedEntries, readQuiet, Tracker, writeQuiet } from "./logic.ts";
+import { compactedEntries, lineText, readQuiet, Tracker, writeQuiet } from "./logic.ts";
 
 type Context = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 type Result = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
@@ -154,8 +154,7 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
       if (draw.kind === "line" || draw.kind === "none") {
         // The stock call renderer draws also while the row is folded: a timed renderer starts its clock here.
         if (stock?.renderCall) kept.call = stockCall(args, theme, context, kept);
-        // The count line, then the running line directly under it.
-        return draw.kind === "line" ? new Text(draw.lines.map((line) => theme.fg("dim", line)).join("\n"), context.outputPad, 0) : new Container();
+        return draw.kind === "line" ? new Text(lineText(draw, (color, text) => theme.fg(color, text)), context.outputPad, 0) : new Container();
       }
       if (stock === undefined) {
         // formatToolExecution of tool-execution.js: a tool without a definition draws its name, its arguments

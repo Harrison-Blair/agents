@@ -3,7 +3,7 @@
 // This module imports nothing: Node imports it without Claude Code.
 
 type CaseItem = { kind: "call"; id: string; tool: string; input?: unknown } | { kind: "visible" };
-type CaseDraw = { kind: "line"; lines: string[] } | { kind: "none" } | { kind: "stock" };
+type CaseDraw = { kind: "line"; count?: string; running?: string } | { kind: "none" } | { kind: "stock" };
 
 export type Case = {
   name: string;
@@ -17,7 +17,9 @@ export type Case = {
 
 const none = { kind: "none" } as const;
 const stock = { kind: "stock" } as const;
-const line = (...lines: string[]) => ({ kind: "line", lines }) as const;
+/** The lines of a run: the count line of its ended calls and the running line of its open calls. */
+const line = (count: string, running?: string) => ({ kind: "line", count, ...(running === undefined ? {} : { running }) }) as const;
+const running = (text: string) => ({ kind: "line", running: text }) as const;
 const text = { kind: "visible" } as const;
 
 /**
@@ -190,7 +192,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "b2", tool: "bash", input: { command: "sleep 10" } },
     ],
     open: ["r1", "b1", "b2"],
-    draws: { r1: line("Reading 1 file, running 2 commands"), b1: none, b2: none },
+    draws: { r1: running("Reading 1 file, running 2 commands"), b1: none, b2: none },
   },
   {
     name: "Q8 R1: the running line counts as the count line: distinct paths for reads and edits, calls for the rest",
@@ -217,7 +219,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "g1", tool: "Grep", input: { pattern: "x" } },
     ],
     open: ["a1", "m1", "g1"],
-    draws: { a1: line("Running 1 search, running 1 agent, using 1 tool"), m1: none, g1: none },
+    draws: { a1: running("Running 1 search, running 1 agent, using 1 tool"), m1: none, g1: none },
   },
   {
     name: "Q8 R5: Poll of Claude Code (it waits for a dispatched script) has no row of its own and does not count, open or ended",
@@ -329,7 +331,7 @@ export const RUNS_CASES: RunsCase[] = [
       {
         add: [{ kind: "call", id: "b1", tool: "bash" }, { kind: "call", id: "t1", tool: "sidecar_tabs" }, { kind: "call", id: "b2", tool: "bash" }],
         changed: ["b1", "b2", "t1"],
-        draws: { b1: line("Running 2 commands, using 1 tool"), t1: none, b2: none },
+        draws: { b1: running("Running 2 commands, using 1 tool"), t1: none, b2: none },
       },
       { ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command", "Running 1 command, using 1 tool"), t1: none, b2: none } },
     ],
