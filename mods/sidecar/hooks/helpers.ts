@@ -327,9 +327,13 @@ export function closedOf<T extends { path: string }>(documents: T[], tabs: { pat
 }
 
 // A cell of the list of closed documents as the list shows it: each control character shows as its escape, as "\n" for a
-// line break. A path can contain a control character, and a row keeps its lines. The search finds the text as it shows.
+// line break and "\u0085" for U+0085. JSON gives no escape for U+007F to U+009F. A path can contain a control character,
+// and a row keeps its lines. The search finds the text as it shows.
 export function shownCell(text: string) {
-  return text.replace(/\p{Cc}/gu, one => JSON.stringify(one).slice(1, -1))
+  return text.replace(/\p{Cc}/gu, one => {
+    const json = JSON.stringify(one).slice(1, -1)
+    return json !== one ? json : `\\u${(one.codePointAt(0) as number).toString(16).padStart(4, '0')}`
+  })
 }
 
 // The columns of the list of closed documents: the title takes `titleShare` percent of the width, the date `date`

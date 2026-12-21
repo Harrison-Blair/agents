@@ -2288,3 +2288,12 @@ test("the chosen row shows its title when a complete row does not fit in the ful
     assert.ok(band.window.lines().slice(1, -2).some((line) => line.startsWith("Plan")), JSON.stringify(band.window.lines()));
   });
 });
+
+// The fixes of the second review of PR 5.
+
+test("S9: U+007F and the C1 controls of a path show as escapes", async () => {
+  const { closedRowsOf } = await import("../mods/sidecar/hooks/helpers.ts");
+  const [row] = closedRowsOf([{ path: "/d/a\u007fb\u0085c\u009f.md", title: "T\u0080", shown: 0 }], { unix: undefined, windows: undefined }, "");
+  assert.deepEqual(row?.cells.slice(0, 2), ["T\\u0080", "/d/a\\u007fb\\u0085c\\u009f.md"]);
+  assert.equal(closedRowsOf([{ path: "/d/a\u0085.md", title: "T", shown: 0 }], { unix: undefined, windows: undefined }, "a\\u0085").length, 1);
+});
