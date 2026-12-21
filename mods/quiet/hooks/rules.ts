@@ -185,6 +185,16 @@ export class Runs {
   }
 
   /**
+   * A call that has no drawing yet joins the end (see add). Returns true when it joined; the caller then recomputes.
+   * A call that has a drawing does not join again.
+   */
+  addCall(call: Call): boolean {
+    if (this.draw(call.id) !== undefined) return false;
+    this.add({ kind: "call", ...call });
+    return true;
+  }
+
+  /**
    * The harness reports the end of a call (a result, an error, an interrupt or an abort). A call is open until then.
    * Returns false when the call had ended before.
    */

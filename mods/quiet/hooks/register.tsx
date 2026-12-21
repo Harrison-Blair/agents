@@ -94,10 +94,7 @@ function ensureLoaded($: EngineInterface) {
 
 // What the row of a call draws. A call that the tracker has not seen yet joins the end of the session.
 function drawOf($: EngineInterface, id: string, tool: string, input: unknown): Draw {
-  if (runs.draw(id) === undefined) {
-    runs.add({ kind: 'call', id, tool, input })
-    relayout($)
-  }
+  if (runs.addCall({ id, tool, input })) relayout($)
   return runs.draw(id) ?? { kind: 'stock' }
 }
 

@@ -17,6 +17,7 @@ for (const c of RUNS_CASES) {
       if (step.stored) runs.setStored(step.stored)
       if (step.clear) runs.clearPending()
       for (const item of step.add ?? []) runs.add(item)
+      if (step.calls) expect(step.calls.map(call => runs.addCall(call))).toEqual(step.joined)
       for (const id of step.ended ?? []) runs.end(id)
       expect(runs.recompute(new Set(step.visible)).sort()).toEqual(step.changed)
       expect(Object.fromEntries(runs.items().flatMap(item => (item.kind === 'call' && runs.draw(item.id) ? [[item.id, runs.draw(item.id)]] : [])))).toEqual(step.draws)

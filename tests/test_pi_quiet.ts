@@ -23,6 +23,7 @@ for (const c of RUNS_CASES) {
       if (step.stored) runs.setStored(step.stored);
       if (step.clear) runs.clearPending();
       for (const item of step.add ?? []) runs.add(item);
+      if (step.calls) assert.deepEqual(step.calls.map((call) => runs.addCall(call)), step.joined);
       for (const id of step.ended ?? []) runs.end(id);
       assert.deepEqual(runs.recompute(new Set(step.visible)).sort(), step.changed);
       const draws = runs.items().flatMap((item) => (item.kind === "call" && runs.draw(item.id) ? [[item.id, runs.draw(item.id)]] : []));

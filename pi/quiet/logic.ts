@@ -133,9 +133,7 @@ export class Tracker {
   /** A tool starts. A call that another tool made (a codemode script) has no row of its own. */
   toolStart(event: ToolStart): void {
     if (event.parentToolCallId !== undefined) return;
-    if (this.runs.draw(event.toolCallId) !== undefined) return;
-    this.runs.add({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
-    this.update();
+    if (this.runs.addCall({ id: event.toolCallId, tool: event.toolName, input: event.args })) this.update();
   }
 
   /** A tool ends (a result, an error, a block or an abort): its call leaves the running line. */
@@ -184,8 +182,7 @@ export class Tracker {
     const row = this.rows.get(state);
     const clicked = row !== undefined && row.expanded !== expanded;
     this.rows.set(state, { id, invalidate, expanded, shown: row?.shown });
-    if (this.runs.draw(id) === undefined) {
-      this.runs.add({ kind: "call", id, tool, input: args });
+    if (this.runs.addCall({ id, tool, input: args })) {
       this.update(state);
     } else if (clicked && this.runs.first(id) === id) {
       // A click on the count line unfolds the run, a second click folds it.
