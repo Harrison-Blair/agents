@@ -2,7 +2,7 @@
 // The band of the Pi extension pi/sidecar, through the registered extension: its events, its widget, its keys and its
 // command. Only the Pi packages are stubbed. The lists are real files in a temporary Pi agent folder.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -694,6 +694,21 @@ test("/reload keeps the list in view, Show completed and the hide of the same se
   assert.deepEqual(other.lines().slice(0, 2), [frameTop("A 1/2 ── B 1/2", SHOW, 40), sideOf("□ a2", 40)]);
 });
 
+
+// A long Burmese task and a long English task, each with an agent and a model.
+const LONG = [
+  "# A",
+  "- [ ] မြန်မာ language support and testing for labels in the plan table and dialog :: builder (opus-5-5)",
+  "- [ ] English language support and testing for labels in the plan table and dialog :: builder (opus-5-5)",
+  "",
+].join("\n");
+
+// The column where the agent of a row starts, with the measure `widthOf`, and the text from there to the border.
+function columnsAfterTask(line: string, widthOf: (text: string) => number) {
+  const at = line.lastIndexOf(" builder") + 1 || line.lastIndexOf(" build") + 1;
+  return { column: widthOf(line.slice(0, at)), rest: line.slice(at) };
+}
+
 const BURMESE = "# မြန်မာ စာရင်း\n- [ ] မြန်မာ\n- [~] မြန်မာ စာ :: agent (model)\n";
 
 test("a Burmese name and task keep each line at the terminal width of Pi, also at a redraw", async () => {
@@ -706,11 +721,28 @@ test("a Burmese name and task keep each line at the terminal width of Pi, also a
   assert.match(lines[1]!, /^│ □ မြန်မာ +│$/);
 });
 
-// The visibleWidth and truncateToWidth of an installed Pi, when this machine has one. CI installs no Pi package.
-const releases = join(homedir(), ".pi", "agent", "install", "releases");
-const installed = existsSync(releases)
-  ? readdirSync(releases).map((one) => join(releases, one, "node_modules", "@earendil-works", "pi-tui", "dist", "index.js")).find(existsSync)
-  : undefined;
+test("a long Burmese task is cut in its own column: the agent and the model keep their columns", async () => {
+  for (const columns of [88, 60, 40, 30]) {
+    const band = await start({ files: { "a.md": LONG }, columns });
+    const [burmese, english] = band.lines().slice(1, 3) as [string, string];
+    assert.match(burmese, /^│ □ မြန်မာ .*…/);
+    assert.match(english, /^│ □ English .*…/);
+    const one = columnsAfterTask(burmese, cells);
+    const two = columnsAfterTask(english, cells);
+    assert.equal(one.rest, two.rest, `${columns}`);
+    assert.equal(one.column, two.column, `${columns}`);
+    assert.match(one.rest, /^build/);
+    if (columns >= 60) assert.match(one.rest, /^builder opus-5-5 │$/);
+    assert.equal(cells(burmese), columns);
+  }
+});
+
+// The visibleWidth of the installed Pi, when this machine has one: the release that the Pi launcher names in
+// install/current-version. CI installs no Pi package.
+const install = join(homedir(), ".pi", "agent", "install");
+const version = existsSync(join(install, "current-version")) ? readFileSync(join(install, "current-version"), "utf8").trim() : "";
+const tuiOf = join(install, "releases", version, "node_modules", "@earendil-works", "pi-tui", "dist", "index.js");
+const installed = version !== "" && existsSync(tuiOf) ? tuiOf : undefined;
 
 test("with the visibleWidth of the installed Pi, each line of a Burmese list is at most the terminal width", { skip: installed ? false : "no installed Pi" }, async () => {
   const real = registerHooks({
@@ -732,6 +764,15 @@ test("with the visibleWidth of the installed Pi, each line of a Burmese list is 
     assert.ok(lines.length >= 3);
     for (const line of lines) assert.ok(visibleWidth(line) <= columns, `${columns}: ${line}`);
     for (const line of lines.slice(1)) assert.equal(visibleWidth(line), columns, `${columns}: ${line}`);
+  }
+  for (const columns of [88, 60, 40]) {
+    const band = await start({ files: { "a.md": LONG }, columns, extension: withPi });
+    const [burmese, english] = band.lines().slice(1, 3) as [string, string];
+    const one = columnsAfterTask(burmese, visibleWidth);
+    const two = columnsAfterTask(english, visibleWidth);
+    assert.equal(one.rest, two.rest, `${columns}`);
+    assert.equal(one.column, two.column, `${columns}`);
+    if (columns >= 60) assert.match(one.rest, /^builder opus-5-5 │$/);
   }
 });
 

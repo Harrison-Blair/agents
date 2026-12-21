@@ -34,7 +34,7 @@ export type Style = {
   strikethrough(text: string): string;
   color(name: "success" | "warning", text: string): string;
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
-  // library, so the band cuts and pads each line with the measure of Pi.
+  // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
   widthOf(text: string): number;
 };
 
@@ -249,7 +249,7 @@ export class Band {
       const room = Math.max(0, inner - cut.reduce((sum, [text]) => sum + widthOf(text), 0));
       return paintOf(fit([frame("│ "), ...cut, [" ".repeat(room), asIs], frame(" │")], width, widthOf));
     };
-    const plain = (text: string) => side([[cutTo(text, inner), asIs]]);
+    const plain = (text: string) => side([[cutTo(text, inner, widthOf), asIs]]);
     return [
       this.topLine(index, width, style),
       ...(more.up === "" ? [] : [plain(more.up)]),
@@ -311,7 +311,7 @@ function rowPieces(row: Row, widths: { agent: number; model: number }, inner: nu
     return rowStyle.color ? style.color(rowStyle.color, bold) : bold;
   };
   const value = (text: string, width: number): Piece[] => {
-    const cut = cutTo(text, width);
+    const cut = cutTo(text, width, style.widthOf);
     return [[cut, paint], [" ".repeat(Math.max(0, width - style.widthOf(cut))), asIs]];
   };
   const column = (text: string, width: number): Piece[] => (width === 0 ? [] : [[" ", asIs], ...value(text, width)]);
