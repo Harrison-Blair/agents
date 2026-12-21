@@ -79,7 +79,7 @@ export const COMMAND_DESCRIPTION = "Fold each run of tool rows into one count li
 export const toggleNotice = (quiet: boolean) => (quiet ? "Quiet on" : "Quiet off");
 
 /** The question tool has this name in both harnesses (Pi: pi/ask-user-question). */
-export const QUESTION_TOOL = "AskUserQuestion";
+const QUESTION_TOOL = "AskUserQuestion";
 
 const ORDER: readonly Category[] = ["read", "edit", "command", "search", "agent", "other"];
 
@@ -103,7 +103,7 @@ const RUNNING_WORDS: Words = {
   other: ["using", "tool", "tools"],
 };
 
-export function categoryOf(harness: Harness, tool: string): Category {
+function categoryOf(harness: Harness, tool: string): Category {
   return CATEGORIES[harness][tool] ?? "other";
 }
 
@@ -113,7 +113,7 @@ export function isQuestion(tool: string): boolean {
 }
 
 /** The file path of a read or an edit, or undefined when the input has none. */
-export function pathOf(harness: Harness, tool: string, input: unknown): string | undefined {
+function pathOf(harness: Harness, tool: string, input: unknown): string | undefined {
   const key = PATH_KEYS[harness][tool];
   if (key === undefined || typeof input !== "object" || input === null) return undefined;
   const value = (input as Record<string, unknown>)[key];
@@ -127,12 +127,12 @@ type Call = { id: string; tool: string; input?: unknown };
  * Reads and edits count distinct paths (a call without a path counts once);
  * the other categories count calls.
  */
-export function countLine(harness: Harness, calls: readonly Call[]): string {
+function countLine(harness: Harness, calls: readonly Call[]): string {
   return phrase(harness, calls, WORDS);
 }
 
 /** The running line of the open calls of a run, counted as the count line counts: "Reading 1 file, running 2 commands". */
-export function runningLine(harness: Harness, calls: readonly Call[]): string {
+function runningLine(harness: Harness, calls: readonly Call[]): string {
   return phrase(harness, calls, RUNNING_WORDS);
 }
 
@@ -253,7 +253,7 @@ export class Runs {
 }
 
 /** The ids of the calls of each run, in order. A visible row or a question ends a run. */
-export function runsOf(items: readonly Item[]): string[][] {
+function runsOf(items: readonly Item[]): string[][] {
   const runs: string[][] = [];
   let open: string[] | undefined;
   for (const item of items) {

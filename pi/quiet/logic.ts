@@ -13,7 +13,7 @@ export type ToolStart = { toolCallId: string; toolName: string; args: unknown; p
 export type ToolEnd = { toolCallId: string; parentToolCallId?: string };
 
 /** The rows of one message in the order of the screen: Pi draws the text of an assistant message above its tool rows. */
-export function itemsOfMessage(message: PiMessage): Item[] {
+function itemsOfMessage(message: PiMessage): Item[] {
   switch (message.role) {
     case "assistant": {
       const content = Array.isArray(message.content) ? message.content : [];
@@ -41,7 +41,7 @@ export function itemsOfMessage(message: PiMessage): Item[] {
  * The calls that a message ends: the call of a tool result, and each call of an assistant message that stopped
  * with an abort or an error (Pi then draws an error result for each of its calls).
  */
-export function endedOfMessage(message: PiMessage): string[] {
+function endedOfMessage(message: PiMessage): string[] {
   if (message.role === "toolResult") return message.toolCallId === undefined ? [] : [message.toolCallId];
   if (message.role !== "assistant" || (message.stopReason !== "aborted" && message.stopReason !== "error")) return [];
   return [...callIds(itemsOfMessage(message))];
@@ -237,7 +237,7 @@ export function lineText(draw: Extract<Draw, { kind: "line" }>, fg: (color: "dim
 }
 
 /** The file of the choice in the Pi agent folder (getAgentDir()). */
-export const quietPath = (agentDir: string) => join(agentDir, "quiet.json");
+const quietPath = (agentDir: string) => join(agentDir, "quiet.json");
 
 /** The stored choice: off when the file is missing. A file of another form is an error. */
 export function readQuiet(agentDir: string): boolean {
