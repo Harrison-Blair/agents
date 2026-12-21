@@ -1,12 +1,37 @@
 // The documents of a project for the list of closed documents of Pi: one small JSON file for each document that a session
 // of the project showed, in the store folder of the project. Two sessions that show different documents write different
 // files, so a write cannot drop the entry of the other session. It imports no Pi package.
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hashOf, isTabShape } from "../../mods/sidecar/hooks/helpers.ts";
 
 // An entry: the path of the document, its title, and the time of its last show.
 export type Entry = { path: string; title: string; shown: number };
+
+// The most files that the store or the list reads at the same time. A project keeps one entry for each path that a
+// session showed, and a process can open only a limited number of files.
+export const READS = 16;
+
+// `work` for each item, with at most `limit` items at the same time. The results are in the order of the items.
+export async function eachLimited<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>) {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const at = next++;
+      results[at] = await work(items[at] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+// The error of a file that is not there. Each other error (no permission, too many open files) is not a sign that the
+// file is gone.
+export function isMissing(error: unknown) {
+  const code = (error as { code?: string } | undefined)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
 
 // The name of the file of a path: two hashes of the path, so that two paths do not share a file. A name has only hex
 // digits, so it is a valid file name on each system, also for a path with odd characters.
@@ -15,6 +40,9 @@ export function entryFileOf(path: string) {
   return `${hex(hashOf(path))}${hex(hashOf([...path].reverse().join("")))}.json`;
 }
 
+// The writes of this process, for the names of the temporary files.
+let writes = 0;
+
 export class Store {
   readonly folder: string;
 
@@ -22,26 +50,44 @@ export class Store {
     this.folder = folder;
   }
 
-  // The entries of the project, newest first. A file that cannot be read or that has no entry shape is skipped: a person
-  // can edit the folder, and a read can meet a file that a different session writes now.
+  // The entries of the project, newest first. A file that has no entry shape is skipped: a person can edit the folder. A
+  // file that a different session removes during the read is skipped. Each other error of the system stops the read.
   async read(): Promise<Entry[]> {
-    const names = await readdir(this.folder).catch(() => [] as string[]);
-    const entries = await Promise.all(names.filter((name) => name.endsWith(".json")).map(async (name) => {
+    const names = await readdir(this.folder).catch((error) => {
+      if (isMissing(error)) return [] as string[];
+      throw error;
+    });
+    const entries = await eachLimited(names.filter((name) => name.endsWith(".json")), READS, async (name) => {
+      const text = await readFile(join(this.folder, name), "utf8").catch((error) => {
+        if (isMissing(error)) return undefined;
+        throw error;
+      });
+      if (text === undefined) return undefined;
       try {
-        const one = JSON.parse(await readFile(join(this.folder, name), "utf8")) as Entry;
+        const one = JSON.parse(text) as Entry;
         return isTabShape(one) && typeof one.shown === "number" && entryFileOf(one.path) === name ? one : undefined;
       } catch {
         return undefined;
       }
-    }));
+    });
     return entries.filter((one): one is Entry => one !== undefined).sort((a, b) => b.shown - a.shown);
   }
 
-  // A show of the document: its entry gets the title and the time. The write replaces the file in place, with no rename,
-  // so it does not depend on the rules of a system for a rename over a file that is open.
+  // A show of the document: its entry gets the title and the time. The record goes to a temporary file in the same
+  // folder, and a rename puts it in the place of the entry. So a read finds the old record or the new one, never a part.
+  // The read skips the temporary files. Node opens a file with the share mode that permits a rename on Windows, so a
+  // reader in a different Pi does not stop the rename. A failed rename removes the temporary file and gives the error.
   async remember(path: string, title: string, shown: number) {
     await mkdir(this.folder, { recursive: true });
-    await writeFile(join(this.folder, entryFileOf(path)), JSON.stringify({ path, title, shown }));
+    const name = entryFileOf(path);
+    const temporary = join(this.folder, `${name}.${process.pid}.${++writes}.tmp`);
+    await writeFile(temporary, JSON.stringify({ path, title, shown }));
+    try {
+      await rename(temporary, join(this.folder, name));
+    } catch (error) {
+      await rm(temporary, { force: true });
+      throw error;
+    }
   }
 
   // A rename of a tab: the entry of the document gets the title, and keeps its time.

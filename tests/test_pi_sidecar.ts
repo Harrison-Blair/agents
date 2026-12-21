@@ -3,7 +3,7 @@
 // command. Only the Pi packages are stubbed. The lists are real files in a temporary Pi agent folder.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -1845,4 +1845,81 @@ test("S9: a control character of a path shows as its escape, and the search find
     typeIn(band, "two\\nl");
     assert.deepEqual(titlesIn(band), ["Odd"]);
   });
+});
+
+// A process that runs `body` with the Store of `store.ts` in `folder`, and gives its output.
+function storeProcess(folder: string, body: string) {
+  const url = pathToFileURL(join(import.meta.dirname, "..", "pi", "sidecar", "store.ts")).href;
+  const script = `import { Store } from ${JSON.stringify(url)};\nconst store = new Store(${JSON.stringify(folder)});\n${body}`;
+  return new Promise<{ code: number | null; out: string }>((resolve) => {
+    let out = "";
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.on("exit", (code) => resolve({ code, out }));
+  });
+}
+
+test("S1: two processes that write the same documents at the same time leave a complete record for each", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
+  // Both processes start at one time and write the same 400 paths in the same order: the two writes of a path meet.
+  const at = Date.now() + 400;
+  const write = (title: string) => storeProcess(folder, `while (Date.now() < ${at}) {}
+for (let at = 0; at < 400; at++) await store.remember("/p/same-" + at + ".md", ${JSON.stringify(title)} + at, at);`);
+  const results = await Promise.all([write("A long title of the first session ".repeat(8)), write("B")]);
+  assert.deepEqual(results.map((one) => one.code), [0, 0]);
+  const { Store } = await import("../pi/sidecar/store.ts");
+  const read = await new Store(folder).read();
+  assert.equal(read.length, 400);
+  for (const one of read) assert.match(one.title, /^((A long title of the first session ){8}|B)\d+$/);
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test("S1: a reader in a different process finds the complete record during each write, and a reader with the file open keeps the old record", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
+  const { Store, entryFileOf } = await import("../pi/sidecar/store.ts");
+  const store = new Store(folder);
+  await store.remember("/p/shared.md", "First", 1);
+  const writer = storeProcess(folder, `for (let at = 0; at < 300; at++) await store.remember("/p/shared.md", at % 2 ? "x".repeat(300) : "y", at);`);
+  const reader = storeProcess(folder, `let misses = 0;
+for (let at = 0; at < 300; at++) if (!(await store.read()).some((one) => one.path === "/p/shared.md")) misses++;
+console.log(misses);`);
+  const [written, read] = await Promise.all([writer, reader]);
+  assert.equal(written.code, 0);
+  assert.equal(read.out.trim(), "0");
+  // A reader that has the file open: the rename puts a new file in the place, and the open file keeps the old record.
+  const fd = openSync(join(folder, entryFileOf("/p/shared.md")), "r");
+  try {
+    await store.remember("/p/shared.md", "New", 9);
+    const buffer = Buffer.alloc(1000);
+    const old = JSON.parse(buffer.toString("utf8", 0, readSync(fd, buffer, 0, 1000, 0)));
+    assert.equal(old.path, "/p/shared.md");
+    assert.notEqual(old.title, "New");
+  } finally {
+    closeSync(fd);
+  }
+  assert.deepEqual((await store.read()).map(({ title }) => title), ["New"]);
+  assert.deepEqual(readdirSync(folder).filter((name) => !name.endsWith(".json")), []);
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test("S8: the store reads at most READS files at the same time, and an error of the system is not a gone file", async () => {
+  const { eachLimited, READS, Store } = await import("../pi/sidecar/store.ts");
+  let now = 0;
+  let most = 0;
+  await eachLimited(Array.from({ length: 100 }, (_, at) => at), READS, async () => {
+    most = Math.max(most, ++now);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    now--;
+  });
+  assert.equal(most, READS);
+  const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
+  const store = new Store(folder);
+  await store.remember("/p/a.md", "A", 1);
+  chmodSync(join(folder, readdirSync(folder)[0] as string), 0o000);
+  try {
+    await assert.rejects(store.read(), { code: "EACCES" });
+  } finally {
+    chmodSync(join(folder, readdirSync(folder)[0] as string), 0o644);
+  }
+  rmSync(folder, { recursive: true, force: true });
 });
