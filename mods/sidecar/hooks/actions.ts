@@ -102,12 +102,17 @@ export async function readInView($: EngineInterface) {
   await rereadDocument($, await readShown($))
 }
 
+// The entry of the pane in `$.ui.panes()`, or undefined while the pane is closed.
+export async function paneEntryOf($: EngineInterface) {
+  return (await $.ui.panes()).find(one => one.id === PANE)
+}
+
 // The documents show in the band above the prompt while the pane has no seat: the pane is closed, it waits for room, or
 // Claude Code moved it above the prompt of a narrow fullscreen terminal (the mod then seats it again). A pane behind the
 // pane of another mod has its seat.
 export async function isInBand($: EngineInterface) {
   if ((await readDocs($)).length === 0) return false
-  const entry = (await $.ui.panes()).find(one => one.id === PANE)
+  const entry = await paneEntryOf($)
   return !entry || !entry.isPlaced || drawn.isInline
 }
 

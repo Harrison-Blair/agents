@@ -5,10 +5,12 @@ import {
   band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, changeTarget, tops,
 } from './state'
 import { choose, close, closeUnasked, followTarget, isSelectorInView, pick, reseat, select, shownRows } from './actions'
-import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
+import { drag, endPress, key, openFirst, placeNow, pressTab, takeKeys } from './focus'
 import { documentParts, planTableOf, TABLE_HEADER } from './list'
 import { LABELS } from './replies'
 import type { Row } from './list'
+import { markOf, rowCells } from './table'
+import type { RowStyle } from './table'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
 
@@ -26,9 +28,7 @@ type Post = { rows?: unknown; top?: unknown; first?: unknown; press?: unknown; p
 async function pickPost($: EngineInterface, path: string) {
   await takeKeys($)
   await choose($, path)
-  if ((await placeNow($)) === 'tabs') await markInView($)
-  keys.isMarkShown = false
-  keys.isClickTaking = false
+  await endPress($, true)
 }
 
 // The tab row: the bar moved the row, a drag moved a tab, or a press on a part of a tab.
@@ -208,66 +208,17 @@ function stopOf({ Button, Client }: Elements['terminal'], isFull: boolean, name:
   )
 }
 
-// The blank cells between the values of a row of the plan table: a Text of spaces with a color, as in the band. Claude
-// Code moves the cursor over spaces with no style, and a terminal such as herdr then draws the strikethrough of the text
-// before them over those cells. A space with a color is drawn, and the strikethrough ends before it.
-const GAP = 'subtle'
-
-// The blank cells that a growing Box leaves after a value, at most `count`, on 1 line.
-function blankOf({ Box, Text }: Elements['terminal'], count: number) {
-  return (
-    <Box key="blank" flexGrow={1} width={0} height={1} overflow="hidden">
-      <Text color={GAP}>{' '.repeat(count)}</Text>
-    </Box>
-  )
-}
-
-type Style = { color?: 'success' | 'warning'; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
-
-// A line of the plan table in the columns of the band: the mark, the task, the agent, and the model. 1 cell is before
-// the agent column and before the model column. A value that is too long ends with …. The style is only on the values.
-function tableLineOf(els: Elements['terminal'], key: string, mark: RenderElement, values: [string, string, string], style: Style, widths: { agent: number; model: number }, width: number) {
-  const { Box, Text } = els
-  const [text, agent, model] = values
-  const column = (name: string, value: string, columns: number) =>
-    columns === 0 ? null : (
-      <Box key={name} flexShrink={0} width={columns + 1}>
-        <Text color={GAP}> </Text>
-        <Text wrap="truncate" {...style}>{value}</Text>
-        {blankOf(els, columns)}
-      </Box>
-    )
-  return (
-    <Box key={key} width={width}>
-      {mark}
-      <Box key="text" flexGrow={1} width={0}>
-        <Text wrap="truncate" {...style}>{text}</Text>
-        {blankOf(els, width)}
-      </Box>
-      {column('agent', agent, widths.agent)}
-      {column('model', model, widths.model)}
-    </Box>
-  )
-}
-
-// The plan table: a dim header row, then one row for each task line, with the marks and styles of the band. The widths
-// of the columns come from all rows, with the cap of the band: half of the width of the table.
+// The plan table: a dim header row, then one row for each task line, with the marks and styles of the band
+// (`rowCells` of table.tsx). The widths of the columns come from all rows, with the cap of the band: half of the width
+// of the table.
 function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
-  const { Text } = els
+  const { Box, Text } = els
   const { widths, lines } = planTableOf(rows, width)
-  const header = tableLineOf(els, 'header', <Text key="mark">{'  '}</Text>, TABLE_HEADER, { dimColor: true }, widths, width)
+  const line = (key: string, mark: RenderElement, values: [string, string, string], style: RowStyle) =>
+    <Box key={key} width={width}>{rowCells(els, mark, values, style, widths, width)}</Box>
   return [
-    header,
-    ...lines.map(({ indent, glyph, style, values }, at) => {
-      const { color, bold } = style
-      const mark = (
-        <Text key="mark" bold={bold}>
-          {indent}
-          <Text color={color} bold={bold}>{glyph}</Text>{' '}
-        </Text>
-      )
-      return tableLineOf(els, `task ${at}`, mark, values, style, widths, width)
-    }),
+    line('header', <Text key="mark">{'  '}</Text>, TABLE_HEADER, { dimColor: true }),
+    ...lines.map(({ indent, glyph, style, values }, at) => line(`task ${at}`, markOf(els, indent, glyph, style), values, style)),
   ]
 }
 

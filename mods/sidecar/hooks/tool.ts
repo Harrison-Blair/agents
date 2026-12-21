@@ -9,29 +9,27 @@ import {
 import type { BandState, Input } from './replies'
 import { changeTarget, drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, tops, updateDocs } from './state'
 import { changeList } from './store'
-import { close, isInBand, moveTab, openPane, putInView, select } from './actions'
+import { close, isInBand, moveTab, openPane, paneEntryOf, putInView, select } from './actions'
 import { placeNow } from './focus'
 
 // The tools of the sidecar part: the glue between Claude Code and the tool contract of `replies.ts`, and the actions of
 // the tool `tabs`.
 
-export { bandNote, placeIn }
-export type { BandState, Input }
-
 // Each open of a pane sets its seat anew, so an open that Claude asks for takes a full window away. The pane that is on
 // the screen needs no open.
 export async function isOnScreen($: EngineInterface) {
-  return (await $.ui.panes()).some(one => one.id === PANE && one.isPlaced)
+  return (await paneEntryOf($))?.isPlaced === true
 }
 
 // The state of the pane as the person sees it, from the entry of `$.ui.panes()`.
 export async function paneNote($: EngineInterface) {
-  return paneNoteOf((await $.ui.panes()).find(one => one.id === PANE))
+  return paneNoteOf(await paneEntryOf($))
 }
 
-// The reply note of a tool action: the note of the band while the documents show in the band, else the note of the pane.
-async function placeNote($: EngineInterface, band: BandState) {
-  return (await isInBand($)) ? bandNote(band) : paneNote($)
+// The reply note of a tool action: the note of the band while the documents show in the band (`inBand`), else the note
+// of the pane. `band` gives the state of the band.
+export async function areaNote($: EngineInterface, inBand: boolean, band: () => Promise<BandState>) {
+  return inBand ? bandNote(await band()) : paneNote($)
 }
 
 // The keys of the call that Claude Code puts beside the input of the tool.
@@ -71,7 +69,7 @@ async function renameByTool($: EngineInterface, { path, title }: Input) {
 async function moveByTool($: EngineInterface, { path, position }: Input, band: () => Promise<BandState>) {
   await moveTab($, path, position - 1, at => at >= 0)
   if (!(await readPicking($))) putInView($, await readShown($))
-  return moveReply(path, position, await placeNote($, await band()))
+  return moveReply(path, position, await areaNote($, await isInBand($), band))
 }
 
 async function viewByTool($: EngineInterface, input: Input, band: () => Promise<BandState>) {
@@ -98,7 +96,7 @@ async function viewByTool($: EngineInterface, input: Input, band: () => Promise<
 // `open_pane`: an open of a pane that Claude Code holds neither places it nor brings it to the front: only the person
 // does. So only a closed pane gets an open.
 async function openPaneByTool($: EngineInterface) {
-  if (!(await $.ui.panes()).some(one => one.id === PANE)) await openPane($, false)
+  if (!(await paneEntryOf($))) await openPane($, false)
   return openPaneReply(await paneNote($))
 }
 

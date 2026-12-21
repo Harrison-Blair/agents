@@ -2,12 +2,12 @@ import type { Register } from 'claude-code'
 import { bandState, drawBand, loadBand, registerBand, showDocument, startBand } from './band'
 import { isPlan, planTasks } from './list'
 import { documentFolderOf, firstOf, isDocument, isOneLine, scrollStep, shownIn, tabRowsOf } from './helpers'
-import { showFileError, SIDECAR_COMMAND, showInputError, showReply, tasksNote, toolError } from './replies'
+import { placeIn, showFileError, SIDECAR_COMMAND, showInputError, showReply, tasksNote, toolError } from './replies'
+import type { Input } from './replies'
 import { band, drawn, keys, moveView, PANE, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
 import { isInBand, openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
-import { bandNote, isOnScreen, keepTarget, paneNote, placeIn, registerTools, RESERVED, runAction, wrongInput } from './tool'
-import type { Input } from './tool'
+import { areaNote, isOnScreen, keepTarget, registerTools, RESERVED, runAction, wrongInput } from './tool'
 import { drawPane, message } from './pane'
 import { bandDocuments, endBandDraw, endBandTarget, startBandDraw } from './inband'
 
@@ -76,8 +76,7 @@ export const register: Register = on => {
     const inBand = await isInBand($)
     await showDocument($, inBand)
     const plan = isPlan(title) ? tasksNote(planTasks(shownText), 'sidecar:tasks') : ''
-    const note = inBand ? bandNote(await bandState($)) : await paneNote($)
-    return { result: showReply(title, at, inBand, note, plan) }
+    return { result: showReply(title, at, inBand, await areaNote($, inBand, () => bandState($)), plan) }
   })
 
   on('tool.run', { tool: 'mcp__sidecar__tabs' }, async ($, e) => {
