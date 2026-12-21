@@ -132,6 +132,14 @@ function missing(toolName: string, slot: string): never {
 
 function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers | undefined): ToolRenderers {
   const ownShell = stock?.renderShell === "self";
+  // The stock call component, or undefined when the stock call renderer throws (partial arguments), as Pi does.
+  const stockCall = (args: unknown, theme: Theme, context: Context, kept: Kept): Component | undefined => {
+    try {
+      return stock!.renderCall!(args as never, theme, { ...context, lastComponent: kept.call });
+    } catch {
+      return undefined;
+    }
+  };
   return {
     renderShell: "self",
     renderCall(args, theme, context) {
@@ -144,7 +152,7 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
       kept.text = undefined;
       if (draw.kind === "line" || draw.kind === "none") {
         // The stock call renderer draws also while the row is folded: a timed renderer starts its clock here.
-        if (stock?.renderCall) kept.call = stock.renderCall(args, theme, { ...context, lastComponent: kept.call });
+        if (stock?.renderCall) kept.call = stockCall(args, theme, context, kept);
         return draw.kind === "line" ? new Text(theme.fg("dim", draw.text), context.outputPad, 0) : new Container();
       }
       if (stock === undefined) {
@@ -155,10 +163,8 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
         kept.text = new Text(kept.header, context.outputPad, 1, background(theme, context));
         return kept.text;
       }
-      const call = stock.renderCall
-        ? stock.renderCall(args, theme, { ...context, lastComponent: kept.call })
-        : fallbackCall(toolName, args, theme, context.expanded);
-      kept.call = call;
+      kept.call = stock.renderCall ? stockCall(args, theme, context, kept) : undefined;
+      const call = kept.call ?? fallbackCall(toolName, args, theme, context.expanded);
       if (ownShell) return call;
       // The result renderer adds its component to this Box, as Pi's default shell holds both.
       kept.box = new Box(context.outputPad, 1, background(theme, context));

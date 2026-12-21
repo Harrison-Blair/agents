@@ -176,10 +176,11 @@ export class Runs {
    */
   recompute(visible: ReadonlySet<string> = new Set()): string[] {
     const items = this.items().map((item): Item => (item.kind === "call" && visible.has(item.id) ? { kind: "visible" } : item));
-    const next = layout(this.harness, items);
+    const firsts = new Map<string, string>();
+    const next = layout(this.harness, items, firsts);
     const changed = [...new Set([...this.draws.keys(), ...next.keys()])].filter((id) => keyOf(this.draws.get(id)) !== keyOf(next.get(id)));
     this.draws = next;
-    this.firsts = new Map(runsOf(items.filter((item) => hasRow(this.harness, item))).flatMap((run) => run.map((id) => [id, run[0]!] as const)));
+    this.firsts = firsts;
     return changed;
   }
 }
@@ -203,9 +204,9 @@ export function runsOf(items: readonly Item[]): string[][] {
  * What the row of each call draws while quiet mode is on and the row is folded:
  * the first call of a run draws the count line of the run, each other call of
  * the run draws nothing, a question draws as stock, and a call without a row of
- * its own (NO_ROW) draws nothing and is not in a run.
+ * its own (NO_ROW) draws nothing and is not in a run. `firsts` gets the first call of the run of each call in a run.
  */
-export function layout(harness: Harness, items: readonly Item[]): Map<string, Draw> {
+export function layout(harness: Harness, items: readonly Item[], firsts?: Map<string, string>): Map<string, Draw> {
   const calls = new Map<string, { id: string; tool: string; input?: unknown }>();
   const draws = new Map<string, Draw>();
   const rows: Item[] = [];
@@ -221,7 +222,10 @@ export function layout(harness: Harness, items: readonly Item[]): Map<string, Dr
   }
   for (const run of runsOf(rows)) {
     const text = countLine(harness, run.map((id) => calls.get(id)!));
-    run.forEach((id, index) => draws.set(id, index === 0 ? { kind: "line", text } : { kind: "none" }));
+    run.forEach((id, index) => {
+      draws.set(id, index === 0 ? { kind: "line", text } : { kind: "none" });
+      firsts?.set(id, run[0]!);
+    });
   }
   return draws;
 }
