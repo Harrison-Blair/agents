@@ -5,19 +5,20 @@
 // creates the row. A live row that draws as stock copies the shell of Pi 1.10.0
 // (modes/interactive/components/tool-execution.js): a Box with the background of the row state and the
 // outputPad padding around the call and the result, or for a tool without a definition one Text.
-// A secondary render (the HTML export, see Tracker) draws the stock renderers as they are.
+// A row of the HTML export, and a row that lost its call (see Tracker), draws the stock renderers as they are.
 import type { ExtensionAPI, ToolRenderers, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, type Component, Container, getCapabilities, getImageDimensions, imageFallback, Text } from "@earendil-works/pi-tui";
 import { isQuestion } from "../../mods/quiet/hooks/rules.ts";
-import { readQuiet, Tracker, writeQuiet } from "./logic.ts";
+import { compactedEntries, readQuiet, Tracker, writeQuiet } from "./logic.ts";
 
 type Context = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 type Result = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
 
 // The components of the live row, kept in the row state under this key.
 const KEY = "quiet";
-type Kept = { call?: Component; result?: Component; box?: Box; text?: Text; header?: string };
+// partial: the stock result renderer has a partial result, so it waits for the final result to stop its timer.
+type Kept = { call?: Component; result?: Component; partial?: boolean; box?: Box; text?: Text; header?: string };
 
 const keptOf = (context: Context): Kept => {
   const state = context.state as Record<string, Kept>;
@@ -28,7 +29,34 @@ const PREVIEW_LINES = 10;
 const COLLAPSED_ARGS_CHARS = 100;
 
 // Pi does not export these helpers of Pi 1.10.0; the copies match them.
-// stripAnsi of utils/ansi.js (derived from ansi-regex and strip-ansi, MIT, Sindre Sorhus).
+// stripAnsi of utils/ansi.js. The notice of that file:
+/*
+ * Portions of this file are derived from:
+ * - ansi-regex (https://github.com/chalk/ansi-regex)
+ * - strip-ansi (https://github.com/chalk/strip-ansi)
+ *
+ * MIT License
+ *
+ * Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
 const ST = "(?:\\u0007|\\u001B\\u005C|\\u009C)";
 const OSC_START = "\\u001B\\]";
 const CSI_START = "(?:(?:\\u001B\\[|\\u009B)[<=>]|[\\u001B\\u009B][[\\]()#;?]*)(?:\\d{1,4}(?:[;:]\\d{0,4})*)?";
@@ -96,8 +124,8 @@ function background(theme: Theme, context: Context): (text: string) => string {
   return (text) => theme.bg(color, text);
 }
 
-// A secondary render draws the stock renderers as they are. Without a stock renderer it throws, so Pi uses its own
-// fallback, as for a tool without that renderer.
+// A row of the export or a row that lost its call draws the stock renderers as they are. Without a stock renderer
+// it throws, so Pi uses its own fallback, as for a tool without that renderer.
 function missing(toolName: string, slot: string): never {
   throw new Error(`${toolName} has no ${slot} renderer`);
 }
@@ -107,15 +135,18 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
   return {
     renderShell: "self",
     renderCall(args, theme, context) {
-      if (!tracker.claim(context.state, context.toolCallId, context.invalidate)) {
+      if (!tracker.claim(context.state, context.toolCallId, context)) {
         return stock?.renderCall ? stock.renderCall(args, theme, context) : missing(toolName, "call");
       }
       const draw = tracker.row(context.state, context.toolCallId, toolName, args, context.expanded, context.invalidate);
       const kept = keptOf(context);
       kept.box = undefined;
       kept.text = undefined;
-      if (draw.kind === "line") return new Text(theme.fg("dim", draw.text), context.outputPad, 0);
-      if (draw.kind === "none") return new Container();
+      if (draw.kind === "line" || draw.kind === "none") {
+        // The stock call renderer draws also while the row is folded: a timed renderer starts its clock here.
+        if (stock?.renderCall) kept.call = stock.renderCall(args, theme, { ...context, lastComponent: kept.call });
+        return draw.kind === "line" ? new Text(theme.fg("dim", draw.text), context.outputPad, 0) : new Container();
+      }
       if (stock === undefined) {
         // formatToolExecution of tool-execution.js: a tool without a definition draws its name, its arguments
         // as JSON and its output in one Text. The result renderer adds the output.
@@ -140,9 +171,10 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
       }
       const kept = keptOf(context);
       if (!tracker.showsResult(context.toolCallId)) {
-        // A stock renderer that drew this row before gets the final result too, so it stops its timer.
-        if (kept.result !== undefined && !options.isPartial && stock?.renderResult) {
+        // A stock renderer that has a partial result gets the final result too, so it stops its timer.
+        if (kept.partial && !options.isPartial && stock?.renderResult) {
           kept.result = stock.renderResult(result, options, theme, { ...context, lastComponent: kept.result });
+          kept.partial = false;
         }
         return new Container();
       }
@@ -155,6 +187,7 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
         ? stock.renderResult(result, options, theme, { ...context, lastComponent: kept.result })
         : fallbackResult(result, theme, context);
       kept.result = component;
+      kept.partial = stock?.renderResult !== undefined && options.isPartial;
       if (ownShell) return component ?? new Container();
       if (component) kept.box?.addChild(component);
       return new Container();
@@ -181,12 +214,12 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  const reset = (_event: unknown, ctx: { sessionManager: { buildContextEntries(): unknown[] } }) => {
-    tracker.reset(ctx.sessionManager.buildContextEntries() as Parameters<Tracker["reset"]>[0]);
-  };
+  type Ctx = { sessionManager: { buildContextEntries(): unknown[] } };
+  const entriesOf = (ctx: Ctx) => ctx.sessionManager.buildContextEntries() as Parameters<Tracker["reset"]>[0];
+  const reset = (_event: unknown, ctx: Ctx) => tracker.reset(entriesOf(ctx));
   pi.on("session_start", reset);
   pi.on("session_tree", reset);
-  pi.on("session_compact", reset);
+  pi.on("session_compact", (_event, ctx) => tracker.reset(compactedEntries(entriesOf(ctx))));
   pi.on("message_update", (event) => tracker.messageUpdate(event.message));
   pi.on("message_end", (event) => tracker.messageEnd(event.message));
   pi.on("tool_execution_start", (event) => tracker.toolStart(event));

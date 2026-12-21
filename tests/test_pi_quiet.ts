@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { layout, Runs } from "../mods/quiet/hooks/rules.ts";
 import { CASES, RUNS_CASES } from "../mods/quiet/tests/cases.ts";
-import { itemsOfEntries, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
+import { compactedEntries, itemsOfEntries, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
 
 // ---- Shared cases (also run by mods/quiet/tests/rules.test.ts) ----
 
@@ -26,6 +26,7 @@ for (const c of RUNS_CASES) {
       assert.deepEqual(runs.recompute(new Set(step.visible)).sort(), step.changed);
       const draws = runs.items().flatMap((item) => (item.kind === "call" && runs.draw(item.id) ? [[item.id, runs.draw(item.id)]] : []));
       assert.deepEqual(Object.fromEntries(draws), step.draws);
+      if (step.firsts) assert.deepEqual(Object.fromEntries(runs.items().flatMap((item) => (item.kind === "call" && runs.first(item.id) ? [[item.id, runs.first(item.id)]] : []))), step.firsts);
     }
   });
 }
@@ -40,15 +41,20 @@ const entries = (...messages: PiMessage[]) => messages.map((message) => ({ type:
 
 // A screen of tool rows: each row has its own state object and asks the tracker as Pi's call renderer does.
 // It counts its invalidations. "secondary" is a render that the tracker does not own.
+// The flags of Pi 1.10.0: a row of the screen renders first with executionStarted and argsComplete false,
+// then (after its tool starts) with both true. A row of the HTML export always renders with both true.
+type Kind = "screen" | "export";
 function screen(tracker: Tracker) {
-  const rows = new Map<string, { id: string; tool: string; state: object; expanded: boolean; invalidations: number; draw: string }>();
+  const rows = new Map<string, { id: string; tool: string; state: object; kind: Kind; renders: number; expanded: boolean; invalidations: number; draw: string }>();
   const draw = (name: string) => {
     const row = rows.get(name)!;
     const invalidate = () => {
       row.invalidations += 1;
       draw(name);
     };
-    if (!tracker.claim(row.state, row.id, invalidate)) {
+    const started = row.kind === "export" || row.renders > 0;
+    row.renders += 1;
+    if (!tracker.claim(row.state, row.id, { executionStarted: started, argsComplete: started })) {
       row.draw = "secondary";
       return;
     }
@@ -58,8 +64,8 @@ function screen(tracker: Tracker) {
   };
   return {
     // A row of Pi for a call; name tells two rows of one call apart (a rebuild, an export).
-    add(id: string, tool: string, name = id) {
-      rows.set(name, { id, tool, state: {}, expanded: false, invalidations: 0, draw: "" });
+    add(id: string, tool: string, name = id, kind: Kind = "screen") {
+      rows.set(name, { id, tool, state: {}, kind, renders: 0, expanded: false, invalidations: 0, draw: "" });
       draw(name);
     },
     expand(name: string, expanded: boolean) {
@@ -197,16 +203,16 @@ test("R11: the fold of the run wins over a click on a later row; ctrl+o still sh
   assert.deepEqual(rows.draws(), { r1: "stock", r2: "stock" });
 });
 
-test("A render with another state object for a known call is secondary and changes nothing (the HTML export)", () => {
+test("A row of the HTML export draws as stock and changes nothing", () => {
   const tracker = new Tracker(true);
   tracker.reset(entries(user("go"), assistant(call("g1", "grep"), call("b1", "bash"))));
   const rows = screen(tracker);
   rows.add("g1", "grep");
   rows.add("b1", "bash");
   // The export renders each call with a state object of its own, and the result with expanded: true.
-  rows.add("g1", "grep", "export g1");
+  rows.add("g1", "grep", "export g1", "export");
   rows.expand("export g1", true);
-  rows.add("b1", "bash", "export b1");
+  rows.add("b1", "bash", "export b1", "export");
   assert.deepEqual(rows.draws(), { g1: "Ran 1 command, searched 1 time", b1: "none", "export g1": "secondary", "export b1": "secondary" });
   tracker.setQuiet(false);
   assert.deepEqual(rows.draws("g1", "b1"), { g1: "stock", b1: "stock" });
@@ -231,24 +237,69 @@ test("After /tree, rows of the old branch stop counting, also when one of them d
   assert.deepEqual(rows.draws("r1"), { r1: "Read 1 file" });
 });
 
-test("A row that Pi rebuilt before the session event takes its call over at the event", () => {
+test("The export of a call that the branch does not hold draws as stock and does not count", () => {
   const tracker = new Tracker(true);
-  const session = entries(user("go"), assistant(call("b1", "bash"), call("b2", "bash")));
-  tracker.reset(session);
+  tracker.reset(entries(user("go"), assistant(call("b1", "bash"))));
+  const rows = screen(tracker);
+  rows.add("b1", "bash");
+  // Pi exports every entry of the session, also the calls of another branch.
+  rows.add("x1", "structured_output", "export x1", "export");
+  rows.expand("export x1", true);
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command", "export x1": "secondary" });
+  tracker.messageUpdate(assistant(said("Now one read."), call("r1", "read", { path: "a" })));
+  rows.add("r1", "read");
+  assert.deepEqual(rows.draws("b1", "r1"), { b1: "Ran 1 command", r1: "Read 1 file" });
+});
+
+test("A new row of the screen for a known call takes the call over (a rebuild, also one without an event)", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("b1", "bash"), call("b2", "bash"))));
   const rows = screen(tracker);
   rows.add("b1", "bash");
   rows.add("b2", "bash");
+  // A notice setting rebuilds the chat with no session event.
   rows.add("b1", "bash", "rebuilt b1");
   rows.add("b2", "bash", "rebuilt b2");
-  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "secondary", "rebuilt b2": "secondary" });
-  tracker.reset(session);
-  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "Ran 2 commands", "rebuilt b2": "none" });
+  rows.render("b1");
+  assert.deepEqual(rows.draws(), { b1: "secondary", b2: "none", "rebuilt b1": "Ran 2 commands", "rebuilt b2": "none" });
+  rows.expand("rebuilt b1", true);
+  rows.expand("rebuilt b2", true);
+  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "stock", "rebuilt b2": "stock" });
+  rows.expand("rebuilt b1", false);
+  rows.expand("rebuilt b2", false);
   tracker.setQuiet(false);
   assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "stock", "rebuilt b2": "stock" });
-  // A row that Pi builds after the session event takes its call over too.
-  tracker.reset(session);
+  tracker.setQuiet(true);
+  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "Ran 2 commands", "rebuilt b2": "none" });
+});
+
+test("After /tree to a shorter run, the rebuilt rows count it, and ctrl+o shows each row", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("b1", "bash"), call("b2", "bash"), call("b3", "bash"))));
+  const rows = screen(tracker);
+  for (const id of ["b1", "b2", "b3"]) rows.add(id, "bash");
+  // The reset changes the count: the old first row draws again at once, before Pi rebuilds the chat.
+  tracker.reset(entries(user("go"), assistant(call("b1", "bash"), call("b2", "bash"))));
+  assert.equal(rows.invalidations("b1"), 1);
   rows.add("b1", "bash", "new b1");
-  assert.deepEqual(rows.draws("new b1"), { "new b1": "stock" });
+  rows.add("b2", "bash", "new b2");
+  assert.deepEqual(rows.draws("new b1", "new b2"), { "new b1": "Ran 2 commands", "new b2": "none" });
+  rows.expand("new b1", true);
+  rows.expand("new b2", true);
+  assert.deepEqual(rows.draws("new b1", "new b2"), { "new b1": "stock", "new b2": "stock" });
+});
+
+test("After a compaction, the summary ends the run of the rows that the compaction keeps", () => {
+  const tracker = new Tracker(true);
+  const kept = entries(user("go"), assistant(call("b1", "bash")), { role: "toolResult", content: [] });
+  tracker.reset(compactedEntries([{ type: "compaction" }, ...kept]));
+  const rows = screen(tracker);
+  rows.add("b1", "bash");
+  tracker.messageUpdate(assistant(call("r1", "read", { path: "a" })));
+  rows.add("r1", "read");
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command", r1: "Read 1 file" });
+  // Other entries keep their order.
+  assert.deepEqual(compactedEntries(kept), kept);
 });
 
 test("A question draws as stock and ends the run", () => {

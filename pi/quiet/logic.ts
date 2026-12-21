@@ -2,7 +2,7 @@
 // index.ts connects the tracker to the session events and to the tool rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Draw, type Item, Runs } from "../../mods/quiet/hooks/rules.ts";
+import { type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.ts";
 
 
 // The parts of Pi's messages and entries that the tracker reads.
@@ -36,6 +36,14 @@ export function itemsOfMessage(message: PiMessage): Item[] {
   }
 }
 
+/**
+ * The entries in the order of the screen after a compaction (session_compact). The model context starts with
+ * the summary, but Pi draws the summary below the rows that the compaction keeps.
+ */
+export function compactedEntries(entries: readonly PiEntry[]): PiEntry[] {
+  return entries[0]?.type === "compaction" ? [...entries.slice(1), entries[0]] : [...entries];
+}
+
 /** The rows of the entries that Pi draws for a session (sessionManager.buildContextEntries()). */
 export function itemsOfEntries(entries: readonly PiEntry[]): Item[] {
   const items: Item[] = [];
@@ -50,18 +58,20 @@ export function itemsOfEntries(entries: readonly PiEntry[]): Item[] {
 // A live row on the screen: the row state object of Pi (context.state) is its key.
 type Row = { id: string; invalidate: () => void; expanded: boolean; shown?: string };
 
-const key = (draw: Draw) => (draw.kind === "line" ? `line:${draw.text}` : draw.kind);
+/** The flags of a render context that tell a row of the screen from a row of the HTML export. */
+export type RenderFlags = { executionStarted: boolean; argsComplete: boolean };
 
 /**
  * The runs of the session and the tool rows on the screen. Each tool row asks the
  * tracker what to draw; when an answer changes (a run grows, a toggle, a click),
  * the tracker calls the invalidate function of that row.
  *
- * Pi gives each live row one state object (context.state) for all its renders. The
- * tracker owns a row through the state object of the first render it sees for that call
- * id. A render with another state object for a known id is a secondary render (the HTML
- * export): it draws as stock and does not change the tracker. After a session event, a
- * rebuilt row with a new state object takes the row over.
+ * Pi gives each row one state object (context.state) for all its renders. The tracker
+ * reads the flags of the first render of each new state object. Pi 1.10.0 creates a row
+ * of the screen with executionStarted and argsComplete false, and renders a row of the
+ * HTML export with both true. A new row of the screen owns its call, also when another
+ * row owned it before (Pi rebuilds the chat with new rows). A row of the export, and a
+ * row that lost its call, draw as stock and do not change the tracker.
  */
 export class Tracker {
   quiet: boolean;
@@ -70,11 +80,8 @@ export class Tracker {
   private runs = new Runs("pi");
   private rows = new Map<object, Row>();
   private owners = new Map<string, object>();
-  // Ids whose row the next render with a new state object takes over (after a session event).
-  private open = new Set<string>();
-  // Secondary renders by state object, to wake a rebuilt row after a session event.
-  private others = new Map<object, { id: string; invalidate: () => void }>();
-  private retired = new WeakSet<object>();
+  // State objects of export rows and of rows that lost their call.
+  private others = new WeakSet<object>();
 
   constructor(quiet = false) {
     this.quiet = quiet;
@@ -90,19 +97,9 @@ export class Tracker {
     this.runs.clearPending();
     const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
     for (const [id, state] of [...this.owners]) {
-      if (ids.has(id)) {
-        this.open.add(id);
-        continue;
-      }
-      this.owners.delete(id);
-      this.rows.delete(state);
-      this.retired.add(state);
+      if (!ids.has(id)) this.retire(id, state);
     }
-    const others = [...this.others.values()].filter((other) => ids.has(other.id)).reverse();
-    this.others.clear();
     this.update();
-    // A row that Pi rebuilt before the event renders again and takes its id over.
-    for (const other of others) other.invalidate();
   }
 
   /** An assistant message streams: its text and its tool calls so far. */
@@ -121,7 +118,7 @@ export class Tracker {
   /** A tool starts. A call that another tool made (a codemode script) has no row of its own. */
   toolStart(event: ToolStart): void {
     if (event.parentToolCallId !== undefined) return;
-    if (this.runs.has(event.toolCallId)) return;
+    if (this.runs.draw(event.toolCallId) !== undefined) return;
     this.runs.add({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
     this.update();
   }
@@ -131,30 +128,31 @@ export class Tracker {
     this.update();
   }
 
-  /** True when the render belongs to the live row of the call; false for a secondary render. */
-  claim(state: object, id: string, invalidate: () => void): boolean {
-    if (this.retired.has(state)) return false;
+  /**
+   * True when the render belongs to the row of the call on the screen; false for a row of the export
+   * and for a row that lost its call. `flags` matter only at the first render of a state object.
+   */
+  claim(state: object, id: string, flags: RenderFlags): boolean {
+    if (this.owners.get(id) === state) return true;
+    if (this.others.has(state)) return false;
+    if (flags.executionStarted && flags.argsComplete) {
+      this.others.add(state);
+      return false;
+    }
     const owner = this.owners.get(id);
-    if (owner === state) {
-      this.open.delete(id);
-      return true;
-    }
-    if (owner === undefined || this.open.has(id)) {
-      if (owner !== undefined) {
-        this.rows.delete(owner);
-        this.retired.add(owner);
-      }
-      this.owners.set(id, state);
-      this.open.delete(id);
-      this.others.delete(state);
-      return true;
-    }
-    this.others.set(state, { id, invalidate });
-    return false;
+    if (owner !== undefined) this.retire(id, owner);
+    this.owners.set(id, state);
+    return true;
   }
 
   owns(state: object, id: string): boolean {
     return this.owners.get(id) === state;
+  }
+
+  private retire(id: string, state: object): void {
+    this.owners.delete(id);
+    this.rows.delete(state);
+    this.others.add(state);
   }
 
   /**
@@ -173,7 +171,7 @@ export class Tracker {
       this.update(state);
     }
     const draw = this.drawOf(id);
-    this.rows.get(state)!.shown = key(draw);
+    this.rows.get(state)!.shown = keyOf(draw);
     return draw;
   }
 
@@ -204,7 +202,7 @@ export class Tracker {
     this.runs.recompute();
     for (const [state, row] of [...this.rows]) {
       if (state === asking) continue;
-      const draw = key(this.drawOf(row.id));
+      const draw = keyOf(this.drawOf(row.id));
       if (row.shown === undefined || row.shown === draw) continue;
       row.shown = draw;
       row.invalidate();

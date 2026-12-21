@@ -19,6 +19,7 @@ for (const c of RUNS_CASES) {
       for (const item of step.add ?? []) runs.add(item)
       expect(runs.recompute(new Set(step.visible)).sort()).toEqual(step.changed)
       expect(Object.fromEntries(runs.items().flatMap(item => (item.kind === 'call' && runs.draw(item.id) ? [[item.id, runs.draw(item.id)]] : [])))).toEqual(step.draws)
+      if (step.firsts) expect(Object.fromEntries(runs.items().flatMap(item => (item.kind === 'call' && runs.first(item.id) ? [[item.id, runs.first(item.id)]] : [])))).toEqual(step.firsts)
     }
   })
 }

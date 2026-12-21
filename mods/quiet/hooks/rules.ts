@@ -113,7 +113,10 @@ export function countLine(harness: Harness, calls: ReadonlyArray<{ id: string; t
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.text}` : draw.kind);
+/** A key of a drawing: two drawings with one key draw the same. */
+export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.text}` : draw.kind);
+// A call without a row of its own (NO_ROW) is not in a run.
+const hasRow = (harness: Harness, item: Item) => item.kind !== "call" || !NO_ROW[harness].has(item.tool);
 const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
 
 /**
@@ -151,10 +154,6 @@ export class Runs {
     return this.pending.flatMap((item) => (item.kind === "call" ? [item] : []));
   }
 
-  has(id: string): boolean {
-    return callIds(this.items()).has(id);
-  }
-
   /** Every row in the order of the screen. */
   items(): Item[] {
     const ids = callIds(this.stored);
@@ -180,7 +179,7 @@ export class Runs {
     const next = layout(this.harness, items);
     const changed = [...new Set([...this.draws.keys(), ...next.keys()])].filter((id) => keyOf(this.draws.get(id)) !== keyOf(next.get(id)));
     this.draws = next;
-    this.firsts = new Map(runsOf(items).flatMap((run) => run.map((id) => [id, run[0]!] as const)));
+    this.firsts = new Map(runsOf(items.filter((item) => hasRow(this.harness, item))).flatMap((run) => run.map((id) => [id, run[0]!] as const)));
     return changed;
   }
 }
@@ -211,8 +210,8 @@ export function layout(harness: Harness, items: readonly Item[]): Map<string, Dr
   const draws = new Map<string, Draw>();
   const rows: Item[] = [];
   for (const item of items) {
-    if (item.kind === "call" && NO_ROW[harness].has(item.tool)) {
-      draws.set(item.id, { kind: "none" });
+    if (!hasRow(harness, item)) {
+      draws.set((item as Extract<Item, { kind: "call" }>).id, { kind: "none" });
       continue;
     }
     rows.push(item);

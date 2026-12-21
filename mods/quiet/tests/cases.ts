@@ -20,7 +20,8 @@ const text = { kind: "visible" } as const;
 
 /**
  * One step of a Runs case: set the stored rows, clear the pending rows, add pending rows, then recompute with the
- * calls in `visible` as visible rows. `changed` is the sorted ids that recompute answers; `draws` every drawing.
+ * calls in `visible` as visible rows. `changed` is the sorted ids that recompute answers; `draws` every drawing;
+ * `firsts` the first call of the run of each call that is in a run.
  */
 export type RunsStep = {
   stored?: CaseItem[];
@@ -29,6 +30,7 @@ export type RunsStep = {
   visible?: string[];
   changed: string[];
   draws: Record<string, CaseDraw>;
+  firsts?: Record<string, string>;
 };
 
 export type RunsCase = { name: string; harness: "claude" | "pi"; steps: RunsStep[] };
@@ -196,6 +198,18 @@ export const RUNS_CASES: RunsCase[] = [
         draws: { r1: line("Read 1 file, edited 1 file"), e1: none },
       },
       { visible: ["r1"], changed: ["e1", "r1"], draws: { e1: line("Edited 1 file") } },
+    ],
+  },
+  {
+    name: "A call without a row of its own is not the first call of a run",
+    harness: "claude",
+    steps: [
+      {
+        stored: [text, { kind: "call", id: "x1", tool: "REPL" }, { kind: "call", id: "r1", tool: "Read", input: { file_path: "a" } }, { kind: "call", id: "e1", tool: "Edit", input: { file_path: "a" } }],
+        changed: ["e1", "r1", "x1"],
+        draws: { x1: none, r1: line("Read 1 file, edited 1 file"), e1: none },
+        firsts: { r1: "r1", e1: "r1" },
+      },
     ],
   },
   {
