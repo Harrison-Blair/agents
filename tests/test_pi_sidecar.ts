@@ -3137,6 +3137,15 @@ test("F3: the keys go back to a component nested in a dialog in the place of the
     else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
     assert.equal(band.focused(), list, back);
   }
+  // The search of the transcript over the settings: Pi closes the search while the pane has the keys. The list takes them,
+  // not the settings, which take no key.
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus({ handleInput() {} });
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), list, `search over the settings, ${back}`);
+  }
   // A question in the place of the prompt, and the search of the transcript over it: Pi closes the search while the pane
   // has the keys.
   const question = { handleInput() {}, render: () => [] };

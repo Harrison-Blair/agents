@@ -618,7 +618,7 @@ export default function (pi: ExtensionAPI) {
   // The pane takes the keys from the prompt, or from a dialog in its place, and gives them back to that component while it
   // is still in the input dock, also nested in a dialog (the settings give the keys to their list). Pi can remove it while
   // the pane has the keys (the search of the transcript closes): then the component in the place of the prompt gets them,
-  // a dialog or the prompt editor. Both Pi screens mount the transcript first, then the sections of the input dock.
+  // the first part of a dialog that takes keys, or the prompt editor. Both Pi screens mount the transcript first, then the sections of the input dock.
   // `promptSlot` is the section of the dock that had the prompt editor at the last frame that showed it.
   let promptSlot: Container | undefined;
   const dockOf = () => (tui ? (tui.children.slice(1) as Container[]) : []);
@@ -627,6 +627,9 @@ export default function (pi: ExtensionAPI) {
   };
   const isIn = (node: Component, one: Component): boolean =>
     node === one || ((node as Partial<Container>).children ?? []).some((child) => isIn(child, one));
+  // The first component that takes keys in a depth-first walk: the settings dialog takes no key, its list does.
+  const inputOf = (node: Component): Component | undefined =>
+    node.handleInput ? node : ((node as Partial<Container>).children ?? []).map(inputOf).find((one) => one !== undefined);
   const takeKeys = () => {
     if (!tui || !pane || tui.getFocusedComponent() === pane) return;
     prompt = tui.getFocusedComponent();
@@ -637,7 +640,7 @@ export default function (pi: ExtensionAPI) {
     if (!tui || !pane || tui.getFocusedComponent() !== pane) return;
     notePromptSlot();
     const dock = dockOf();
-    const target = prompt && dock.some((section) => isIn(section, prompt as Component)) ? prompt : promptSlot?.children[0];
+    const target = prompt && dock.some((section) => isIn(section, prompt as Component)) ? prompt : promptSlot && inputOf(promptSlot);
     if (!target) return;
     tui.setFocus(target);
     redraw();
