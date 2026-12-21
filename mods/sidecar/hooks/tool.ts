@@ -44,8 +44,10 @@ function sectionsOfText(text: string) {
 
 // The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
 export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
-  const { lines, sections } = sectionsOfText(text)
-  return placeErrorOf(input, lines.length, sections.map(one => one.heading))
+  return placeErrorOf(input, () => {
+    const { lines, sections } = sectionsOfText(text)
+    return { lineCount: lines.length, headings: sections.map(one => one.heading) }
+  })
 }
 
 // Keep the target of the place of a call for the tab `path` with the text `text`, and give the words of the reply for the
@@ -137,7 +139,7 @@ export async function runAction($: EngineInterface, input: Input, band: () => Pr
 // The input comes from a model: say what is wrong and what to send. An error changes nothing.
 // The place is checked on the file as it is now. A file that cannot be read shows the text that the tab has.
 export async function wrongInput($: EngineInterface, input: Record<string, unknown>) {
-  return tabsError(input, await readDocs($), isOneLine, async path => {
+  return tabsError(input, () => readDocs($), isOneLine, async path => {
     const text = (await $.fs.read(path).catch(() => undefined)) ?? ((await readTexts($))[path] as string)
     return placeError(text, input)
   })
@@ -150,8 +152,9 @@ async function listOf($: EngineInterface, band: BandState) {
   const path = await readShown($)
   if (list.length > 0 && (await isInBand($))) return listReply(list, path, { where: 'band', band })
   if (list.length === 0 && !band.isInteractive) return listReply(list, path, { where: 'none', band })
+  const isPicking = await readPicking($)
   const note = await paneNote($)
-  return listReply(list, path, { where: 'pane', paneNote: note, isPicking: await readPicking($), screen: screenNote(screenNow(path, note === '')) })
+  return listReply(list, path, { where: 'pane', paneNote: note, isPicking, screen: screenNote(screenNow(path, note === '')) })
 }
 
 // The headings of the tab in view whose first row is on the screen, and whether the view cuts a section at the top or

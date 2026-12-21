@@ -89,12 +89,14 @@ export function placeIn(input: { heading?: unknown; line?: unknown }) {
   return undefined
 }
 
-// The reason that the place of a call is wrong for a document of `lineCount` lines with the headings `headings` (one
-// for each section, undefined for the lines above the first heading), or '' when the document has the place.
+// The reason that the place of a call is wrong for a document, or '' when the document has the place. `documentOf` gives
+// the count of the lines of the document and its headings (one for each section, undefined for the lines above the first
+// heading). The check calls it only after the check of `heading` with `line`: a tab can have no text yet.
 // The input comes from a model: say what is wrong and what to send.
-export function placeErrorOf(input: { heading?: unknown; line?: unknown }, lineCount: number, headings: (string | undefined)[]) {
+export function placeErrorOf(input: { heading?: unknown; line?: unknown }, documentOf: () => { lineCount: number; headings: (string | undefined)[] }) {
   const { heading, line } = input
   if (heading !== undefined && line !== undefined) return 'give `heading` or `line`, not the two.'
+  const { lineCount, headings } = documentOf()
   if (heading !== undefined) {
     if (typeof heading !== 'string') return 'give `heading` as text.'
     if (heading !== '' && headings.includes(heading)) return ''
@@ -129,11 +131,12 @@ export function showError(path: string, isOneLine: boolean, isDocument: boolean,
   return ''
 }
 
-// The reason that the input of the tool `tabs` is wrong, or '' when it is right. An error changes nothing. `tabs` is the
-// open tabs, `isOneLine` the check of a title, and `wrongPlace` gives the place error of the file of a tab.
+// The reason that the input of the tool `tabs` is wrong, or '' when it is right. An error changes nothing. `readTabs`
+// gives the open tabs: the check calls it only for a `path` that is text. `isOneLine` is the check of a title, and
+// `wrongPlace` gives the place error of the file of a tab.
 export async function tabsError(
   input: Record<string, unknown>,
-  tabs: { path: string }[],
+  readTabs: () => Promise<{ path: string }[]>,
   isOneLine: (title: string) => boolean,
   wrongPlace: (path: string) => Promise<string>,
 ) {
@@ -147,6 +150,7 @@ export async function tabsError(
   for (const one of fields) if (input[one] === undefined) return `the action \`${input.action}\` needs ${send}.`
   if (fields.includes('path')) {
     if (typeof input.path !== 'string') return 'give `path` as text.'
+    const tabs = await readTabs()
     if (!tabs.some(one => one.path === input.path)) return `no open tab has the path ${input.path}. Call the action \`list\` for the paths of the open tabs.`
     const position = input.position
     if (fields.includes('position') && (typeof position !== 'number' || !Number.isInteger(position) || position < 1 || position > tabs.length)) {

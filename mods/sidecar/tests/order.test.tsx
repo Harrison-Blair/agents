@@ -1,0 +1,96 @@
+import { expect, test } from 'claude-code/testing'
+import { command, engine, FOLDER, fullPane, kept, NOTES, ring, rowsOf, scroll, show, START, topOf } from './helpers'
+
+// The order of the reads of the tools and of the selector. The person and Claude Code act while the mod waits for a read,
+// so a read that moves before a check or a decision changes what the mod does.
+
+// The tool `tabs` reads the tabs only when a check needs a path. An action that needs no path works also while the kept
+// tabs cannot be read, and an input error of a field before the path comes first.
+for (const item of [
+  { input: { action: 'close_pane' }, wanted: { result: 'The pane is closed. The tabs stay.' } },
+  { input: { action: 'rename', path: NOTES }, wanted: { deny: 'sidecar: the action `rename` needs `path` and `title`.' } },
+  { input: { action: 'close', path: 42 }, wanted: { deny: 'sidecar: give `path` as text.' } },
+  { input: { action: 'open_pane' }, wanted: { result: 'The pane is open.' } },
+]) {
+  test(`tabs gives its result while the kept tabs cannot be read: ${JSON.stringify(item.input)}`, async ($, on) => {
+    const seen = engine(on, { [NOTES]: '# Notes' })
+    const values = kept(on)
+    let denied = false
+    on('state.get', (_, e, next) => (denied && e.key === 'docs' ? { deny: 'the kept tabs cannot be read' } : next(e)))
+    await $.session.start(START)
+    expect((await show($, NOTES, 'Notes')).result).toBe('The display area shows "Notes".')
+    denied = true
+    const done = await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', ...item.input } as never)
+    const isOpen = item.input.action !== 'close_pane'
+    expect([done, seen.pane?.isPlaced === true, values.open]).toEqual([item.wanted, isOpen, isOpen])
+  })
+}
+
+// `list` reads whether the selector is in view before the state of the pane: the reply has the state of the pane after
+// the last wait.
+test('list says that the pane is behind another pane when that pane comes to the front during the read of the selector', async ($, on) => {
+  const seen = engine(on, { [NOTES]: '# Notes' })
+  let cover = false
+  on('state.get', (_, e, next) => {
+    if (cover && e.key === 'picking') seen.pane = { isPlaced: true, isShown: false }
+    return next(e)
+  })
+  await $.session.start(START)
+  expect((await show($, NOTES, 'Notes')).result).toBe('The display area shows "Notes".')
+  cover = true
+  const done = await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'list' } as never)
+  expect([seen.pane?.isShown, done.result?.split('.')[0]]).toEqual([false, 'The pane is behind the pane of another mod'])
+})
+
+// The selector takes the first row in view before it reads its rows: a wheel move down and back during the read keeps
+// the row that the keys chose.
+test('a wheel move down and back during a draw of the selector keeps the row that the keys chose', async ($, on) => {
+  const entries = Array.from({ length: 20 }, (_, index) => ({ path: `${FOLDER}/doc${index}.md`, title: `Doc ${index}`, shown: index }))
+  const seen = engine(on, Object.fromEntries(entries.map(one => [one.path, 'Text.'])))
+  seen.store['documents -home-u-app'] = { value: entries, version: 1 }
+  let count = -1
+  on('state.get', async (_, e, next) => {
+    if (count >= 0 && e.key === 'choices') {
+      count++
+      if (count === 5) await scroll($, 6)
+      if (count === 6) await scroll($, -6)
+    }
+    return next(e)
+  })
+  await $.command.run(command(200))
+  const ui = await $.ui.mount(fullPane(100))
+  await ui.post({ rows: 63 }, { in: 'pane-ruler' })
+  const chosen = async () => (await rowsOf(ui)).findIndex(one => one.background === '#3d3558')
+  await ring($, 'keys-rows')
+  expect(await chosen()).toBe(0)
+  count = 0
+  await ring($, 'keys-rows')
+  const row = await chosen()
+  expect(count).toBeGreaterThan(5)
+  expect([row, await topOf(ui), await chosen()]).toEqual([0, 0, 0])
+  await ui.unmount()
+})
+
+// The check of a place refuses `heading` with `line` before it reads the text: after a resume the tab can have no text.
+test('view with heading and line during a resume with a missing file gives the input error', async ($, on) => {
+  const files: Record<string, string> = { [NOTES]: '# Notes' }
+  const seen = engine(on, files)
+  let lost = false
+  // As in keys.test.tsx: the resumed conversation has the kept tabs, and no text, until the mod reads the files.
+  on('state.get', async (_, e, next) => {
+    const got = await next(e)
+    if (!lost || e.plugin !== 'sidecar' || e.key !== 'texts' || got.value === undefined) return got
+    return { value: { ...got.value, value: {} } }
+  })
+  await $.session.start(START)
+  expect((await show($, NOTES, 'Notes')).result).toBe('The display area shows "Notes".')
+  delete files[NOTES]
+  let done: unknown
+  seen.duringRead = async () => {
+    seen.duringRead = async () => {}
+    done = await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'view', path: NOTES, heading: 'Notes', line: 1 } as never)
+  }
+  lost = true
+  await $.session.load({})
+  expect(done).toEqual({ deny: 'sidecar: give `heading` or `line`, not the two.' })
+})

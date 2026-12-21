@@ -80,7 +80,8 @@ export async function message($: EngineInterface, e: Args<'ui.message'>) {
 // row went out above, the last one when it went out below.
 async function followSelectorRow($: EngineInterface, viewRows: number) {
   if (keys.isRowWanted) tops.set(SELECTOR, rowTopOf(tops.get(SELECTOR) ?? 0, keys.row, viewRows))
-  keys.row = rowInViewOf((await shownRows($)).length, tops.get(SELECTOR) ?? 0, viewRows, keys.row)
+  const top = tops.get(SELECTOR) ?? 0
+  keys.row = rowInViewOf((await shownRows($)).length, top, viewRows, keys.row)
 }
 
 // The selector: a search field above a table of the documents of the project that are not open. A press on a row
