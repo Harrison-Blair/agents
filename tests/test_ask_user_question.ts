@@ -700,7 +700,7 @@ async function loadMenu() {
 
 const { createQuestionUI } = await loadMenu();
 function menu() {
-  const tui = { terminal: { rows: 32 }, requestRender() {} };
+  const tui = { terminal: { rows: 32 }, children: [], requestRender() {} };
   const theme = { fg: (color: string, s: string) => `${color}(${s})`, style: String, bold: String };
   const kb = { getKeys: (action: string) => action === "tui.input.submit" ? ["enter"] : ["ctrl+j"] };
   const ui = createQuestionUI(tui, theme, kb, [multi], assert.fail);
@@ -732,4 +732,23 @@ test("only the Discard arrow takes the accent color as it moves", () => {
   const show = menu();
   assert.deepEqual(show("1", "esc").slice(3, 5), ["accent(>) Keep editing", "  Discard"]);
   assert.deepEqual(show("down").slice(3, 5), ["  Keep editing", "accent(>) Discard"]);
+});
+
+test("the dialog leaves the rows of the widgets above it, such as the band of task lists", () => {
+  const lines = (count: number) => ({ render: () => Array(count).fill("band") });
+  // Pi puts 1 spacer row before the widgets above the prompt.
+  const above = { children: [lines(1)] };
+  const slot = { children: [] as object[] };
+  const tui = { terminal: { rows: 24 }, children: [{ children: [] }, { children: [] }, above, slot, { children: [] }], requestRender() {} };
+  const theme = { fg: (_color: string, s: string) => s, style: String, bold: String };
+  const kb = { getKeys: (action: string) => action === "tui.input.submit" ? ["enter"] : ["ctrl+j"] };
+  const ui = createQuestionUI(tui, theme, kb, [single, multi], assert.fail);
+  slot.children = [ui];
+  const alone = ui.render(80);
+  above.children = [lines(1), lines(10)];
+  const below = ui.render(80);
+  // The dialog, the band and the 6 rows of Pi fit in the terminal, and the controls of the dialog show.
+  assert.ok(alone.length + 10 + 6 > 24);
+  assert.ok(below.length + 10 + 6 <= 24);
+  assert.match(below.join("\n"), /←→ Change tab {3}Esc Cancel/);
 });
