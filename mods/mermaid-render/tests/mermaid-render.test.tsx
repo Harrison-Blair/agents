@@ -2,8 +2,23 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-const SOURCE = 'Before.\n``` mermaid\nflowchart LR\n A --> B\n```\nAfter.'
-const SHOWN = 'Before.\n```\n A ──► B\n```\nAfter.'
+const DIAGRAM = 'flowchart LR\n A --> B'
+const SOURCE = `Before.\n\`\`\` mermaid\n${DIAGRAM}\n\`\`\`\nAfter.`
+// The styled lines that the script gives for DIAGRAM, and their text.
+const LINES = [
+  [{ text: '┌───┐ ', style: 'node' }],
+  [{ text: '│ A ├', style: 'node' }, { text: '►', style: 'arrow' }, { text: ' B', style: 'label' }],
+  [],
+  [{ text: '└───┘', style: 'node' }],
+]
+const ART = ['┌───┐ ', '│ A ├► B', ' ', '└───┘']
+
+function block(source: string, isClosed = true, columns = 80) {
+  return {
+    plugin: 'mermaid-render', surface: 'terminal', component: 'CodeBlock',
+    requestId: 'c1', props: { language: 'mermaid', source, isClosed }, viewport: { columns, rows: 24 },
+  } as const
+}
 
 function message(text: string) {
   return {
@@ -12,97 +27,246 @@ function message(text: string) {
   } as const
 }
 
+// Claude Code draws a code block that no hook answers as its source, and a reply as its text.
 function engine(on: On) {
+  on('ui.render', { component: 'CodeBlock' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{`source: ${e.props.source}`}</Text>
+  })
   on('ui.render', { component: 'AssistantMessage' }, ($, e) => {
     const { Text } = $.ui.resolve(e)
     return <Text>{e.props.text}</Text>
   })
 }
 
-test('a transcript block renders at the viewport width, once across repaints', async ($, on) => {
-  const clock = mock.clock(on)
-  engine(on)
-  const calls: string[] = []
-  on('process.run', (_, e) => {
-    calls.push(e.argv[0] ?? '')
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
-    expect(e.init?.env?.COLUMNS).toBe('80')
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: SHOWN } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
-  })
+type Run = { argv: readonly string[]; source: string; columns: number }
 
-  const ui = await $.ui.mount(message(SOURCE))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(SHOWN)
+// The script answers `answer` for each run, and each run is recorded.
+function script(on: On, answer: unknown = { lines: LINES, styles: {} }) {
+  const runs: Run[] = []
+  on('process.run', (_, e) => {
+    const { source, columns } = JSON.parse(e.init?.stdin ?? '{}')
+    runs.push({ argv: e.argv, source, columns })
+    return { value: { exitCode: 0, stdout: JSON.stringify(answer), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return runs
+}
+
+// The text of an element and of the elements in it.
+function textOf(node: unknown): string {
+  if (typeof node === 'string') return node
+  return ((node as Drawn | undefined)?.children ?? []).map(textOf).join('')
+}
+
+// The outer Text elements of a tree: one for each line of a drawing.
+function linesOf(node: unknown): Drawn[] {
+  if (!node || typeof node !== 'object') return []
+  const element = node as Drawn
+  return element.type === 'Text' ? [element] : (element.children ?? []).flatMap(linesOf)
+}
+
+async function textsOf(ui: { drawn(): Promise<unknown> }) {
+  return linesOf(await ui.drawn()).map(textOf)
+}
+
+test('R1: a closed mermaid fence shows the drawing of the script, one Text for each line, two columns narrower than the reply', async ($, on) => {
+  engine(on)
+  const runs = script(on)
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual(ART)
+  expect(runs).toEqual([{ argv: ['python3', '-I', '-B', expect.stringMatching(/scripts\/display\.py$/)], source: DIAGRAM, columns: 78 }])
   await ui.unmount()
-  const reopened = await $.ui.mount({ ...message(SOURCE), requestId: 'reopen' })
-  expect((await reopened.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  expect(calls).toEqual(['python3'])
-  await reopened.unmount()
 })
 
-test('a drawing that MessageDisplay already replaced passes through', async ($, on) => {
-  const clock = mock.clock(on)
+test('R2: an open mermaid fence shows one dim line and starts no process', async ($, on) => {
   engine(on)
-  let calls = 0
-  on('process.run', () => {
-    calls += 1
-    return { deny: 'unexpected process' }
-  })
-  const ui = await $.ui.mount(message(SHOWN))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  expect(calls).toBe(0)
+  const runs = script(on)
+  const ui = await $.ui.mount(block('', false))
+  const line = await ui.find({ type: 'Text' })
+  expect(line?.text).toBe('drawing…')
+  expect(line?.props.dimColor).toBe(true)
+  expect(runs).toEqual([])
   await ui.unmount()
 })
 
-test('a machine without Python displays the transcript source', async ($, on) => {
-  const clock = mock.clock(on)
+test('R4: a new width draws the fence again at that width; a repaint at a width already drawn starts no process', async ($, on) => {
   engine(on)
-  const calls: string[] = []
+  const runs = script(on)
+  for (const columns of [120, 60, 120]) {
+    const ui = await $.ui.mount(block(DIAGRAM, true, columns))
+    expect(await textsOf(ui)).toEqual(ART)
+    await ui.unmount()
+  }
+  expect(runs.map(run => run.columns)).toEqual([118, 58])
+})
+
+test('R6: a machine without Python shows the source, and the note gives the error of python3', async ($, on) => {
+  engine(on)
+  const session = mock.session(on)
+  const tried: string[] = []
   on('process.run', (_, e) => {
-    calls.push(e.argv[0] ?? '')
+    tried.push(e.argv[0] ?? '')
     return { deny: 'not installed' }
   })
-  const ui = await $.ui.mount(message(SOURCE))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe(SOURCE)
-  expect(calls).toEqual(['python3', 'python'])
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
+  expect(tried).toEqual(['python3', 'python'])
+  await ui.unmount()
+  await stream($)
+  await (await $.ui.mount(block(DIAGRAM))).unmount()
+  expect(notesOf(session)).toEqual([expect.stringContaining('Reason: python3: ')])
+})
+
+test('R3: a diagram that the script cannot draw shows the source', async ($, on) => {
+  engine(on)
+  script(on, { reason: 'the drawing needs 120 columns and 78 are available' })
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
   await ui.unmount()
 })
 
-test('a resized live drawing uses the original Mermaid and preserves surrounding prose', async ($, on) => {
-  const clock = mock.clock(on)
+// A drawing with each role of termaid, and one `==>` edge: `━` is its heavy line.
+const ROLES_DRAWING = {
+  lines: [
+    [{ text: '┌─┐', style: 'node' }, { text: ' ', style: 'default' }, { text: 'A', style: 'label' }, { text: '─', style: 'edge' },
+      { text: '━━', style: 'edge' }, { text: '►', style: 'arrow' }, { text: 'ok', style: 'edge_label' }],
+    [{ text: '┌┐', style: 'subgraph' }, { text: 'S', style: 'subgraph_label' }, { text: '██', style: 'section:0' }, { text: 'x', style: 'sectionfg:1' }],
+  ],
+  styles: {},
+}
+
+// Each run of a drawn line: its text and the look on its Text.
+async function runsOf(ui: { drawn(): Promise<unknown> }) {
+  return linesOf(await ui.drawn()).flatMap(line => (line.children ?? []) as Drawn[]).map(run => {
+    const { key: _, ...look } = run.props ?? {}
+    return [textOf(run), look]
+  })
+}
+
+test('R8: each role of a drawing has its theme color; the heavy line of a `==>` edge takes the accent; the characters stay', async ($, on) => {
   engine(on)
-  const widths: string[] = []
+  script(on, ROLES_DRAWING)
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await runsOf(ui)).toEqual([
+    ['┌─┐', { color: 'suggestion' }], [' ', {}], ['A', { bold: true }], ['─', { color: 'subtle' }],
+    ['━━', { color: 'suggestion' }], ['►', { color: 'claude' }], ['ok', { color: 'claude' }],
+    ['┌┐', { color: 'inactive' }], ['S', { color: 'remember', bold: true }], ['██', { color: 'suggestion' }], ['x', { color: 'claude' }],
+  ])
+  expect(await textsOf(ui)).toEqual(['┌─┐ A─━━►ok', '┌┐S██x'])
+  await ui.unmount()
+})
+
+test('R8a: the colors of the diagram replace the theme colors of their keys; an edge label and a link with no color keep their theme colors', async ($, on) => {
+  engine(on)
+  script(on, {
+    lines: [[
+      { text: '┌─┐', style: 'nodestyle:A' }, { text: 'Build', style: 'nodestyle:A:text' }, { text: '━', style: 'linkstyle:0' },
+      { text: '▼', style: 'linkstyle:0' }, { text: 'ok', style: 'edge_label' }, { text: '┌┐', style: 'subgraphstyle:S' },
+      { text: 'Stage', style: 'subgraphstyle:S:text' }, { text: '┌┐', style: 'class:hot' }, { text: '─━►', style: 'linkstyle:1' },
+    ]],
+    styles: {
+      'nodestyle:A': { color: '#e5534b', background: '#333333' },
+      'nodestyle:A:text': { color: '#ffffff', background: '#333333' },
+      'linkstyle:0': { color: '#57ab5a', bold: true },
+      'subgraphstyle:S': { color: '#008000' },
+      'class:hot': { bold: true },
+      'linkstyle:1': { bold: true },
+    },
+  })
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await runsOf(ui)).toEqual([
+    ['┌─┐', { color: '#e5534b', backgroundColor: '#333333' }], ['Build', { bold: true, color: '#ffffff', backgroundColor: '#333333' }],
+    ['━', { color: '#57ab5a', bold: true }], ['▼', { color: '#57ab5a', bold: true }], ['ok', { color: 'claude' }],
+    ['┌┐', { color: '#008000' }], ['Stage', { color: 'remember', bold: true }], ['┌┐', { color: 'suggestion', bold: true }],
+    ['─', { color: 'subtle', bold: true }], ['━', { color: 'suggestion', bold: true }], ['►', { color: 'claude', bold: true }],
+  ])
+  await ui.unmount()
+})
+
+// The model streams a mermaid fence: Claude Code asks for it as it opens.
+async function stream($: Engine) {
+  const open = await $.ui.mount(block('', false))
+  await open.unmount()
+}
+
+// The text of each note for the model.
+function notesOf(session: ReturnType<typeof mock.session>) {
+  return session.appended().map(row => row.message.content.map(block => ('text' in block ? block.text : '')).join(''))
+}
+
+test('R10: a fence that does not draw adds one note for the model in each turn, with the reason', async ($, on) => {
+  engine(on)
+  script(on, { reason: 'the drawing needs 120 columns and 78 are available.' })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  const session = mock.session(on)
+  const draw = async (columns = 80) => (await $.ui.mount(block(DIAGRAM, true, columns))).unmount()
+  await stream($)
+  for (const columns of [80, 80, 60]) await draw(columns)
+  expect(notesOf(session)).toEqual([
+    'A Mermaid diagram of your reply did not draw in the terminal, so the person sees its source. '
+      + 'Reason: the drawing needs 120 columns and 78 are available. The diagram starts with: flowchart LR',
+  ])
+  // A subagent's turn is part of the main turn.
+  await $.turn.start({ text: 'task', turnId: 't1', agentId: 'a1' })
+  await draw(70)
+  expect(notesOf(session)).toHaveLength(1)
+  // In a new turn, the old reply is drawn again at a new width: it is not new.
+  await $.turn.start({ text: 'again', turnId: 't2' })
+  await draw(50)
+  expect(notesOf(session)).toHaveLength(1)
+  // The new reply has another fence that fails. Then the old fence is drawn again at a new width.
+  await stream($)
+  const other = await $.ui.mount(block('flowchart TD\n X --> Y'))
+  await other.unmount()
+  await draw(60)
+  expect(notesOf(session).map(text => text.split('starts with: ')[1])).toEqual(['flowchart LR', 'flowchart TD'])
+  // The next reply has the same failed fence as the first.
+  await $.turn.start({ text: 'once more', turnId: 't3' })
+  await stream($)
+  await draw()
+  expect(notesOf(session)).toHaveLength(3)
+})
+
+test('R10: the reason is the error of the script: the last line of a traceback, else the first line', async ($, on) => {
+  engine(on)
+  // The first diagram gives a traceback, the second the help of a Python version manager.
+  const traceback = 'Traceback (most recent call last):\n  File "display.py"\nValueError: bad input\n'
+  const manager = 'pyenv: python3: command not found\n\nThe python3 command exists in these versions:\n'
   on('process.run', (_, e) => {
-    const width = e.init?.env?.COLUMNS ?? ''
-    widths.push(width)
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: width === '80' ? SHOWN : SOURCE } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
+    const stderr = JSON.parse(e.init?.stdin ?? '{}').source === DIAGRAM ? traceback : manager
+    return { value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  await $.session.append({
-    door: 'response', uuid: 'm1', origin: { kind: 'model', model: 'fixture' },
-    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: SOURCE }] },
-  })
-  const wide = await $.ui.mount(message(SHOWN))
-  await clock.advance(1)
-  expect((await wide.find({ type: 'Text' }))?.text).toBe(SHOWN)
-  await wide.unmount()
-  const narrow = await $.ui.mount({ ...message(SHOWN), viewport: { columns: 48, rows: 24 } })
-  await clock.advance(1)
-  expect((await narrow.find({ type: 'Text' }))?.text).toBe(SOURCE)
-  expect(widths).toEqual(['80', '48'])
-  await narrow.unmount()
-  const partial = SHOWN.slice(0, SHOWN.indexOf('After.'))
-  const stillStreaming = await $.ui.mount({ ...message(partial), viewport: { columns: 48, rows: 24 } })
-  expect((await stillStreaming.find({ type: 'Text' }))?.text).toBe(partial)
-  await stillStreaming.unmount()
+  const session = mock.session(on)
+  await stream($)
+  const ui = await $.ui.mount(block(DIAGRAM))
+  expect(await textsOf(ui)).toEqual([`source: ${DIAGRAM}`])
+  await ui.unmount()
+  await stream($)
+  const other = await $.ui.mount(block('flowchart TD\n X --> Y'))
+  await other.unmount()
+  expect(notesOf(session).map(text => /Reason: (.*)\. The diagram/.exec(text)?.[1])).toEqual(['ValueError: bad input', 'pyenv: python3: command not found'])
+})
+
+test('R10: a drawn fence adds no note', async ($, on) => {
+  engine(on)
+  const session = mock.session(on)
+  script(on)
+  await stream($)
+  const drawn = await $.ui.mount(block(DIAGRAM))
+  await drawn.unmount()
+  expect(session.appended()).toEqual([])
+})
+
+test('a fence of another language and a reply are not drawn by the mod', async ($, on) => {
+  engine(on)
+  const runs = script(on)
+  const code = await $.ui.mount({ ...block('print(1)'), props: { language: 'python', source: 'print(1)', isClosed: true } })
+  expect(await textsOf(code)).toEqual(['source: print(1)'])
+  await code.unmount()
+  const reply = await $.ui.mount(message(SOURCE))
+  expect(await textsOf(reply)).toEqual([SOURCE])
+  await reply.unmount()
+  expect(runs).toEqual([])
 })
 
 // A second mod that draws a document in its pane through the component.
@@ -131,21 +295,32 @@ function hostPane(surface: 'terminal' | 'desktop', text = SOURCE, bodyColumns = 
   } as const
 }
 
-test('another mod draws a document through the component, at its own width', { plugins: [HOST] }, async ($, on) => {
-  const clock = mock.clock(on)
-  const widths: string[] = []
-  on('process.run', (_, e) => {
-    widths.push(e.init?.env?.COLUMNS ?? '')
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(SOURCE)
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: SHOWN } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
-  })
+test('another mod draws a document through the component: the text around a diagram, and the diagram at the width of the pane', { plugins: [HOST] }, async ($, on) => {
+  const runs = script(on)
   const ui = await $.ui.mount(hostPane('terminal'))
-  await clock.advance(1)
-  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(SHOWN)
-  expect(widths).toEqual(['60'])
+  const tree = elementsOf(await ui.drawn())
+  const parts = tree.find(element => element.props?.rowGap === 1)?.children as Drawn[]
+  expect(parts.map(part => part.type === 'Markdown' ? part.props?.text : part.type)).toEqual(['Before.', 'Box', 'After.'])
+  expect(await textsOf(ui)).toEqual(ART)
+  expect(runs.map(({ source, columns }) => ({ source, columns }))).toEqual([{ source: DIAGRAM, columns: 60 }])
+  await ui.unmount()
+})
+
+test('the component draws an indented diagram with its indent, and a diagram that it cannot draw as its fence', { plugins: [HOST] }, async ($, on) => {
+  const runs = script(on, { reason: 'the diagram has no content' })
+  const fenced = '  ~~~mermaid\n  flowchart TD\n  ~~~'
+  const ui = await $.ui.mount(hostPane('terminal', `- Item.\n\n${fenced}`))
+  expect(elementsOf(await ui.drawn()).filter(element => element.type === 'Markdown').map(element => element.props?.text)).toEqual(['- Item.\n', fenced])
+  expect(runs.map(({ source, columns }) => ({ source, columns }))).toEqual([{ source: 'flowchart TD', columns: 58 }])
+  await ui.unmount()
+})
+
+test('a fence that does not close stays text of the document', { plugins: [HOST] }, async ($, on) => {
+  const runs = script(on)
+  const text = `Before.\n\`\`\`mermaid\n${DIAGRAM}`
+  const ui = await $.ui.mount(hostPane('terminal', text))
+  expect((await ui.find({ type: 'Markdown' }))?.text).toBe(text)
+  expect(runs).toEqual([])
   await ui.unmount()
 })
 
@@ -470,22 +645,14 @@ test('a table with no body row ends with the bottom rule after its header', { pl
 })
 
 test('a table, a diagram, and a table in a code block keep the text around them', { plugins: [HOST] }, async ($, on) => {
-  const clock = mock.clock(on)
+  script(on)
   const fenced = '~~~text\n| Key | Value |\n| --- | --- |\n| one | two |\n~~~'
-  const diagram = `Between.\n\n${SOURCE}\n\n${fenced}\n\nAfter.`
-  on('process.run', (_, e) => {
-    expect(JSON.parse(e.init?.stdin ?? '{}').delta).toBe(`\n${diagram}`)
-    return { value: {
-      exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { displayContent: 'drawn' } }),
-      stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-    } }
-  })
-  const ui = await $.ui.mount(hostPane('terminal', `Before.\n\n${TABLE}\n\n${diagram}`, 52))
-  await clock.advance(1)
+  const ui = await $.ui.mount(hostPane('terminal', `Before.\n\n${TABLE}\n\nBetween.\n\n${SOURCE}\n\n${fenced}\n\nAfter.`, 52))
   const tree = elementsOf(await ui.drawn())
   // Each Markdown drops its outer empty lines. One empty line is between the parts.
   const parts = tree.find(element => element.props?.rowGap === 1)?.children as Drawn[]
-  expect(parts.map(part => (part.type === 'Markdown' ? part.props?.text : part.type))).toEqual(['Before.\n', 'Box', 'drawn'])
+  expect(parts.map(part => (part.type === 'Markdown' ? part.props?.text : part.type)))
+    .toEqual(['Before.\n', 'Box', '\nBetween.\n\nBefore.', 'Box', `After.\n\n${fenced}\n\nAfter.`])
   await ui.unmount()
 })
 
@@ -643,6 +810,19 @@ const TWO_DOCUMENTS: Plugin = {
     })
   },
 }
+
+test('R9: the component draws a diagram in the same colors, and two documents with diagrams in one pane have their own keys', { plugins: [HOST, TWO_DOCUMENTS] }, async ($, on) => {
+  script(on, ROLES_DRAWING)
+  const one = await $.ui.mount(hostPane('terminal'))
+  const chat = (await runsOf(one)).filter(([text]) => text === '━━' || text === 'ok')
+  expect(chat).toEqual([['━━', { color: 'suggestion' }], ['ok', { color: 'claude' }]])
+  await one.unmount()
+  const keysOf = (tree: unknown) =>
+    elementsOf(tree).filter(element => element.props?.rowGap === 1).map(box => (box.children as Drawn[]).map(part => part.props?.key))
+  const two = await $.ui.mount({ ...hostPane('terminal'), plugin: 'two', requestId: 'two' } as never)
+  expect(keysOf(await two.drawn())).toEqual([['a0', 'a1', 'a2'], ['b0', 'b1', 'b2']])
+  await two.unmount()
+})
 
 test('the prop id puts its text before the key of each part, so two documents draw in one pane; with no id the keys are the indexes', { plugins: [HOST, TWO_DOCUMENTS] }, async ($, on) => {
   on('process.run', () => ({ deny: 'unexpected process' }))

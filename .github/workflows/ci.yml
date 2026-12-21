@@ -117,7 +117,7 @@ jobs:
         run: |
           claude plugin validate .
           claude plugin validate plugins/hb
-      - name: Exercise the bundled Mermaid renderer and MessageDisplay hook
+      - name: Exercise the bundled Mermaid renderer
         run: python -B -m unittest discover -s tests -p 'test_mermaid_render.py' -v
       # The real setup.sh with the real claude command, in a new home directory.
       # The uninstall part checks that setup.sh finds its own catalog, which on
