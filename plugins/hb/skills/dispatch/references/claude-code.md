@@ -6,7 +6,11 @@ Read this file only in Claude Code. If the session instructions require a differ
 - An owner sends its message with SendMessage to `main`, or as the result at the end of its turn. Send the answer to that same agent with SendMessage, so it keeps its context.
 - A subagent cannot open a question dialog. Only the front desk uses `AskUserQuestion`.
 - When an owner cannot start a reviewer or a gap finder, start that agent for it. Give the owner the report.
-- When `sidecar:tasks` is available, load it. Its rules decide each list in the band. Keep the backlog in one scratch file, not in the band.
+- When `sidecar:tasks` is available, load it. Its rules decide each list in the band. Keep the backlog in the band, in the list file `0-dispatch.md` in the band folder. Its first line is `# Dispatch`. The band shows its lists in the sequence of the file names, so this list comes first.
+  - Each request is one row: `- [~] <ID> <short name>: <state> :: <owner> (<model>)`. Put the words of USER on the next line, after 4 spaces and `> `. The band does not show that line.
+  - Use `[ ]` for a request that starts later, `[x]` for a request that is done or stopped, and `[~]` for each other state.
+  - When you start an owner, also write the list file `<ID>.md` in the band folder: the line `# <ID> <short name>`, then the line `plan: <plan path>`. The band shows the tasks of that plan.
+  - When a request is done or stopped, write its file `<ID>.md` with no content. When USER ends Dispatch, also write `0-dispatch.md` with no content.
 - When `mcp__sidecar__show` is available, load `sidecar:pane` before you show a plan. Show the plan once in the pane. The pane refreshes the same file after edits. Do not reopen it for a task change.
 - If the pane is out of view, give USER the instructions from the tool reply. Use your own words for the [full plan in chat](../SKILL.md#questions).
 - Write `plan-for-review.md` only if USER asks for the built-in sidebar.
