@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { drawings, register } from '../hooks/register'
 
 const DIAGRAM = 'flowchart LR\n A --> B'
 const SOURCE = `Before.\n\`\`\` mermaid\n${DIAGRAM}\n\`\`\`\nAfter.`
@@ -334,6 +335,177 @@ test('the component passes the document through on a surface that is not the ter
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe(SOURCE)
   expect(calls).toBe(0)
   await ui.unmount()
+})
+
+// Claude Code abandons a draw when a newer draw of the same place starts, for example after each change of a pane, and
+// stops the run of the script of the old draw. The test kit does not abandon a draw, so this test calls the hook of the
+// component itself, with a signal that it aborts as Claude Code does.
+test('a drawing that Claude Code abandons is not kept: a newer draw that waited for it runs the script again and shows the diagram', async () => {
+  const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    const matcher = rest.length > 1 ? JSON.stringify(rest[0]) : ''
+    hooks[event + matcher] = rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  const draw = hooks['ui.render{"plugin":"mermaid-render","component":"document"}']
+  if (!draw) throw new Error('no hook draws the component document')
+  const runs: string[] = []
+  // Each draw has its own `$`. Claude Code stops a run of an abandoned draw, and refuses each later run of that draw.
+  const dollarOf = (signal: AbortSignal) => ({
+    plugin: { root: '/mod' },
+    ui: { resolve: () => ({ Box: 'Box', Markdown: 'Markdown', Text: 'Text' }) },
+    process: {
+      run: (argv: string[]) => {
+        runs.push(argv[0] as string)
+        const cut = () => new Error(`mermaid-render: $.process.run(${argv[0]}) aborted`)
+        if (signal.aborted) return Promise.reject(cut())
+        if (runs.length === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(cut())))
+        return Promise.resolve({ exitCode: 0, stdout: JSON.stringify({ lines: LINES, styles: {} }), stderr: '', isStdoutTruncated: false })
+      },
+    },
+  })
+  const input = { plugin: 'mermaid-render', surface: 'terminal', component: 'document', props: { text: SOURCE, columns: 60, id: 'abandoned' } }
+  const first = new AbortController()
+  const second = new AbortController()
+  const old = draw(dollarOf(first.signal), input, { signal: first.signal })
+  const newer = draw(dollarOf(second.signal), input, { signal: second.signal })
+  first.abort()
+  await old
+  const tree = (await newer) as Drawn
+  expect(elementsOf(tree).filter(element => element.type === 'Markdown').map(element => element.props?.text)).toEqual(['Before.', 'After.'])
+  expect(linesOf(tree).map(textOf)).toEqual(ART)
+  expect(runs).toEqual(['python3', 'python', 'python3'])
+})
+
+// A run that ended is kept as it ended: a later abort of the draw that started it changes nothing.
+test('a drawing that the script could not draw stays kept when Claude Code abandons its draw after the run ended', async () => {
+  const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    hooks[event + (rest.length > 1 ? JSON.stringify(rest[0]) : '')] = rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  const draw = hooks['ui.render{"plugin":"mermaid-render","component":"document"}']
+  if (!draw) throw new Error('no hook draws the component document')
+  const runs: string[] = []
+  const $ = {
+    plugin: { root: '/mod' },
+    ui: { resolve: () => ({ Box: 'Box', Markdown: 'Markdown', Text: 'Text' }) },
+    process: {
+      run: (argv: string[]) => {
+        runs.push(argv[0] as string)
+        return Promise.resolve({ exitCode: 0, stdout: JSON.stringify({ reason: 'the diagram has no content' }), stderr: '', isStdoutTruncated: false })
+      },
+    },
+  }
+  const input = { plugin: 'mermaid-render', surface: 'terminal', component: 'document', props: { text: SOURCE, columns: 61, id: 'ended' } }
+  const first = new AbortController()
+  await draw($, input, { signal: first.signal })
+  first.abort()
+  const tree = (await draw($, input, { signal: new AbortController().signal })) as Drawn
+  expect(elementsOf(tree).filter(element => element.type === 'Markdown').map(element => element.props?.text)).toEqual(['Before.', `\`\`\` mermaid\n${DIAGRAM}\n\`\`\``, 'After.'])
+  expect(runs).toEqual(['python3'])
+})
+
+// A draw that Claude Code abandons tells the model nothing: the newer draw of the same fence shows the diagram.
+test('review 3-6: an abandoned draw of a fence in a reply adds no note for the model when the newer draw shows the diagram', async () => {
+  const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    hooks[event + (rest.length > 1 ? JSON.stringify(rest[0]) : '')] = rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  const draw = hooks['ui.render{"component":"CodeBlock","props":{"language":"mermaid"}}']
+  if (!draw) throw new Error('no hook draws a Mermaid fence')
+  const runs: string[] = []
+  const notes: unknown[] = []
+  const dollarOf = (signal: AbortSignal) => ({
+    plugin: { root: '/mod' },
+    ui: { resolve: () => ({ Box: 'Box', Markdown: 'Markdown', Text: 'Text' }) },
+    session: { append: async (entry: unknown) => void notes.push(entry) },
+    process: {
+      run: (argv: string[]) => {
+        runs.push(argv[0] as string)
+        const cut = () => new Error(`mermaid-render: $.process.run(${argv[0]}) aborted`)
+        if (signal.aborted) return Promise.reject(cut())
+        if (runs.length === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(cut())))
+        return Promise.resolve({ exitCode: 0, stdout: JSON.stringify({ lines: LINES, styles: {} }), stderr: '', isStdoutTruncated: false })
+      },
+    },
+  })
+  const input = (isClosed: boolean) => ({ component: 'CodeBlock', props: { language: 'mermaid', source: `${DIAGRAM}\n%% abandoned`, isClosed }, viewport: { columns: 64 } })
+  const next = () => ({ type: 'source' })
+  const streaming = new AbortController()
+  await draw(dollarOf(streaming.signal), input(false), Object.assign(next, { signal: streaming.signal }))
+  const first = new AbortController()
+  const second = new AbortController()
+  const old = draw(dollarOf(first.signal), input(true), Object.assign(next, { signal: first.signal }))
+  const newer = draw(dollarOf(second.signal), input(true), Object.assign(() => ({ type: 'source' }), { signal: second.signal }))
+  first.abort()
+  await old
+  const tree = (await newer) as Drawn
+  expect([notes, tree.type === 'source']).toEqual([[], false])
+})
+
+// The newer draw of a new fence whose first draw Claude Code abandoned tells the model when the diagram cannot draw.
+test('review 4-2: after an abandoned draw of a new fence, the newer draw adds one note for the model when the diagram cannot draw', async () => {
+  const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    hooks[event + (rest.length > 1 ? JSON.stringify(rest[0]) : '')] = rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  const draw = hooks['ui.render{"component":"CodeBlock","props":{"language":"mermaid"}}']
+  if (!draw) throw new Error('no hook draws a Mermaid fence')
+  const runs: string[] = []
+  const notes: unknown[] = []
+  const dollarOf = (signal: AbortSignal) => ({
+    plugin: { root: '/mod' },
+    ui: { resolve: () => ({ Box: 'Box', Markdown: 'Markdown', Text: 'Text' }) },
+    session: { append: async (entry: unknown) => void notes.push(entry) },
+    process: {
+      run: (argv: string[]) => {
+        runs.push(argv[0] as string)
+        const cut = () => new Error(`mermaid-render: $.process.run(${argv[0]}) aborted`)
+        if (signal.aborted) return Promise.reject(cut())
+        if (runs.length === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(cut())))
+        return Promise.resolve({ exitCode: 0, stdout: JSON.stringify({ reason: 'the diagram needs 120 columns and has 62' }), stderr: '', isStdoutTruncated: false })
+      },
+    },
+  })
+  const input = (isClosed: boolean) => ({ component: 'CodeBlock', props: { language: 'mermaid', source: `${DIAGRAM}\n%% too wide`, isClosed }, viewport: { columns: 64 } })
+  const next = () => ({ type: 'source' })
+  const streaming = new AbortController()
+  await draw(dollarOf(streaming.signal), input(false), Object.assign(next, { signal: streaming.signal }))
+  const first = new AbortController()
+  const second = new AbortController()
+  const old = draw(dollarOf(first.signal), input(true), Object.assign(next, { signal: first.signal }))
+  const newer = draw(dollarOf(second.signal), input(true), Object.assign(() => ({ type: 'source' }), { signal: second.signal }))
+  first.abort()
+  await old
+  const tree = (await newer) as Drawn
+  expect([notes.length, tree.type]).toEqual([1, 'source'])
+})
+
+// The cache holds the drawings only: a draw that ended keeps no signal of Claude Code. The test kit has no collection of
+// garbage, so the test looks at what the cache holds.
+test('review 3, check of review 1-10: the cache holds a drawing for each source and width, and no signal', async () => {
+  const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    hooks[event + (rest.length > 1 ? JSON.stringify(rest[0]) : '')] = rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  const draw = hooks['ui.render{"plugin":"mermaid-render","component":"document"}']
+  if (!draw) throw new Error('no hook draws the component document')
+  const $ = {
+    plugin: { root: '/mod' },
+    ui: { resolve: () => ({ Box: 'Box', Markdown: 'Markdown', Text: 'Text' }) },
+    process: { run: () => Promise.resolve({ exitCode: 0, stdout: JSON.stringify({ lines: LINES, styles: {} }), stderr: '', isStdoutTruncated: false }) },
+  }
+  drawings.clear()
+  for (let columns = 40; columns < 50; columns += 1) {
+    const signal = new AbortController().signal
+    await draw($, { plugin: 'mermaid-render', surface: 'terminal', component: 'document', props: { text: SOURCE, columns, id: 'kept' } }, { signal })
+  }
+  const kept = await Promise.all([...drawings.values()].map(async one => [one instanceof Promise, Object.keys(one), Object.values(await one).some(value => value instanceof AbortSignal)]))
+  expect(kept).toEqual(Array.from({ length: 10 }, () => [true, [], false]))
 })
 
 // An element of a drawn tree, as plain data.
