@@ -23,7 +23,7 @@ export function putInView($: EngineInterface, path: string) {
   $.ui.invalidate('ui.render')
 }
 
-// Read the file of a shown document again. A file that is gone keeps the text on the screen. The same text draws nothing again.
+// Read the file of a shown document again. A file that cannot be read keeps the text on the screen. The same text draws nothing again.
 async function rereadDocument($: EngineInterface, path: string) {
   if (!(await readDocs($)).some(doc => doc.path === path)) return
   const text = await $.fs.read(path).catch(() => undefined)
@@ -198,7 +198,7 @@ export async function close($: EngineInterface, gone: string) {
 // At the start of a continued conversation, Claude Code gives back the kept values before `session.start`.
 // A tab whose file cannot be read does not come back. The others show the text of the file as it is now.
 // The text of each tab is not kept with the conversation. At the start of a process and after /clear or /resume, the mod
-// reads the file of each tab, drops a tab whose file is gone, and moves the tab in view to a neighbor when its tab went.
+// reads the file of each tab, drops a tab whose file cannot be read, and moves the tab in view to a neighbor when its tab went.
 // After it, each tab of the list has its text in `texts`. Before it ends the prompt or a dialog has the keyboard, so a draw
 // with no text for the tab in view drops no ring. It gives the tabs.
 export async function readTabs($: EngineInterface) {
