@@ -4,7 +4,7 @@
 // below reach the mod in the clone. The band itself is in band.ts.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { type Component, type Container, isKeyRelease, matchesKey, type TUI, type TuiAltScreen, type TuiMainScreen } from "@earendil-works/pi-tui";
+import { type Component, type Container, isKeyRelease, matchesKey, type TUI, type TuiAltScreen, type TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,6 +67,7 @@ export default function (pi: ExtensionAPI) {
         bold: (text: string) => theme.bold(text),
         strikethrough: (text: string) => theme.strikethrough(text),
         color: (name: "success" | "warning", text: string) => theme.fg(name, text),
+        widthOf: visibleWidth,
       };
       const component: Component = {
         render(width: number) {

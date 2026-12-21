@@ -8,7 +8,6 @@ import { firstOf, listTopAfter, pageOf } from "../../mods/sidecar/hooks/helpers.
 import {
   bandCommandOf,
   bandViewOf,
-  cellsOf,
   columnsOf,
   cutTo,
   hideAfterRead,
@@ -34,6 +33,9 @@ export type Style = {
   bold(text: string): string;
   strikethrough(text: string): string;
   color(name: "success" | "warning", text: string): string;
+  // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
+  // library, so the band cuts and pads each line with the measure of Pi.
+  widthOf(text: string): number;
 };
 
 // The characters of the readable part of a project key.
@@ -74,33 +76,32 @@ function listsIn(folder: string) {
   );
 }
 
-// A piece of a line: its text and its style.
-type Piece = [text: string, paint: (text: string) => string];
+// A piece of a line: its text, its style, and the work of a press on it.
+type Piece = [text: string, paint: (text: string) => string, work?: () => void];
 const asIs = (text: string) => text;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-// The pieces cut to `width` columns: the first characters that fit.
-function fit(pieces: Piece[], width: number) {
+// The pieces cut to `width` columns of `widthOf`: the first characters that fit. A cut piece keeps its style and its work.
+function fit(pieces: Piece[], width: number, widthOf: (text: string) => number) {
   const out: Piece[] = [];
   let room = Math.max(0, width);
-  for (const [text, paint] of pieces) {
-    if (cellsOf(text) <= room) {
-      out.push([text, paint]);
-      room -= cellsOf(text);
+  for (const [text, paint, work] of pieces) {
+    if (widthOf(text) <= room) {
+      out.push([text, paint, work]);
+      room -= widthOf(text);
       continue;
     }
     let cut = "";
     for (const { segment } of GRAPHEMES.segment(text)) {
-      if (cellsOf(cut + segment) > room) break;
+      if (widthOf(cut + segment) > room) break;
       cut += segment;
     }
-    if (cut !== "") out.push([cut, paint]);
+    if (cut !== "") out.push([cut, paint, work]);
     break;
   }
   return out;
 }
 
-const textOf = (pieces: Piece[]) => pieces.map(([text]) => text).join("");
 const paintOf = (pieces: Piece[]) => pieces.map(([text, paint]) => paint(text)).join("");
 
 // A press target of the top line: the columns from `from` to `to`, and its work. The work keeps the path of the list
@@ -127,6 +128,8 @@ export class Band {
   private pressed: Target | undefined;
   private bodyLines = 0;
   private drawnStart = 0;
+  // The last draw showed the band. A band that a dialog took all rows from does not take the keys.
+  private isDrawn = false;
 
   readonly folder: string;
 
@@ -175,7 +178,7 @@ export class Band {
 
   // The list before (`by` -1) or after (`by` 1) the list in view comes into view.
   step(by: number) {
-    if (!this.isShown()) return false;
+    if (!this.isShown() || !this.isDrawn) return false;
     const index = this.index();
     const next = firstOf(index + by, this.lists.length, 1);
     // At the first or the last list, the key changes nothing: the list keeps its scroll.
@@ -185,7 +188,7 @@ export class Band {
 
   // A scroll of `by` rows, within the rows of the list in view and the body of the last draw.
   scroll(by: number) {
-    if (!this.isShown()) return false;
+    if (!this.isShown() || !this.isDrawn) return false;
     const rows = rowsInBand(this.lists[this.index()] as List, this.isExpanded).length;
     this.start = listTopAfter(this.start ?? this.drawnStart, rows, this.bodyLines, by);
     return true;
@@ -224,7 +227,8 @@ export class Band {
   lines(width: number, rows: number, style: Style) {
     this.targets = [];
     const body = rows - 2;
-    if (!this.isShown() || body < 1) return [];
+    this.isDrawn = this.isShown() && body >= 1;
+    if (!this.isDrawn) return [];
     const index = this.index();
     const list = this.lists[index] as List;
     const shown = rowsInBand(list, this.isExpanded);
@@ -237,58 +241,58 @@ export class Band {
     // 4 columns are the borders.
     const inner = width - 4;
     const widths = columnsOf(shown, inner);
+    const { widthOf } = style;
     const frame = (text: string): Piece => [text, style.frame];
-    const side = (content: Piece[]) => paintOf(fit([frame("│ "), ...fit(content, inner), frame(" │")], width));
-    const plain = (text: string) => side([[pad(cutTo(text, inner), inner), asIs]]);
+    // The content is cut and padded to the inner width with the measure of Pi, so the right border stays in its column.
+    const side = (content: Piece[]) => {
+      const cut = fit(content, inner, widthOf);
+      const room = Math.max(0, inner - cut.reduce((sum, [text]) => sum + widthOf(text), 0));
+      return paintOf(fit([frame("│ "), ...cut, [" ".repeat(room), asIs], frame(" │")], width, widthOf));
+    };
+    const plain = (text: string) => side([[cutTo(text, inner), asIs]]);
     return [
       this.topLine(index, width, style),
       ...(more.up === "" ? [] : [plain(more.up)]),
       ...shown.slice(part.start, part.end).map((row) => side(rowPieces(row, widths, inner, style))),
       ...(more.down === "" ? [] : [plain(more.down)]),
-      paintOf(fit([frame(`╰${"─".repeat(Math.max(0, width - 2))}╯`)], width)),
+      paintOf(fit([frame(`╰${"─".repeat(Math.max(0, width - 2))}╯`)], width, widthOf)),
     ];
   }
 
   // The top line from the cells of `topCellsOf`: the names of the lists, `+n`, the line, the control, and the corners.
-  // A top line that is wider than `width` loses its last columns before the end corner.
+  // A top line that is wider than `width` loses its last columns before the end corner. A press target is a piece that
+  // the cut keeps, at the columns where it shows.
   private topLine(index: number, width: number, style: Style) {
+    const { widthOf } = style;
     const cells = topCellsOf(this.lists.map(labelOf), 0, index, width, { isExpanded: this.isExpanded });
     const cellText = (cell: (typeof cells)[number]) =>
       cell.kind === "frame" ? cell.text : cell.kind === "name" || cell.kind === "more" || cell.kind === "control" ? cell.label : "";
-    const fill = Math.max(0, width - cells.reduce((sum, cell) => sum + cellsOf(cellText(cell)), 0));
-    const works: (undefined | (() => void))[] = [];
+    const fill = Math.max(0, width - cells.reduce((sum, cell) => sum + widthOf(cellText(cell)), 0));
     const pieces: Piece[] = cells.map((cell) => {
       const text = cell.kind === "fill" ? "─".repeat(fill) : cellText(cell);
       if (cell.kind === "name" || cell.kind === "more") {
         const path = (this.lists[cell.at] as List).path;
-        works.push(() => this.select(path));
-        return [text, cell.kind === "name" && cell.isView ? style.bold : style.dim];
+        return [text, cell.kind === "name" && cell.isView ? style.bold : style.dim, () => this.select(path)];
       }
       if (cell.kind === "control") {
-        works.push(() => {
+        const toggle = () => {
           this.isExpanded = !this.isExpanded;
           this.start = null;
-        });
-        return [text, style.dim];
+        };
+        return [text, style.dim, toggle];
       }
-      works.push(undefined);
       return [text, style.frame];
     });
     const end = pieces.at(-1) as Piece;
-    const kept = fit([...fit(pieces.slice(0, -1), width - cellsOf(end[0])), end], width);
+    const kept = fit([...fit(pieces.slice(0, -1), width - widthOf(end[0]), widthOf), end], width, widthOf);
     let x = 0;
-    kept.forEach(([text], at) => {
-      const work = works[at];
-      if (work) this.targets.push({ from: x, to: x + cellsOf(text), press: work });
-      x += cellsOf(text);
-    });
+    for (const [text, , work] of kept) {
+      if (work) this.targets.push({ from: x, to: x + widthOf(text), press: work });
+      x += widthOf(text);
+    }
     return paintOf(kept);
   }
-}
 
-// Spaces after a text up to `width` columns.
-function pad(text: string, width: number) {
-  return text + " ".repeat(Math.max(0, width - cellsOf(text)));
 }
 
 // The pieces of a row of a task list between the side borders, `inner` columns: the mark, the task, the agent and the
@@ -308,9 +312,9 @@ function rowPieces(row: Row, widths: { agent: number; model: number }, inner: nu
   };
   const value = (text: string, width: number): Piece[] => {
     const cut = cutTo(text, width);
-    return [[cut, paint], [" ".repeat(Math.max(0, width - cellsOf(cut))), asIs]];
+    return [[cut, paint], [" ".repeat(Math.max(0, width - style.widthOf(cut))), asIs]];
   };
   const column = (text: string, width: number): Piece[] => (width === 0 ? [] : [[" ", asIs], ...value(text, width)]);
-  const room = Math.max(0, inner - cellsOf(indent + glyph) - 1 - (widths.agent > 0 ? widths.agent + 1 : 0) - (widths.model > 0 ? widths.model + 1 : 0));
+  const room = Math.max(0, inner - style.widthOf(indent + glyph) - 1 - (widths.agent > 0 ? widths.agent + 1 : 0) - (widths.model > 0 ? widths.model + 1 : 0));
   return [[indent, asIs], [glyph, mark], [" ", asIs], ...value(values[0], room), ...column(values[1], widths.agent), ...column(values[2], widths.model)];
 }
