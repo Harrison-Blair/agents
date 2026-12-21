@@ -1,5 +1,4 @@
 import type { EngineInterface } from 'claude-code'
-import type { Tab } from '../types/index.d.ts'
 import { isOneLine, lastTopOf, renamedIn, screenOf, sectionsOf, targetOf } from './helpers'
 import {
   bandNote, CLOSE_PANE_REPLY, closeReply, moveReply, openPaneReply, paneNoteOf, placeErrorOf, placeIn, placeWords, renameReply,

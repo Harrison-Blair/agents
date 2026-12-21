@@ -1,6 +1,6 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowStartOf, rowTopOf, sectionsOf, slidFirst, tabRowsOf } from './helpers'
+import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowTopOf, sectionsOf, slidFirst, tabRowsOf } from './helpers'
 import {
   band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
 } from './state'
