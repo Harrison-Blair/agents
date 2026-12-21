@@ -326,12 +326,33 @@ export function closedOf<T extends { path: string }>(documents: T[], tabs: { pat
   return documents.filter(one => !open.has(one.path))
 }
 
+// A cell of the list of closed documents as the list shows it: each control character shows as its escape, as "\n" for a
+// line break. A path can contain a control character, and a row keeps its lines. The search finds the text as it shows.
+export function shownCell(text: string) {
+  return text.replace(/\p{Cc}/gu, one => JSON.stringify(one).slice(1, -1))
+}
+
+// The columns of the list of closed documents: the title takes `titleShare` percent of the width, the date `date`
+// columns, and the path the rest. `gap` columns are between two columns.
+export const SELECTOR_COLUMNS = { titleShare: 30, date: 16, gap: 2 }
+
+// The widths of the 3 columns of the list in `width` columns. Each column has at least 1 column.
+export function selectorWidthsOf(width: number) {
+  const title = Math.max(1, Math.floor((width * SELECTOR_COLUMNS.titleShare) / 100))
+  return [title, Math.max(1, width - title - SELECTOR_COLUMNS.date - 2 * SELECTOR_COLUMNS.gap), SELECTOR_COLUMNS.date]
+}
+
+// The chosen row of the list after a move of `by` rows, of `count` rows.
+export function rowAfter(row: number, by: number, count: number) {
+  return Math.max(0, Math.min(count - 1, row + by))
+}
+
 // The rows of the list that the search text `text` keeps, each with the texts that it shows: the title, the path, and the
 // date. `homes` gives the home folder of Unix and of Windows: a path with a drive uses the home folder of Windows.
 export function closedRowsOf(choices: { path: string; title: string; shown: number }[], homes: { unix: string | undefined; windows: string | undefined }, text: string) {
   const rows = choices.map(one => ({
     path: one.path,
-    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? homes.windows : homes.unix), dateOf(one.shown)],
+    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? homes.windows : homes.unix), dateOf(one.shown)].map(shownCell),
   }))
   return rows.filter(row => isMatch(row.cells, text))
 }

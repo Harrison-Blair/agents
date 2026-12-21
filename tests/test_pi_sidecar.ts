@@ -1827,3 +1827,22 @@ test("with the installed Pi, each line of the full window is at most the width: 
     }
   }
 });
+
+// The fixes of the review of PR 5.
+
+test("S9: a control character of a path shows as its escape, and the search finds the text as it shows", async () => {
+  await withHome(async () => {
+    const odd = "/d/two\nlines.md";
+    piFiles = { [odd]: "Odd.", [S.notes]: "Notes." };
+    const band = await start({ cwd: `/home/u/project-${++projects}` });
+    await showAt(band, [[odd, "Odd", dayAt(1, 1)], [S.notes, "Notes", dayAt(1, 2)]]);
+    await band.call("sidecar_tabs", { action: "close", path: odd });
+    await band.command("", "sidecar");
+    band.window.key("left");
+    await until(() => titlesIn(band).length === 1);
+    assert.ok(band.window.lines().some((line) => line.includes("/d/two\\nlines.md")));
+    assert.ok(band.window.lines().every((line) => !line.includes("\n")));
+    typeIn(band, "two\\nl");
+    assert.deepEqual(titlesIn(band), ["Odd"]);
+  });
+});
