@@ -45,6 +45,25 @@ export class Picker {
   entries: Entry[] = [];
   // A move of the chosen row by the keys puts the row in view at the next draw.
   private isRowWanted = false;
+  // The path of the row on each line of the last draw, or "" for a line with no row. A press and its release use the
+  // rows that the person saw.
+  private drawn: string[] = [];
+
+  // A show, a rename or an open of this session changes the entry at once: the list shows no old title, and an open
+  // does not write an old title back.
+  upsert(entry: Entry) {
+    this.entries = [entry, ...this.entries.filter((one) => one.path !== entry.path)].sort((a, b) => b.shown - a.shown);
+  }
+
+  retitle(path: string, title: string) {
+    this.entries = this.entries.map((one) => (one.path === path ? { ...one, title } : one));
+  }
+
+  // The path of the row on the line `line` of the last draw, or undefined for the field, the header, an empty line or
+  // a line out of the list.
+  pathAt(line: number) {
+    return this.drawn[line] || undefined;
+  }
 
   // Each visit to the list starts at its top, with no search text, as in Claude Code.
   reset() {
@@ -87,14 +106,6 @@ export class Picker {
     this.isRowWanted = false;
   }
 
-  // The row at the line `line` of the list in view, or undefined for the field, the header, or no row.
-  rowAt(line: number, count: number) {
-    const at = this.top + line - rowStartOf(0);
-    if (at < 0) return undefined;
-    const row = Math.floor(at / ROW_LINES);
-    return row < count ? row : undefined;
-  }
-
   // The lines of the list, `width` columns and `viewRows` lines: the search field, the header and its line, then
   // `ROW_LINES` lines for each row. With no document of the project, "No documents" is in the center, with no field.
   lines(tabs: { path: string }[], homes: Homes, width: number, viewRows: number, style: PickStyle) {
@@ -105,6 +116,7 @@ export class Picker {
       const line = pad(" ".repeat(Math.max(0, Math.floor((width - widthOf(cut)) / 2))) + style.dim(cut));
       return Array.from({ length: count }, (_, at) => (at === Math.floor((count - 1) / 2) ? line : " ".repeat(width)));
     };
+    this.drawn = [];
     if (closedOf(this.entries, tabs).length === 0) return center(LABELS.noDocuments, viewRows);
     const field = pad(cutTo(`${LABELS.search}: ${this.text}▏`, width, widthOf));
     const rows = this.rows(tabs, homes);
@@ -122,13 +134,16 @@ export class Picker {
     this.top = Math.min(this.top, last);
     this.row = rowInViewOf(rows.length, this.top, viewRows, this.row);
     const all = [field, style.dim(header), style.dim("─".repeat(width))];
+    const paths = ["", "", ""];
     rows.forEach((one, index) => {
       const cells = one.cells.map((cell, at) => wrapTo(cell, widths[at] as number, ROW_LINES, widthOf));
       for (let line = 0; line < ROW_LINES; line++) {
         const text = pad(cutTo(cellsLine(cells.map((lines) => lines[line] ?? "")), width, widthOf));
         all.push(index === this.row ? style.chosen(text) : text);
+        paths.push(one.path);
       }
     });
+    this.drawn = paths.slice(this.top, this.top + viewRows);
     return all.slice(this.top, this.top + viewRows);
   }
 

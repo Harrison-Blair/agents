@@ -101,6 +101,6 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 - In fullscreen mode, a click on ✕ closes the document in view, and a click on a tab shows that document.
 - In the full window, Left and Right select a tab or "+". Shift+Left and Shift+Right move the document in view. `x` closes it. `c` turns "Show completed" on or off. Up, Down, PageUp and PageDown scroll.
 - In the list of closed documents, USER types to search, chooses a row with Up and Down, and opens it with Enter. In fullscreen mode, a click on a row also opens it.
-- The close of the last document leaves the full window open, with "+" in view.
+- The close of the last document leaves the full window open. It shows a task list when the band has one, else "+".
 - The band reads the file of each tab each second, and after each call of `write` or `edit`.
 - A resume and `/tree` bring back the tabs of the active branch of the session.

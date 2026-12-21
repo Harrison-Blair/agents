@@ -221,7 +221,9 @@ export default function (pi: ExtensionAPI) {
       const wrongPlace = placeError(shownText, input);
       if (wrongPlace) fail(toolError(wrongPlace));
       // The entry of the store first: a failed write changes no tab.
-      await saved(store.remember(input.path, input.title, Date.now()));
+      const shown = Date.now();
+      await saved(store.remember(input.path, input.title, shown));
+      band.picker.upsert({ path: input.path, title: input.title, shown });
       const wasPicking = band.isPicking;
       const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input) as Place | undefined);
       band.showDocument();
@@ -277,6 +279,7 @@ export default function (pi: ExtensionAPI) {
         case "rename":
           // The entry of the store first: a failed write changes no tab.
           await saved(store.rename(input.path, input.title));
+          band.picker.retitle(input.path, input.title);
           docs.rename(input.path, input.title);
           keepDocs();
           settle(wasPicking, true);
@@ -293,13 +296,14 @@ export default function (pi: ExtensionAPI) {
           const place = placeIn(input) as Place | undefined;
           const wrong = place ? placeError(text, input) : "";
           docs.texts[input.path] = text;
+          // The tab comes into view before the check of the place, as in Claude Code: also when the place is wrong.
+          band.isPicking = false;
           if (wrong) {
             docs.view(input.path, undefined);
             keepDocs();
             fail(toolError(viewChangedError(wrong, input.path)));
           }
           const at = docs.view(input.path, place);
-          band.isPicking = false;
           keepDocs();
           settle(wasPicking, true);
           return reply(band.isInWindow ? windowViewReply(input.path, at, windowState()) : viewReply(input.path, at, bandState(), ""));
@@ -342,12 +346,13 @@ export default function (pi: ExtensionAPI) {
     redraw();
   };
 
-  // Enter or a click on a row of the list of closed documents: the document comes into view as a tab. A row whose file is
-  // gone opens nothing: the row leaves the list and the store, and a notice names it. A different error of the file or of
-  // the store opens nothing and shows the error.
-  const openChosen = async () => {
-    const entry = band.picker.chosen(band.docs.tabs, homesOf());
-    if (!entry) return;
+  // Enter on the chosen row, or a click on the row of `path`: the document comes into view as a tab, with the title that
+  // the store has now. A row whose file is gone opens nothing: the row leaves the list and the store, and a notice names
+  // it. A different error of the file or of the store opens nothing and shows the error.
+  const openChosen = async (path?: string) => {
+    const shown = path === undefined ? band.picker.chosen(band.docs.tabs, homesOf()) : closedOf(band.picker.entries, band.docs.tabs).find((one) => one.path === path);
+    if (!shown) return;
+    const entry = (await store.get(shown.path)) ?? shown;
     let text: string;
     try {
       text = await readFile(entry.path, "utf8");
@@ -362,7 +367,9 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     // The entry of the store first: a failed write opens no tab.
-    await store.remember(entry.path, entry.title, Date.now());
+    const now = Date.now();
+    await store.remember(entry.path, entry.title, now);
+    band.picker.upsert({ path: entry.path, title: entry.title, shown: now });
     band.openChosen({ path: entry.path, title: entry.title }, text);
     keepDocs();
   };
@@ -406,15 +413,9 @@ export default function (pi: ExtensionAPI) {
     uiContext = ctx;
     band.isInWindow = true;
     band.docs.unmeasure();
-    // A first visit to "+" (no tab and no task list) starts the list. Each open reads the list again.
-    band.settle(false);
-    inUi(readChoices());
-    // Until the overlay starts, a call can close the window: the overlay then ends at once.
-    let isClosed = false;
-    closeWindow = () => {
-      isClosed = true;
-      endWindow();
-    };
+    // With no tab and no task list, "+" is in view: the first visit reads the list. A document in view reads nothing.
+    settle(false, false);
+    // Pi calls the factory before `custom` returns, so `closeWindow` is set for the next event.
     void ctx.ui
       .custom<void>(
         (windowTui, theme, _keys, done) => {
@@ -424,12 +425,13 @@ export default function (pi: ExtensionAPI) {
             endWindow();
             done();
           };
-          if (isClosed) queueMicrotask(() => done());
           const style = styleOf(theme);
           const rows = () => windowTui.terminal.rows;
-          // The row of the list of closed documents under the mouse: the list starts at the second line of the window.
-          const rowAt = (y: number) => (y < 1 ? undefined : band.picker.rowAt(y - 1, band.picker.rows(band.docs.tabs, homesOf()).length));
-          let pressedRow: number | undefined;
+          // The path of the row under the left button, on a line of the list that the last draw showed. The list starts at
+          // the second line of the window. A line below the list (the bottom line, the keys) has no path.
+          const pathAt = (event: { button: string; y: number }) =>
+            event.button === "left" && band.isPicking && event.y >= 1 ? band.picker.pathAt(event.y - 1) : undefined;
+          let pressedPath: string | undefined;
           return {
             render: (width: number) => band.windowLines(width, rows(), style, homesOf()),
             invalidate() {},
@@ -444,14 +446,16 @@ export default function (pi: ExtensionAPI) {
               const wasPicking = band.isPicking;
               if (event.type === "wheel") band.windowScroll(event.wheelDelta ?? 0, false, homesOf(), rows());
               else if (event.type === "press" && event.y === 0 && band.down(event.x)) return { handled: true, render: false };
-              else if (event.type === "press" && band.isPicking && rowAt(event.y) !== undefined) {
-                pressedRow = rowAt(event.y);
+              else if (event.type === "press" && pathAt(event) !== undefined) {
+                pressedPath = pathAt(event);
                 return { handled: true, render: false };
-              } else if (event.type === "click" && band.isPicking && event.y > 0) {
-                const row = rowAt(event.y);
-                if (row === undefined || row !== pressedRow) return undefined;
-                band.picker.row = row;
-                inUi(openChosen());
+              } else if (event.type === "click" && pathAt(event) !== undefined) {
+                // The release opens the row of the press, when the line at the release still shows that row.
+                const path = pathAt(event);
+                const isSame = path === pressedPath;
+                pressedPath = undefined;
+                if (!isSame) return undefined;
+                inUi(openChosen(path));
               } else if (!(event.type === "click" && band.click(event.x))) return undefined;
               band.notice = "";
               keepDocs();

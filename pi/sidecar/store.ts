@@ -90,6 +90,21 @@ export class Store {
     }
   }
 
+  // The entry of a path as the store has it now, or undefined when the store has no entry for it.
+  async get(path: string): Promise<Entry | undefined> {
+    const text = await readFile(join(this.folder, entryFileOf(path)), "utf8").catch((error) => {
+      if (isMissing(error)) return undefined;
+      throw error;
+    });
+    if (text === undefined) return undefined;
+    try {
+      const one = JSON.parse(text) as Entry;
+      return isTabShape(one) && typeof one.shown === "number" && one.path === path ? one : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   // A rename of a tab: the entry of the document gets the title, and keeps its time.
   async rename(path: string, title: string) {
     const one = (await this.read()).find((entry) => entry.path === path);

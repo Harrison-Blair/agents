@@ -3,7 +3,7 @@
 // command. Only the Pi packages are stubbed. The lists are real files in a temporary Pi agent folder.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -21,14 +21,30 @@ const FS = (name: string, sync: boolean) => `
   import * as real from "${name}";
   export * from "${name}";
   export default real;
+  // A test can make an operation of the file system fail: globalThis.piFail(operation, path) throws the error.
+  const fail = (operation, path) => globalThis.piFail?.(operation, String(path));
   export ${sync ? "function readFileSync" : "async function readFile"}(path, ...rest) {
+    fail("readFile", path);
     const text = globalThis.piFiles?.[path];
     if (text !== undefined) return text;
     return real.${sync ? "readFileSync" : "readFile"}(path, ...rest);
   }
   ${sync ? "" : `export async function access(path, ...rest) {
+    fail("access", path);
     if (globalThis.piFiles?.[path] !== undefined) return;
     return real.access(path, ...rest);
+  }
+  export async function writeFile(path, ...rest) {
+    fail("writeFile", path);
+    return real.writeFile(path, ...rest);
+  }
+  export async function rename(from, to) {
+    fail("rename", to);
+    return real.rename(from, to);
+  }
+  export async function readdir(path, ...rest) {
+    fail("readdir", path);
+    return real.readdir(path, ...rest);
   }`}
 `;
 const modules = new Map([
@@ -1855,6 +1871,17 @@ async function storeOf(cwd: string) {
   return new Store(join(AGENT, "sidecar", projectKeyOf(cwd), "store"));
 }
 
+// An error of the system for each operation `operation` on a path that starts with `prefix`, until `stop`. It works on each
+// system, unlike permission bits.
+function failOn(operation: string, prefix: string, code = "EACCES") {
+  (globalThis as Record<string, unknown>).piFail = (op: string, path: string) => {
+    if (op === operation && path.startsWith(prefix)) throw Object.assign(new Error(`${code}: permission denied, ${op} '${path}'`), { code });
+  };
+  return () => {
+    delete (globalThis as Record<string, unknown>).piFail;
+  };
+}
+
 test("B1: a key right after the close of the last document, with no draw between, finds the list of closed documents", async () => {
   piFiles = { ...DOCS };
   const band = await start({ cwd: `/home/u/project-${++projects}` });
@@ -1963,7 +1990,7 @@ test("B3: a failed write of the store at Enter opens no tab, shows the error, an
     band.window.key("left");
     await until(() => titlesIn(band).length === 1);
     const store = await storeOf(cwd);
-    chmodSync(store.folder, 0o555);
+    const stop = failOn("writeFile", store.folder);
     try {
       band.window.key("enter");
       await until(() => band.notes.length > 0);
@@ -1971,7 +1998,7 @@ test("B3: a failed write of the store at Enter opens no tab, shows the error, an
       assert.match(band.window.lines().at(-1) ?? "", /^Sidecar: the list of closed documents failed: EACCES/);
       assert.deepEqual(band.kept()?.tabs, [{ path: S.notes, title: "Notes" }]);
     } finally {
-      chmodSync(store.folder, 0o755);
+      stop();
     }
   });
 });
@@ -1997,14 +2024,14 @@ test("B3: a failed write of the store fails show and rename, and the tabs do not
   }
   // A store folder that Pi can read but not write: the rename finds the entry, and its write fails.
   await store.remember(NOTES_DOC, "Notes", 1);
-  chmodSync(store.folder, 0o555);
+  const stop = failOn("writeFile", store.folder);
   try {
     const renamed = await band.call("sidecar_tabs", { action: "rename", path: NOTES_DOC, title: "Other" });
     assert.equal(renamed.isError, true);
     assert.match(renamed.text, /EACCES/);
     assert.deepEqual(band.kept(), { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC });
   } finally {
-    chmodSync(store.folder, 0o755);
+    stop();
   }
 });
 
@@ -2159,8 +2186,8 @@ test("S5: in fullscreen mode, the wheel scrolls the list of closed documents and
     const after = band.window.lines().slice(1);
     assert.equal(after[0], before[3]);
     // After the scroll of 3 lines, the second row (Doc 13) starts at the line 4 of the window.
-    band.window.mouse({ type: "press", x: 3, y: 4 });
-    band.window.mouse({ type: "click", x: 3, y: 4 });
+    band.window.mouse({ type: "press", button: "left", x: 3, y: 4 });
+    band.window.mouse({ type: "click", button: "left", x: 3, y: 4 });
     await until(() => band.kept()?.shown === paths[13]);
   });
 });
@@ -2222,26 +2249,24 @@ test("S8: the store reads at most READS files at the same time, and an error of 
   const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
   const store = new Store(folder);
   await store.remember("/p/a.md", "A", 1);
-  chmodSync(join(folder, readdirSync(folder)[0] as string), 0o000);
+  const stop = failOn("readFile", folder);
   try {
     await assert.rejects(store.read(), { code: "EACCES" });
   } finally {
-    chmodSync(join(folder, readdirSync(folder)[0] as string), 0o644);
+    stop();
   }
   rmSync(folder, { recursive: true, force: true });
 });
 
 test("S8: a closed document that the system does not let Pi check stays in the list and in the store", async () => {
-  const locked = mkdtempSync(join(tmpdir(), "pi-sidecar-locked-"));
-  const path = join(locked, "doc.md");
-  writeFileSync(path, "# Locked\n");
-  piFiles = { ...DOCS };
+  const locked = "/locked/doc.md";
+  piFiles = { ...DOCS, [locked]: "# Locked\n" };
   const cwd = `/home/u/project-${++projects}`;
   const band = await start({ cwd });
-  await band.call("sidecar_show", { path, title: "Locked" });
+  await band.call("sidecar_show", { path: locked, title: "Locked" });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
-  await band.call("sidecar_tabs", { action: "close", path });
-  chmodSync(locked, 0o000);
+  await band.call("sidecar_tabs", { action: "close", path: locked });
+  const stop = failOn("access", "/locked/");
   try {
     await band.command("", "sidecar");
     band.window.key("left");
@@ -2250,8 +2275,7 @@ test("S8: a closed document that the system does not let Pi check stays in the l
     assert.ok(band.window.lines().some((line) => line.startsWith("Locked")));
     assert.deepEqual((await (await storeOf(cwd)).read()).map((one) => one.title).sort(), ["Locked", "Notes"]);
   } finally {
-    chmodSync(locked, 0o755);
-    rmSync(locked, { recursive: true, force: true });
+    stop();
   }
 });
 
@@ -2290,6 +2314,107 @@ test("the chosen row shows its title when a complete row does not fit in the ful
 });
 
 // The fixes of the second review of PR 5.
+
+test("S3: Enter right after a rename and the last close, before the list is read again, opens the new title", async () => {
+  piFiles = { ...DOCS };
+  const cwd = `/home/u/project-${++projects}`;
+  const band = await start({ cwd });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Changed" });
+  await band.command("", "sidecar");
+  await band.call("sidecar_tabs", { action: "rename", path: NOTES_DOC, title: "New Name" });
+  band.window.key("x");
+  // The row shows the new title at once, before the list is read again.
+  assert.ok(band.window.lines().some((line) => line.startsWith("New Name")), JSON.stringify(band.window.lines()));
+  band.window.key("enter");
+  await until(() => band.kept()?.tabs.length === 1);
+  assert.deepEqual(band.kept()?.tabs, [{ path: NOTES_DOC, title: "New Name" }]);
+  assert.equal((await (await storeOf(cwd)).get(NOTES_DOC))?.title, "New Name");
+});
+
+test("S3: an open takes the title that the store has now, also after a rename by a different session", async () => {
+  piFiles = { ...DOCS };
+  const cwd = `/home/u/project-${++projects}`;
+  const band = await start({ cwd });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Old" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  await band.call("sidecar_tabs", { action: "close", path: NOTES_DOC });
+  await band.command("", "sidecar");
+  band.window.key("left");
+  await until(() => band.window.lines().some((line) => line.startsWith("Old")));
+  const store = await storeOf(cwd);
+  await store.remember(NOTES_DOC, "From the other session", 5);
+  band.window.key("enter");
+  await until(() => band.kept()?.tabs.length === 2);
+  assert.deepEqual(band.kept()?.tabs.at(-1), { path: NOTES_DOC, title: "From the other session" });
+  assert.equal((await store.get(NOTES_DOC))?.title, "From the other session");
+});
+
+test("S3: /sidecar with a document in view reads the store only at the visit to \"+\"", async () => {
+  piFiles = { ...DOCS, "/d/gone.md": "Gone." };
+  const cwd = `/home/u/project-${++projects}`;
+  const band = await start({ cwd });
+  await band.call("sidecar_show", { path: "/d/gone.md", title: "Gone" });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_tabs", { action: "close", path: "/d/gone.md" });
+  const { "/d/gone.md": _gone, ...rest } = piFiles;
+  piFiles = rest;
+  const store = await storeOf(cwd);
+  await band.command("", "sidecar");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(await store.get("/d/gone.md"), "the store keeps the entry until a visit to +");
+  band.window.key("left");
+  await until(() => band.window.lines().some((line) => line.startsWith("Notes")) === false && band.window.lines().some((line) => line.includes("No documents")));
+  assert.equal(await store.get("/d/gone.md"), undefined);
+});
+
+test("S5: only a left press and release on the same drawn row opens it: not the key line, not the bottom line, not the right button, not a row that changed", async () => {
+  await withHome(async () => {
+    const paths = Array.from({ length: 15 }, (_, at) => `${SEARCH_DIR}/doc-${at}.md`);
+    piFiles = Object.fromEntries(paths.map((path, at) => [path, `Document ${at}.`]));
+    const band = await start({ cwd: `/home/u/project-${++projects}` });
+    await showAt(band, paths.map((path, at) => [path, `Doc ${at}`, dayAt(1, 1, at)] as [string, string, number]));
+    for (const path of paths.slice(1)) await band.call("sidecar_tabs", { action: "close", path });
+    await band.command("", "sidecar");
+    band.window.key("left");
+    await until(() => titlesIn(band).length > 0);
+    const click = (y: number, button = "left") => {
+      band.window.mouse({ type: "press", button, x: 5, y });
+      band.window.mouse({ type: "click", button, x: 5, y });
+    };
+    const lines = band.window.lines();
+    // 30 rows: the line 28 is the bottom line, the line 29 the line of the keys.
+    click(28);
+    click(29);
+    click(4, "right");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(band.kept()?.tabs.map((one) => one.path), [paths[0]]);
+    assert.match(lines[4] ?? "", /^Doc 14/);
+    // The press is on Doc 14. A new search text puts Doc 5 on that line before the release.
+    band.window.mouse({ type: "press", button: "left", x: 5, y: 4 });
+    for (const char of "Doc 5") band.window.key(char);
+    assert.match(band.window.lines()[4] ?? "", /^Doc 5 /);
+    band.window.lines();
+    band.window.mouse({ type: "click", button: "left", x: 5, y: 4 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(band.kept()?.tabs.map((one) => one.path), [paths[0]]);
+  });
+});
+
+test("S2: a view whose place changed during the call puts its tab in view, also from \"+\"", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start();
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.command("", "sidecar");
+  band.window.key("left");
+  assert.match(band.window.lines().at(-1) ?? "", /^Type to search/);
+  const view = band.prepare("sidecar_tabs", { action: "view", path: NOTES_DOC, heading: "Later" });
+  piFiles = { ...piFiles, [NOTES_DOC]: LONG_NOTES.replace("## Later", "## Other") };
+  const result = await view.run();
+  assert.equal(result.isError, true);
+  assert.match(result.text, /The tab .* is in view\.$/);
+  assert.match(band.window.lines().at(-1) ?? "", /^←→ tab/);
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /\(in view\)/);
+});
 
 test("S9: U+007F and the C1 controls of a path show as escapes", async () => {
   const { closedRowsOf } = await import("../mods/sidecar/hooks/helpers.ts");
