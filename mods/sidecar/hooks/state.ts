@@ -84,8 +84,14 @@ export const drawn = {
   // A draw that started before a write of the list places the tab in the old list, so the next draw places it again.
   first: 0,
   wanted: '',
-  // Whether the last draw of the pane was the one line above the prompt of a narrow terminal.
-  isLine: false,
+  // Whether the last draw of the pane was in the seat above the prompt of a narrow fullscreen terminal. The mod then
+  // seats the pane again, and the documents show in the band until the pane is in the dock.
+  isInline: false,
+  // Whether the last open of the pane was asked for: /sidecar or the action `open_pane`. On the main screen only an open
+  // that was asked for keeps its seat above the prompt.
+  isAsked: false,
+  // Whether the last draw of the pane was above the prompt of the main screen, with an open that nobody asked for.
+  isUnasked: false,
   // The parts of the document that the pane drew last, from the top: the key of the ruler of the part, the empty rows
   // above it, and for a section of the source, its first line and its heading. The selector has no parts.
   parts: [] as { key: string; gap: number; line?: number; heading?: string }[],
@@ -97,8 +103,23 @@ export const drawn = {
 export const partRows = new Map<string, number>()
 
 // The kept target of a place: the tab, the first line of the target section, and the text of the tab at the call.
-// The path is empty when no target is kept. Until the target ends, each draw puts the view at the target.
-export const target = { path: '', line: 0, text: '' }
+// The path is empty when no target is kept. Until the target ends, each draw puts the view at the target. `call` counts
+// the calls with a place, so that the band moves again for a new call with the same target.
+export const target = { path: '', line: 0, text: '', call: 0 }
+
+// The documents in the band above the prompt. Claude Code scrolls the band. `id` is the id of the band, from its last
+// draw. `top`: the tab whose next draw in the band moves the band to its top (a change of the tab, a new show, a close).
+// A draw of a different tab that Claude Code started before the change does not move the band. `reached`: the `sign` of the last move that Claude Code made, so that a redraw does not move the
+// band again. `tries`: the moves to the target that Claude Code refused because it did not draw the target yet.
+// `hasDocuments`: the last draw of the band had the documents. `isDrawn`: the last draw of the band that ended, of the
+// draws that started, drew a document that the person sees: not a task list, and /band, a survey, the height or a
+// collapse did not hide it. `draws` counts the draws of the band that started.
+// `wanted`: the move that waits for the draw: '' (none), 'start' (the top), or the key of the part of the target, with
+// `sign`, the kept target and the columns of the draw that asked for it.
+export const band = { id: '', top: '', wanted: '', sign: '', reached: '', tries: 0, hasDocuments: false, isDrawn: false, draws: 0 }
+
+// Whether the terminal has the fullscreen layout, from the last draw of the band. Undefined before that draw.
+export const screen = { isFullscreen: undefined as boolean | undefined }
 
 // The key of the search field of the selector, and of the hidden stop that stays while the ring is on the field and the field is gone.
 export const SEARCH = 'search'

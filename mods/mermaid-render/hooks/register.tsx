@@ -41,16 +41,25 @@ function cacheId(text: string, columns: number) {
 }
 
 // Each source and width is drawn once: Claude Code asks again for a repaint, a new width, and the pane of another mod.
-const drawings = new Map<string, Promise<Drawing>>()
+// `signal` aborts when Claude Code abandons the draw that started the run, for example for a newer draw of a pane.
+// Claude Code then stops the run of the script. That drawing is not kept, and a draw that waits for it runs the script
+// again. The check is at the end of the run: a drawing that ended keeps no signal.
+export const drawings = new Map<string, Promise<Drawing>>()
 
-function drawingOf($: EngineInterface, source: string, columns: number) {
+async function drawingOf($: EngineInterface, source: string, columns: number, signal: AbortSignal): Promise<Drawing> {
   const id = cacheId(source, columns)
   let drawing = drawings.get(id)
   if (!drawing) {
-    drawing = render($, source, columns)
+    const run: Promise<Drawing> = render($, source, columns).then(done => {
+      if ('reason' in done && signal.aborted && drawings.get(id) === run) drawings.delete(id)
+      return done
+    })
+    drawing = run
     drawings.set(id, drawing)
   }
-  return drawing
+  const done = await drawing
+  if (drawings.get(id) === drawing || signal.aborted) return done
+  return drawingOf($, source, columns, signal)
 }
 
 // The theme colors of the roles of termaid. The look follows the theme of the person.
@@ -129,6 +138,8 @@ const noted = new Set<string>()
 // The fences that opened in this turn and did not close yet. Claude Code asks for a fence as it opens only while it
 // streams, and then as it closes. A fence of an older reply that is drawn again, at a new width, is not new.
 let open = 0
+// The sources of the new fences whose draw Claude Code abandoned: the draw of the same fence that ends next is new.
+const handed = new Set<string>()
 
 // Tells the model, once for each fence in a turn, that a diagram of its reply shows as source, and why.
 async function note($: EngineInterface, source: string, reason: string) {
@@ -427,9 +438,16 @@ export const register: Register = on => {
     }
     const isNew = open > 0
     if (isNew) open -= 1
-    const drawing = await drawingOf($, e.props.source, (e.viewport?.columns ?? 80) - GUTTER)
+    const drawing = await drawingOf($, e.props.source, (e.viewport?.columns ?? 80) - GUTTER, next.signal)
+    // A draw that Claude Code abandoned tells the model nothing: a newer draw shows the fence, and its run can succeed. The
+    // newer draw is then the new draw of the fence.
+    if (next.signal.aborted) {
+      if (isNew) handed.add(e.props.source)
+      return next(e)
+    }
+    const isNewNow = isNew || handed.delete(e.props.source)
     if ('reason' in drawing) {
-      if (isNew) await note($, e.props.source, drawing.reason)
+      if (isNewNow) await note($, e.props.source, drawing.reason)
       return next(e)
     }
     return diagramOf(els, drawing.lines, drawing.styles)
@@ -438,6 +456,7 @@ export const register: Register = on => {
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
       noted.clear()
+      handed.clear()
       open = 0
     }
     return next(e)
@@ -447,7 +466,7 @@ export const register: Register = on => {
   // The key of each part is `id` and then the index of the part. Claude Code
   // refuses two parts with the same key in one tree, so a mod that draws two
   // documents in one pane gives each its own `id`.
-  on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e) => {
+  on('ui.render', { plugin: 'mermaid-render', component: 'document' }, async ($, e, next) => {
     const { Box, Markdown, Text } = $.ui.resolve(e)
     const { text, columns, id = '' } = e.props
     if (e.surface !== 'terminal') return <Markdown text={text} />
@@ -502,7 +521,7 @@ export const register: Register = on => {
         )
       }
       if ('source' in part) {
-        const drawing = await drawingOf($, part.source, columns - part.indent)
+        const drawing = await drawingOf($, part.source, columns - part.indent, next.signal)
         if ('reason' in drawing) return <Markdown key={`${id}${at}`} text={part.fenced} />
         return <Box key={`${id}${at}`} marginLeft={part.indent}>{diagramOf({ Box, Text }, drawing.lines, drawing.styles)}</Box>
       }

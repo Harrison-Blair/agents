@@ -124,16 +124,21 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings. This module imports nothing.
 - `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
   It also holds the search text of the selector, the rows of each part of a document, and the kept target of a place.
+  It also holds the state of the documents in the band (`band`) and the layout of the terminal (`screen`).
 - `store.ts`: the list of the documents of the project in the store of the mod.
 - `actions.ts`: the tab actions, and the move of the view to the kept target.
+  It also holds the rule of the place: the documents show in the band while the pane has no seat (`isInBand`).
 - `focus.ts`: the keyboard focus of the pane.
 - `tool.ts`: the tools `show` and `tabs`, the check of a place, and the headings on the screen.
 - `pane.tsx`: the drawing of the pane, the plan table, one ruler for each heading section, and the posts of its `Client` elements.
+  It also gives the parts of a document (`piecesOf`) to the pane and to the band.
+- `inband.tsx`: the documents in the band. It gives the tabs and the drawing of the document in view to `band.tsx`.
+  It also moves the band to its top and to the target of a place with `$.ui.scroll`.
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
 
 A module imports only the modules that are before it in this sequence:
-`helpers.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `register.tsx`.
-`tool.ts` and `pane.tsx` do not import each other. `pane.tsx` also imports `./list`.
+`helpers.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `inband.tsx`, `register.tsx`.
+`tool.ts` and `pane.tsx` do not import each other. `inband.tsx` does not import `tool.ts`. `pane.tsx` also imports `./list`.
 `tool.ts` also imports `codeLinesOf` from `./list`: a place uses the fence rule of `list.ts`.
 Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
@@ -144,8 +149,13 @@ The band, the plan table of the pane, and the count of the tool `show` use the o
 They also use the one section rule of `list.ts`.
 `list.ts` imports nothing. `band.tsx` imports only `claude-code` and `./list`.
 Only `register.tsx` imports `band.tsx`.
+`register.tsx` gives the documents of `inband.tsx` to the band draw of `band.tsx`. So `band.tsx` does not import a module of the document pane.
+`band.tsx` declares the atom `covered`: it is true while a press on a task list covers the document in view of the band.
+When the pane takes the documents, the band forgets that press. The document in view is in view again when the documents come back to the band.
 The module of the show handler imports the count of the tasks of a plan from `./list`.
 The band part of `sidecar` only reads files: the list files and the plans that they name. It does not write or delete a file.
+While the pane has no seat, the band also shows the documents of the tool `show`. A document and the task lists are tabs of one top line.
+Claude Code scrolls the band. The mod does not move a document in the band itself.
 The skill `tasks` of `sidecar` is in `mods/sidecar/skills/tasks/SKILL.md`. It gives the agent the rules of the band.
 The skill has the name `tasks`, not `band`. Claude Code refuses a command of a mod that has the name of a skill of the same mod. The test kit does not show that refusal.
 The skill `pane` of `sidecar` is in `mods/sidecar/skills/pane/SKILL.md`. It gives the agent the rules of the pane.

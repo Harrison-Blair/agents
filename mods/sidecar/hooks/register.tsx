@@ -1,13 +1,14 @@
 import type { Register } from 'claude-code'
-import { loadBand, registerBand, startBand } from './band'
+import { bandState, drawBand, loadBand, registerBand, showDocument, startBand } from './band'
 import { planTasks } from './list'
 import { documentFolderOf, isDocument, isOneLine, pageOf, tabRowsOf } from './helpers'
-import { drawn, keys, moveView, PANE, readDocs, readShown, SEARCH, tops, updateOpen } from './state'
-import { openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
+import { band, drawn, keys, moveView, PANE, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
+import { isInBand, openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
-import { isOnScreen, keepTarget, paneNote, placeError, placeIn, registerTools, RESERVED, runAction, showError, wrongInput } from './tool'
+import { bandNote, isOnScreen, keepTarget, paneNote, placeError, placeIn, registerTools, RESERVED, runAction, showError, wrongInput } from './tool'
 import type { Input } from './tool'
 import { drawPane, message } from './pane'
+import { bandDocuments, endBandDraw, endBandTarget, startBandDraw } from './inband'
 
 // The fullscreen terminal docks a pane beside the chat from this width.
 const DOCK_COLUMNS = 110
@@ -21,6 +22,9 @@ function tasksNote(text: string) {
   if (open === 0) return 'Each task of the plan is done.'
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }
+
+// The documents of the band when the document part fails.
+const NO_DOCUMENTS = { tabs: [], view: '', draw: async () => null, select: async () => {}, close: async () => {} }
 
 // The end of the post that the mod handles last. See the hook `ui.message`.
 let posts: Promise<unknown> = Promise.resolve()
@@ -75,13 +79,19 @@ export const register: Register = on => {
     // With the keys in the tab row, the mark goes to the shown tab.
     if ((await placeNow($)) === 'tabs') keys.mark = path
     // An open by Claude would take the full window away: the pane that is on the screen in its full window stays there.
-    // A new pane is not drawn yet: `isLine` of the last draw, before the close, is not true of it.
-    if (!(await $.ui.panes()).some(one => one.id === PANE)) drawn.isLine = false
-    const opened = drawn.isDocked || !(await isOnScreen($)) ? await openDocked($) : undefined
-    await updateOpen($, () => true)
+    // An open by Claude asks for the dock. Claude Code places it only in the dock of a fullscreen terminal from 110 columns,
+    // and else keeps it off the screen. The main screen has no dock, so there the mod does not open the pane.
+    if (screen.isFullscreen !== false && (drawn.isDocked || !(await isOnScreen($)))) {
+      await openDocked($)
+      await updateOpen($, () => true)
+    }
+    // With no seat for the pane, the band above the prompt shows the document.
+    const inBand = await isInBand($)
+    await showDocument($, inBand)
     const plan = title.startsWith(PLAN) ? ` ${tasksNote(shownText)}` : ''
-    if (opened?.isPlaced === false) {
-      return { result: `"${title}" is ready in a tab${at}, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.${plan}` }
+    if (inBand) {
+      const note = bandNote(await bandState($))
+      return { result: (note === '' ? `The band above the prompt shows "${title}"${at}.` : `"${title}" is the tab that the band above the prompt shows${at}. ${note}`) + plan }
     }
     const note = await paneNote($)
     return { result: (note === '' ? `The display area shows "${title}"${at}.` : `"${title}" is the tab that the display area shows${at}. ${note}`) + plan }
@@ -91,17 +101,20 @@ export const register: Register = on => {
     const input = Object.fromEntries(Object.entries(e).filter(([name]) => !RESERVED.includes(name)))
     const wrong = await wrongInput($, input)
     if (wrong) return { deny: `sidecar: ${wrong}` }
-    return { result: await runAction($, input as Input) }
+    // The action `view` puts the document in view in the band, also in place of a task list.
+    if (input.action === 'view') await showDocument($, false)
+    const done = await runAction($, input as Input, () => bandState($))
+    return typeof done === 'string' ? { result: done } : { deny: `sidecar: ${done.deny}` }
   })
 
   // A write or an edit of a shown file changes the document on the screen.
   on('tool.call', { tool: 'Write' }, async ($, e, next) => rereadAfter($, await next(e), e.file_path)).catch((_, e, next) => next(e))
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => rereadAfter($, await next(e), e.file_path)).catch((_, e, next) => next(e))
 
-  // Below the dock width, the person reads the document in the full window. Escape goes back to the chat.
-  // With no tab, the pane shows the selector.
+  // Below the dock width, the person reads the document in the full window. Escape goes back to the chat. On the main
+  // screen, the full placement is the tallest seat above the prompt. With no tab, the pane shows the selector.
   on('command.run', { command: 'sidecar' }, async ($, e) => {
-    await openPane($, e.presentation.columns < DOCK_COLUMNS)
+    await openPane($, e.presentation.columns < DOCK_COLUMNS || !e.presentation.isFullscreen)
     return {}
   })
 
@@ -113,6 +126,8 @@ export const register: Register = on => {
   // close that this hook makes.
   on('ui.close', async ($, e, next) => {
     if (e.id !== PANE) return next(e)
+    // A pane that an open creates after this close is not in the seat of the last draw.
+    drawn.isInline = false
     await updateOpen($, () => false)
     if (e.origin.kind !== 'person') return next(e)
     await $.ui.close({ id: PANE })
@@ -176,5 +191,23 @@ export const register: Register = on => {
     return {}
   })
 
+  // The person scrolls the band while it draws a document: a kept target ends, as in the pane. Claude Code moves the band.
+  // A scroll of the band while it draws no document (the pane shows the documents, a task list is in view, /band hid
+  // the band) keeps the target.
+  on('ui.scroll', async ($, e, next) => {
+    if (e.component === 'AbovePrompt' && e.origin.kind === 'person' && band.isDrawn) endBandTarget()
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
+
+  // The band above the prompt: the task lists, and the documents while the pane has no seat. The band part works when the
+  // document part fails (C6): then the band has no documents.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const draw = startBandDraw()
+    const docs = await bandDocuments($, e, draw).catch(() => undefined)
+    const tree = await drawBand($, e, next, docs ?? NO_DOCUMENTS)
+    endBandDraw(draw, docs?.isDrawn() === true)
+    return tree
+  })
 }

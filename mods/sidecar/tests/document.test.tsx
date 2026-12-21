@@ -202,10 +202,11 @@ test('task edits leave the reader in another document, in search, or with the pa
   await ui.unmount()
 })
 
-test('on a narrow terminal the result names the command, and the command opens the full window', async ($, on) => {
+test('R1: on a narrow terminal the band shows the document, and the command opens the full window', async ($, on) => {
   const seen = engine(on, { [PLAN]: 'The plan.' }, false)
+  await $.session.start(START)
   const ran = await show($, PLAN, 'Plan')
-  expect(ran.result).toBe('"Plan" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
+  expect(ran.result).toBe('The band above the prompt shows "Plan".')
 
   await $.command.run(command(109))
   expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true })
@@ -302,39 +303,84 @@ test('a call whose title does not start with "Plan: " gets the reply with no tas
   }
 })
 
-test('the task text of a plan follows the reply of a pane that is not on the screen', async ($, on) => {
+test('the task text of a plan follows the reply of the band', async ($, on) => {
   engine(on, { [PLAN]: TASKS }, false)
-  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('"Plan: Demo" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person. The plan has 3 open tasks.')
+  await $.session.start(START)
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The band above the prompt shows "Plan: Demo". The plan has 3 open tasks.')
 })
 
 test('the task text of a plan follows the note about the pane', async ($, on) => {
   const seen = engine(on, { [PLAN]: TASKS, [NOTES]: TASKS })
   await show($, PLAN, 'Plan: Demo')
-  // The pane waits for room.
-  seen.pane = { isPlaced: false, isShown: false }
+  // The pane is behind the pane of another mod.
+  seen.pane = { isPlaced: true, isShown: false }
   const ui = await $.ui.mount(pane(100))
   await ui.drawn()
-  expect((await show($, NOTES, 'Plan: Demo')).result).toBe('"Plan: Demo" is the tab that the display area shows. The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The plan has 3 open tasks.')
+  expect((await show($, NOTES, 'Plan: Demo')).result).toBe('"Plan: Demo" is the tab that the display area shows. The pane is behind the pane of another mod. Tell the person to click the tab "Sidecar" at the top of the pane area. The plan has 3 open tasks.')
   await ui.unmount()
 })
 
-test('a pane that the fullscreen terminal moved above the prompt draws one line', async ($, on) => {
-  engine(on, { [PLAN]: 'The plan.' })
+test('R6, R9: a pane that the fullscreen terminal moved above the prompt draws nothing; on the main screen a pane that nobody asked for closes, and the pane of /sidecar draws the document', async ($, on) => {
+  const { seen, clock } = clocked(on, { [PLAN]: 'The plan.' })
   await show($, PLAN, 'Plan')
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
 
   const narrow = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
-  expect((await narrow.find({ type: 'Text' }))?.text).toBe('1 tab open in /sidecar')
-  // A narrow pane does not make the line wrap to a second row.
-  expect((await narrow.find({ type: 'Text' }))?.props).toMatchObject({ dimColor: true })
-  expect((await narrow.find({ type: 'Text' }))?.props).toMatchObject({ wrap: 'truncate-end' })
+  expect(await narrow.find({ type: 'Text' })).toBeUndefined()
   expect(await narrow.find({ type: 'Markdown' })).toBeUndefined()
   await narrow.unmount()
+  await clock.advance(0)
 
-  // The main screen has no dock: the pane above the prompt is the display area.
-  const main = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: false } })
+  // The main screen seats above the prompt also an open that nobody asked for, as at a continue: the mod closes it.
+  const unasked = await $.ui.mount({ ...inline, viewport: { columns: 150, rows: 58, isFullscreen: false } })
+  expect(await unasked.find({ type: 'Markdown' })).toBeUndefined()
+  await unasked.unmount()
+  await clock.advance(0)
+  expect(seen.pane).toBeUndefined()
+  // /sidecar asks for the seat: the pane above the prompt is the display area.
+  await $.command.run({ ...command(150), presentation: { isFullscreen: false, columns: 150 } })
+  const main = await $.ui.mount({ ...inline, viewport: { columns: 150, rows: 58, isFullscreen: false } })
   expect((await main.find({ type: 'Markdown' }))?.text).toBe('The plan.')
   await main.unmount()
+})
+
+test('review 4-1: on the main screen the pane of /sidecar reads the file each second, also after /clear lost the kept value of the open pane', async ($, on) => {
+  const { seen, clock } = clocked(on, { [PLAN]: 'The plan.' })
+  // /clear drops the values that last with the conversation. The test binds no conversation, so it gives no value of
+  // `open` after the clear.
+  let isCleared = false
+  on('state.get', async ($, e, next) => {
+    const key = (e as { key?: string }).key ?? (e as { ref?: { key?: string } }).ref?.key
+    return isCleared && key === 'open' ? { value: { value: undefined, version: 0 } } : next(e)
+  })
+  await $.session.start(START)
+  await show($, PLAN, 'Plan')
+  await $.command.run({ ...command(150), presentation: { isFullscreen: false, columns: 150 } })
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
+  const main = await $.ui.mount({ ...inline, viewport: { columns: 150, rows: 58, isFullscreen: false } })
+  seen.pane = { isPlaced: true, isShown: true }
+  // /clear: the kept values of the conversation go. The pane stays on the screen.
+  isCleared = true
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([PLAN, PLAN, PLAN])
+  await main.unmount()
+})
+
+test('review 3-10: a draw in the dock before the callback of a draw above the prompt keeps the pane open', async ($, on) => {
+  const { seen, clock } = clocked(on, { [PLAN]: 'The plan.' })
+  await show($, PLAN, 'Plan')
+  let closes = 0
+  seen.onClose = () => void (closes += 1)
+  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
+  // A resize: one frame above the prompt of the fullscreen terminal, then the dock again before the callback runs.
+  const narrow = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
+  await narrow.unmount()
+  const docked = await $.ui.mount({ ...pane(98), viewport: { columns: 150, rows: 58, isFullscreen: true } })
+  expect((await docked.find({ type: 'Markdown' }))?.text).toBe('The plan.')
+  await docked.unmount()
+  await clock.advance(0)
+  expect(closes).toBe(0)
 })
 
 test('from 110 columns the command opens the pane beside the chat, with the newest text', async ($, on) => {
@@ -397,7 +443,7 @@ test('the engine runs the command at once during a turn', async ($, on) => {
   await $.session.start(START)
   expect(commands).toEqual([
     { name: 'sidecar', description: 'Open the display area of Sidecar', immediate: true },
-    { name: 'band', description: 'Hide or show the task lists of Sidecar above the prompt', immediate: true },
+    { name: 'band', description: 'Hide or show the band of Sidecar above the prompt', immediate: true },
   ])
 })
 
@@ -425,7 +471,7 @@ test('R16: the tool description says what the tool does, gives the document fold
   for (const _ of paths) await $.session.start(START)
 
   expect(descriptions[0]).toBe([
-    'Show a Markdown file in the display area beside the chat, in a tab. A Mermaid block in the file shows as a diagram.',
+    'Show a Markdown file in a tab of the Sidecar display area: the pane beside the chat, or the band above the prompt when the pane has no room. A Mermaid block in the file shows as a diagram.',
     `Put a new document in ${FOLDER}. To show a Markdown file that exists, use its path.`,
     'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
     'Before your first call of this tool, load the skill `sidecar:pane` and follow it.',
@@ -491,7 +537,7 @@ test('C21: while a tab is in view, the pane reads its file each second and draws
   await ui.unmount()
 })
 
-test('C21: the pane reads no file while it is closed or while the selector is in view', async ($, on) => {
+test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector is in view; with the pane closed the mod reads the file each second while the band draws the document, and not while the band is collapsed or /band hides it', async ($, on) => {
   const files = { [PLAN]: 'First text.', [NOTES]: 'Notes.' }
   const { seen, clock } = clocked(on, files)
   await $.session.start(START)
@@ -504,11 +550,36 @@ test('C21: the pane reads no file while it is closed or while the selector is in
   expect(seen.reads).toEqual([])
   await press(ui, PLAN)
   await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'close_pane' } as never)
+  await ui.unmount()
+  // The band reads the file of the document that it draws. /band hides the band: no file is read.
+  const band = await $.ui.mount(bandAt(83))
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([PLAN, PLAN, PLAN])
+  await band.unmount()
+  // Ctrl+X Ctrl+A collapsed the band: the person sees no part of the document, and no file is read.
+  const collapsed = await $.ui.mount({ ...bandAt(83), props: { ...bandAt(83).props, isCollapsed: true } })
   seen.reads.length = 0
   await clock.advance(3000)
   expect(seen.reads).toEqual([])
-  await ui.unmount()
+  await collapsed.unmount()
+  const again = await $.ui.mount(bandAt(83))
+  await $.command.run({ command: 'band', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 88 } })
+  await again.redraw()
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([])
+  await again.unmount()
 })
+
+// The band above the prompt of a fullscreen terminal, `bodyColumns` wide.
+function bandAt(bodyColumns: number) {
+  return {
+    plugin: 'sidecar', surface: 'terminal', component: 'AbovePrompt', requestId: 'above-prompt',
+    viewport: { columns: bodyColumns + 5, rows: 40, isFullscreen: true },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 15, bodyColumns, scroll: { offset: 0, bodyRows: 14 }, view: {} },
+  } as const
+}
 
 test('C21: a run with -p reads no file each second', async ($, on) => {
   const files = { [PLAN]: 'First text.' }
@@ -518,19 +589,6 @@ test('C21: a run with -p reads no file each second', async ($, on) => {
   seen.reads.length = 0
   await clock.advance(3000)
   expect(seen.reads).toEqual([])
-})
-
-test('C27: a press on the one line opens the pane in the full window, as /sidecar does', async ($, on) => {
-  // A click on the line and Enter on its button each press the button.
-  const seen = engine(on, { [PLAN]: 'The plan.' })
-  await show($, PLAN, 'Plan')
-  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const
-  const ui = await $.ui.mount(inline)
-  expect((await ui.find({ type: 'Button', key: 'line' }))?.text).toBe('1 tab open in /sidecar')
-  const before = seen.opens.length
-  await (ui as never as { press: (target: object) => Promise<unknown> }).press({ key: 'line' })
-  expect(seen.opens.slice(before)).toEqual([{ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true }])
-  await ui.unmount()
 })
 
 test('T1 F1: a task line with blank text does not count: a plan whose only real task is done has each task done', async ($, on) => {

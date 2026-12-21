@@ -20,6 +20,8 @@ declare module 'claude-code' {
       view: ViewPath
       hidden: HiddenPaths
       completed: CompletedFolder
+      // Whether a document is in view in the band, and not a task list.
+      covered: boolean
     }
   }
 }

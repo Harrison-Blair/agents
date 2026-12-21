@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
 import { dateOf, isMatch, isTabShape, neighborOf, placeOf, startsOf } from './helpers'
 import {
-  drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
+  band, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
   updateChoices, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
 import { changeList, listChoices, remember } from './store'
@@ -12,6 +12,7 @@ import { changeList, listChoices, remember } from './store'
 // Open the pane in the dock. The docked pane has the background of the chat: the line of the dock is the only separator.
 // With `focus`, the open asks for the keyboard.
 export function openDocked($: EngineInterface, focus?: true) {
+  drawn.isAsked = false
   return $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', ...(focus ? { focus } : {}) })
 }
 
@@ -26,7 +27,22 @@ async function rereadDocument($: EngineInterface, path: string) {
   if (!(await readDocs($)).some(doc => doc.path === path)) return
   const text = await $.fs.read(path).catch(() => undefined)
   if (text === undefined || text === (await readTexts($))[path]) return
+  await keepText($, path, text)
+}
+
+// Keep the text of the tab `path`. A change of the text ends the kept target of the tab. The end is here and not in a
+// draw: a draw that started before the change has the old text, and it must not end a target of the new text.
+// A move of the band that waits for a new try goes to a key of the old text: it ends too.
+async function keepText($: EngineInterface, path: string, text: string) {
+  endChangedTarget(path, text)
   await updateTexts($, all => ({ ...all, [path]: text }))
+}
+
+// A text `text` of the tab `path` that is not the text of its kept target ends the target.
+function endChangedTarget(path: string, text: string) {
+  if (target.path !== path || target.text === text) return
+  target.path = ''
+  band.wanted = ''
 }
 
 // Each open of the selector reads the list again and starts at its top, with no search text.
@@ -43,12 +59,13 @@ export async function pick($: EngineInterface) {
 // selector out of view, the list of the project, and the tab in the row. The list has the tab before the tab is
 // in view: a draw between the two writes then finds the document of the tab in view, and keeps the tab row and its stops.
 export async function openTab($: EngineInterface, path: string, title: string, text: string, change: (list: Tab[]) => Tab[]) {
-  await updateTexts($, all => ({ ...all, [path]: text }))
+  await keepText($, path, text)
   await updateDocs($, change)
   await updateShown($, () => path)
   await updatePicking($, () => false)
   await remember($, path, title)
   putInView($, path)
+  band.top = path
 }
 
 // A press on a row of the selector opens its document as a tab at the right end, in view.
@@ -78,11 +95,45 @@ export async function shownRows($: EngineInterface) {
   return rows.filter(row => isMatch(row.cells, search.text))
 }
 
-// While the pane is open and a tab is in view, the pane reads the file of the tab each second, so that a change by a
-// different program shows.
+// While the pane has its seat and a tab is in view, and while the band draws a document, the mod reads the file of the tab
+// in view each second, so that a change by a different program shows. A band that shows a task list, that /band hid, or
+// that the documents do not use reads no file. The seat of the pane is the fact: the kept value `open` does not last
+// over /clear, and on the main screen a show does not set it.
 export async function readInView($: EngineInterface) {
-  if (!(await readOpen($)) || (await isSelectorInView($))) return
+  if (await isInBand($)) {
+    if (!band.isDrawn) return
+  }
+  else if (await isSelectorInView($)) return
   await rereadDocument($, await readShown($))
+}
+
+// The documents show in the band above the prompt while the pane has no seat: the pane is closed, it waits for room, or
+// Claude Code moved it above the prompt of a narrow fullscreen terminal (the mod then seats it again). A pane behind the
+// pane of another mod has its seat.
+export async function isInBand($: EngineInterface) {
+  if ((await readDocs($)).length === 0) return false
+  const entry = (await $.ui.panes()).find(one => one.id === PANE)
+  return !entry || !entry.isPlaced || drawn.isInline
+}
+
+// Claude Code moves a docked pane above the prompt when the terminal gets too narrow for the dock. The mod closes it and
+// opens it again with no ask: Claude Code then keeps it off the screen until the terminal has room for the dock, and the
+// band shows the documents. A close by the mod keeps the pane on the list of the panes that the person asked for.
+export async function reseat($: EngineInterface) {
+  if (!drawn.isInline) return
+  await $.ui.close({ id: PANE })
+  drawn.isInline = false
+  await openDocked($)
+  await updateOpen($, () => true)
+  $.ui.invalidate('ui.render')
+}
+
+// Close a pane that Claude Code seated above the prompt of the main screen with no ask. The band shows the documents.
+export async function closeUnasked($: EngineInterface) {
+  if (!drawn.isUnasked) return
+  drawn.isUnasked = false
+  await $.ui.close({ id: PANE })
+  $.ui.invalidate('ui.render')
 }
 
 // Whether the selector is in view: the person picks a document, or no tab is open. A caller that read the list gives it.
@@ -90,12 +141,17 @@ export async function isSelectorInView($: EngineInterface, list?: Tab[]) {
   return (await readPicking($)) || (list ?? (await readDocs($))).length === 0
 }
 
-// Show the tab `path`, with the text of its file as it is now. A different tab ends the kept target.
+// Show the tab `path`, with the text of its file as it is now. A different tab ends the kept target, also a return to
+// the tab of the target from a different tab. The tab in view keeps its target.
+// A close of the tab during the read of its file leaves the tab in view as it is, and the result is false.
 export async function select($: EngineInterface, path: string) {
-  if (path !== target.path) target.path = ''
+  if (path !== target.path || path !== (await readShown($))) target.path = ''
+  band.top = path
   await rereadDocument($, path)
+  if (!(await readDocs($)).some(one => one.path === path)) return false
   await updateShown($, () => path)
   await updatePicking($, () => false)
+  return true
 }
 
 // Move the tab `path` to the position `to` of the list of the conversation, in one step on the list.
@@ -114,11 +170,15 @@ export async function moveTab($: EngineInterface, path: string, to: number, canM
 // Close the tab `gone`. The file stays on disk. The close of the last tab closes the pane.
 // The close of the tab in view shows its neighbor, which is next to it, so in the row.
 // In the selector, a close leaves the selector in view, and the closed document joins the list.
+// In the band, each close ends the kept target, and the band goes to its top. The pane keeps the target of the tab in
+// view when a different tab closes.
 export async function close($: EngineInterface, gone: string) {
   const list = await readDocs($)
   const path = await readShown($)
   const isPicking = await isSelectorInView($, list)
   const after = list.filter(one => one.path !== gone)
+  if (await isInBand($)) target.path = ''
+  band.top = gone === path ? neighborOf(list, after, gone) : path
   // The tab in view goes: its neighbor, whose text is in `texts`, comes into view before the list loses the tab. A draw
   // between the two writes then has the tab row and its stops, so the ring of Claude Code stays on its stop.
   if (gone === path) await updateShown($, () => neighborOf(list, after, gone))
@@ -144,6 +204,7 @@ export async function readTabs($: EngineInterface) {
   const files = await Promise.all(kept.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
   const found = files.filter(each => each.text !== undefined)
   const list = found.map(each => each.one)
+  for (const each of found) endChangedTarget(each.one.path, each.text as string)
   await updateTexts($, () => Object.fromEntries(found.map(each => [each.one.path, each.text as string])))
   const path = await readShown($)
   if (!list.some(one => one.path === path)) await updateShown($, () => neighborOf(kept, list, path))
@@ -174,6 +235,7 @@ export async function openPane($: EngineInterface, isFull: boolean) {
   const opened = isFull
     ? await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
     : await openDocked($)
+  drawn.isAsked = true
   await updateOpen($, () => true)
   return opened
 }
@@ -182,11 +244,8 @@ export async function openPane($: EngineInterface, isFull: boolean) {
 // above the first heading is the top of the document. The view goes to a section when the pane measured the parts down
 // to that section. A change of the text ends the target, and the view keeps its row.
 export function followTarget(path: string, text: string) {
-  if (target.path !== path) return
-  if (text !== target.text) {
-    target.path = ''
-    return
-  }
+  // A draw with a different text started before the change of the text. The change ended the target (keepText).
+  if (target.path !== path || text !== target.text) return
   if (target.line === 0) return tops.set(path, 0)
   const parts = drawn.parts.slice(0, drawn.parts.findIndex(one => one.line === target.line) + 1)
   const starts = startsOf(parts.map(one => one.gap), parts.map(one => partRows.get(one.key)))
