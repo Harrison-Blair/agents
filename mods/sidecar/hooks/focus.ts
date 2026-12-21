@@ -122,7 +122,8 @@ async function useKey($: EngineInterface, name: string): Promise<boolean | 'fiel
     return true
   }
   if (name !== 'return' || !rows[keys.row]) return false
-  // A row whose file is gone leaves the selector, and the selector stays in view. The next draw chooses a row in view.
+  // A row whose file is not there leaves the selector; a row whose file cannot be read stays (choose in actions.ts). The
+  // selector stays in view. When a row stays, the next draw chooses a row in view.
   await choose($, (rows[keys.row] as { path: string }).path)
   return true
 }

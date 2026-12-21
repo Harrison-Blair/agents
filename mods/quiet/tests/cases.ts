@@ -249,6 +249,26 @@ export const CASES: Case[] = [
     open: ["c1", "q1"],
     draws: { c1: none, r1: line("Read 1 file"), q1: stock },
   },
+  {
+    name: "Q11: a tool with the name of an Object member counts as a tool (Claude Code)",
+    harness: "claude",
+    items: [
+      { kind: "call", id: "r1", tool: "Read", input: { file_path: "a.ts" } },
+      { kind: "call", id: "t1", tool: "toString", input: {} },
+      { kind: "call", id: "t2", tool: "constructor", input: {} },
+    ],
+    draws: { r1: line("Read 1 file, used 2 tools"), t1: none, t2: none },
+  },
+  {
+    name: "Q11: a tool with the name of an Object member counts as a tool, ended or open (Pi)",
+    harness: "pi",
+    items: [
+      { kind: "call", id: "t1", tool: "toString", input: {} },
+      { kind: "call", id: "t2", tool: "__proto__", input: {} },
+    ],
+    open: ["t2"],
+    draws: { t1: line("Used 1 tool", "Using 1 tool"), t2: none },
+  },
 ];
 
 const bash = (id: string): CaseItem => ({ kind: "call", id, tool: "Bash", input: { command: "ls" } });
