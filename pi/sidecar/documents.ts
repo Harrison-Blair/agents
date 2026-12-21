@@ -88,9 +88,10 @@ export class Docs {
     this.covered = false;
   }
 
+  // A new text of a tab that is not in view leaves the measure of the tab in view.
   private change(event: TargetEvent) {
     this.target = targetAfter(this.target, event);
-    this.isMeasured = false;
+    if (event.kind !== "text" || event.path === this.shown) this.isMeasured = false;
   }
 
   // The words of a reply for a place, and the kept target. With no place, the kept target ends.
@@ -152,10 +153,10 @@ export class Docs {
     return this.tabs.some((one) => one.path === path);
   }
 
-  // A title that starts with "Plan: " draws a plan table, so a rename makes the measure old.
+  // A title that starts with "Plan: " draws a plan table, so a rename of the tab in view makes the measure old.
   rename(path: string, title: string) {
     this.tabs = renamedIn(this.tabs, path, title);
-    this.isMeasured = false;
+    if (path === this.shown) this.isMeasured = false;
   }
 
   // A tab that closed during the call does not move.

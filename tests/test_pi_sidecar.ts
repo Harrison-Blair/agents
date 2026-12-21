@@ -1420,3 +1420,19 @@ test("the release of a close mark whose tab closed before it changes nothing: th
   assert.equal(band.lines()[1]?.trim(), "Later");
   assert.deepEqual(band.kept(), { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC });
 });
+
+test("a rename or a new text of a tab that is not in view keeps the headings on the screen of the tab in view", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ rows: 30 });
+  const screen = async () => (await band.call("sidecar_tabs", { action: "list" })).text.split("\n").at(-1);
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes", heading: "Checks" });
+  band.lines();
+  const before = await screen();
+  assert.match(before ?? "", /^On the screen: "Checks"/);
+  await band.call("sidecar_tabs", { action: "rename", path: PLAN_DOC, title: "Plan: New" });
+  assert.equal(await screen(), before);
+  piFiles = { ...piFiles, [PLAN_DOC]: `${DOCS[PLAN_DOC]}\n\nA new line.` };
+  await band.tick();
+  assert.equal(await screen(), before);
+});
