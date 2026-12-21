@@ -16,12 +16,16 @@ export type Case = {
   files: Record<string, string>
   // The tabs before the call: one call of `show` for each, in this order. The last one is in view.
   before: Doc[]
+  // The state of the pane before the call, when the case needs it: `closed` (the person closed the pane after the calls
+  // of `show`) or `open`.
+  paneBefore?: 'closed' | 'open'
   // The call: the tool and its input.
   call: { tool: 'show' | 'tabs'; input: Record<string, unknown> }
   // The reply, or the text of the error.
   reply: { result: string } | { error: string }
-  // The tabs after the call, in the order of the row, and the path of the tab in view.
-  after: { tabs: Doc[]; view: string }
+  // The tabs after the call, in the order of the row, and the path of the tab in view. `pane`, when the case checks it:
+  // `closed`, `open` (on the screen), or `waiting` (open, and the screen has no room for it).
+  after: { tabs: Doc[]; view: string; pane?: 'closed' | 'open' | 'waiting' }
 }
 
 const NOTES = '/home/u/docs/notes.md'
@@ -163,6 +167,13 @@ export const CASES: Case[] = [
     after: same([]),
   },
   {
+    name: 'show refuses a title that is not text',
+    where: 'band', files: FILES, before: [],
+    call: { tool: 'show', input: { path: NOTES, title: 5 } },
+    reply: { error: 'sidecar: give `path` and `title` as text.' },
+    after: same([]),
+  },
+  {
     name: 'show refuses an empty title',
     where: 'band', files: FILES, before: [],
     call: { tool: 'show', input: { path: NOTES, title: '' } },
@@ -280,10 +291,31 @@ export const CASES: Case[] = [
   },
   {
     name: 'close_pane closes the pane and keeps the tabs',
-    where: 'pane', files: FILES, before: [notes],
+    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
     call: { tool: 'tabs', input: { action: 'close_pane' } },
     reply: { result: 'The pane is closed. The tabs stay.' },
-    after: same([notes]),
+    after: { ...same([notes]), pane: 'closed' },
+  },
+  {
+    name: 'open_pane opens a closed pane with the tabs',
+    where: 'pane', files: FILES, before: [notes, other], paneBefore: 'closed',
+    call: { tool: 'tabs', input: { action: 'open_pane' } },
+    reply: { result: 'The pane is open.' },
+    after: { ...same([notes, other]), pane: 'open' },
+  },
+  {
+    name: 'open_pane on an open pane says that it is open',
+    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
+    call: { tool: 'tabs', input: { action: 'open_pane' } },
+    reply: { result: 'The pane is open.' },
+    after: { ...same([notes]), pane: 'open' },
+  },
+  {
+    name: 'open_pane on a screen with no room for the pane says what to tell the person (Claude Code)',
+    where: 'band', harness: 'claude', files: FILES, before: [notes], paneBefore: 'closed',
+    call: { tool: 'tabs', input: { action: 'open_pane' } },
+    reply: { result: 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.' },
+    after: { ...same([notes]), pane: 'waiting' },
   },
   // tabs: each wrong input is refused, and the tabs stay.
   {
@@ -349,6 +381,27 @@ export const CASES: Case[] = [
     reply: { error: 'sidecar: give `position` as a whole number from 1 to 2, the number of open tabs.' },
     after: same([notes, other]),
   })),
+  {
+    name: 'view refuses a heading and a line in one call',
+    where: 'band', files: FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Checks', line: 5 } },
+    reply: { error: 'sidecar: give `heading` or `line`, not the two.' },
+    after: same([notes, other]),
+  },
+  {
+    name: 'view refuses a heading that is not text',
+    where: 'band', files: FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 5 } },
+    reply: { error: 'sidecar: give `heading` as text.' },
+    after: same([notes, other]),
+  },
+  {
+    name: 'rename refuses a title that is not text',
+    where: 'band', files: FILES, before: [notes],
+    call: { tool: 'tabs', input: { action: 'rename', path: NOTES, title: 5 } },
+    reply: { error: 'sidecar: give `title` as text that is not empty.' },
+    after: same([notes]),
+  },
   {
     name: 'rename refuses an empty title',
     where: 'band', files: FILES, before: [notes],
