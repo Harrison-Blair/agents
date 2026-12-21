@@ -33,24 +33,39 @@ const START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
 const QUIET = { command: 'quiet', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } } as const
 
 const said = (role: 'user' | 'assistant', text: string): SessionMessage => ({ role, text, toolUses: [] })
+// The calls of a stored assistant message, each with the outcome that the transcript holds once the call ended.
 const calls = (...uses: [id: string, tool: string, input?: Record<string, unknown>][]): SessionMessage => ({
+  role: 'assistant',
+  text: '',
+  toolUses: uses.map(([tool_use_id, tool, input = {}]) => ({ tool_use_id, tool, input, text: 'out' })),
+})
+// The calls of an assistant message whose outcome the transcript does not hold yet.
+const inFlight = (...uses: [id: string, tool: string, input?: Record<string, unknown>][]): SessionMessage => ({
   role: 'assistant',
   text: '',
   toolUses: uses.map(([tool_use_id, tool, input = {}]) => ({ tool_use_id, tool, input })),
 })
 
-const use = (id: string, tool: string, more: { isExpanded?: boolean; isErrored?: boolean; input?: unknown } = {}) => ({
+// A tool row. An ended call has its output; `running` draws the row of an open call (no output yet).
+const use = (id: string, tool: string, more: { isExpanded?: boolean; isErrored?: boolean; isInterrupted?: boolean; input?: unknown; running?: boolean } = {}) => ({
   plugin: 'quiet', surface: 'terminal', component: 'ToolUse', requestId: id,
-  props: { tool_use_id: id, tool, input: more.input ?? {}, isRunning: false, isErrored: more.isErrored ?? false, isInterrupted: false, isExpanded: more.isExpanded ?? false },
+  props: {
+    tool_use_id: id, tool, input: more.input ?? {}, isRunning: more.running ?? false, isErrored: more.isErrored ?? false,
+    isInterrupted: more.isInterrupted ?? false, isExpanded: more.isExpanded ?? false, output: more.running ? undefined : 'out',
+  },
 } as const)
 const result = (id: string, tool: string, more: { isExpanded?: boolean; isErrored?: boolean } = {}) => ({
   plugin: 'quiet', surface: 'terminal', component: 'ToolResult', requestId: id,
   props: { tool_use_id: id, tool, output: { stdout: 'out', stderr: 'no such file' }, isErrored: more.isErrored ?? false, isExpanded: more.isExpanded ?? false },
 } as const)
-const group = (id: string, ids: [id: string, tool: string, input?: unknown][], more: { isCallsOnly?: boolean; isExpanded?: boolean } = {}) => ({
+// A group; the calls in `running` are open (no output yet).
+const group = (id: string, ids: [id: string, tool: string, input?: unknown][], more: { isCallsOnly?: boolean; isExpanded?: boolean; running?: string[] } = {}) => ({
   plugin: 'quiet', surface: 'terminal', component: 'ToolGroup', requestId: id,
   props: {
-    calls: ids.map(([tool_use_id, tool, input = {}]) => ({ tool_use_id, tool, input, isRunning: false, isErrored: false, isInterrupted: false })),
+    calls: ids.map(([tool_use_id, tool, input = {}]) => {
+      const running = more.running?.includes(tool_use_id) ?? false
+      return { tool_use_id, tool, input, isRunning: running, isErrored: false, isInterrupted: false, output: running ? undefined : 'out' }
+    }),
     isActive: false, isExpanded: more.isExpanded ?? false, isCallsOnly: more.isCallsOnly ?? true,
   },
 } as const)
@@ -60,6 +75,11 @@ async function shown(ui: { drawn: () => Promise<unknown> }) {
   const tree = (await ui.drawn()) as { type: string; props?: Record<string, unknown>; children?: unknown }
   if (tree.type === 'Box' && tree.props?.display === 'none') return 'hidden'
   return JSON.stringify(tree.children ?? tree.props?.children)
+}
+
+// The text of each line that a mounted row shows.
+async function linesOf(ui: { findAll: (query: { type: 'Text' }) => Promise<{ text?: string }[]> }) {
+  return (await ui.findAll({ type: 'Text' })).map(found => found.text)
 }
 
 async function quietOn($: Engine) {
@@ -201,8 +221,10 @@ test('R9: while a run grows over two steps, its line changes from one command to
   seen.messages = [said('user', 'Go.'), calls(['b1', 'Bash', { command: 'ls' }])]
   step.uses = [['b2', 'Bash', { command: 'pwd' }]]
   await runStep($, 1)
-  expect((await first.find({ type: 'Text' }))?.text).toBe('Ran 2 commands')
+  // Q8: the streamed call is open until its row reports its end.
+  expect(await linesOf(first)).toEqual(['Ran 1 command', 'Running 1 command'])
   expect(await shown(await $.ui.mount(use('b2', 'Bash')))).toBe('hidden')
+  expect(await linesOf(first)).toEqual(['Ran 2 commands'])
 })
 
 test('R9: a step that streams a text before its call starts a new run', async ($, on) => {
@@ -248,4 +270,157 @@ test('R2, R6: /resume binds another conversation, and its runs come from its own
   for (const id of ['b1', 'b3', 'b4']) lines.push((await (await $.ui.mount(use(id, 'Bash'))).find({ type: 'Text' }))?.text)
   expect(lines).toEqual(['Ran 2 commands', 'Ran 1 command', 'Ran 1 command'])
   expect(await shown(await $.ui.mount(use('b2', 'Bash')))).toBe('hidden')
+})
+
+// ---- Q8: the running line of the open calls ----
+
+const SLEEP = [said('user', 'Go.'), calls(['r1', 'Read', { file_path: 'a.ts' }], ['r2', 'Read', { file_path: 'b.ts' }]), inFlight(['b1', 'Bash', { command: 'sleep 15' }])]
+
+test('Q8 R1, R2: the first row draws the count line and the running line directly under it; the other rows take no space', async ($, on) => {
+  engine(on, SLEEP)
+  await quietOn($)
+  const first = await $.ui.mount(use('r1', 'Read'))
+  expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command'])
+  const tree = (await first.drawn()) as { type: string; props: Record<string, unknown> }
+  expect(tree).toMatchObject({ type: 'Box', props: { marginTop: 1, flexDirection: 'column' } })
+  expect(await shown(await $.ui.mount(use('r2', 'Read')))).toBe('hidden')
+  expect(await shown(await $.ui.mount(use('b1', 'Bash', { running: true })))).toBe('hidden')
+})
+
+for (const [how, ended] of [
+  ['its output', { isRunning: false, output: { stdout: '', stderr: '' } }],
+  ['an error', { isRunning: false, isErrored: true, output: 'Exit code 1' }],
+  ['an interrupt', { isRunning: false, isInterrupted: true }],
+] as const) {
+  test(`Q8 R3, R4: a hidden running row that reports ${how} redraws the first row: the call joins the count line`, async ($, on) => {
+    const seen = engine(on, SLEEP)
+    await quietOn($)
+    const first = await $.ui.mount(use('r1', 'Read'))
+    const sleep = use('b1', 'Bash', { running: true, input: { command: 'sleep 15' } })
+    const row = await $.ui.mount(sleep)
+    expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command'])
+    const before = seen.invalidations
+    await row.redraw({ ...sleep.props, ...ended })
+    expect(seen.invalidations).toBeGreaterThan(before)
+    expect(await linesOf(first)).toEqual(['Read 2 files, ran 1 command'])
+    expect(await shown(row)).toBe('hidden')
+  })
+}
+
+test('Q8 R1a: a call whose input streams (a tool chunk, no row yet) is open', async ($, on) => {
+  const seen = engine(on, [said('user', 'Go.'), calls(['r1', 'Read', { file_path: 'a.ts' }])])
+  const step = steps(on)
+  await quietOn($)
+  const first = await $.ui.mount(use('r1', 'Read'))
+  expect(await linesOf(first)).toEqual(['Read 1 file'])
+  const before = seen.invalidations
+  step.uses = [['w1', 'Write', { file_path: 'n.md' }]]
+  await runStep($, 1)
+  expect(seen.invalidations).toBeGreaterThan(before)
+  expect(await linesOf(first)).toEqual(['Read 1 file', 'Editing 1 file'])
+})
+
+test('Q8 R3, R4: a calls-only group draws the running line of its open call, and redraws when the call ends', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['r1', 'Read', { file_path: 'a' }]), inFlight(['g1', 'Grep', { pattern: 'x' }])])
+  await quietOn($)
+  const running = group('grp', [['r1', 'Read', { file_path: 'a' }], ['g1', 'Grep', { pattern: 'x' }]], { running: ['g1'] })
+  const folded = await $.ui.mount(running)
+  expect(await linesOf(folded)).toEqual(['Read 1 file', 'Running 1 search'])
+  await folded.redraw(group('grp', [['r1', 'Read', { file_path: 'a' }], ['g1', 'Grep', { pattern: 'x' }]]).props)
+  expect(await linesOf(folded)).toEqual(['Read 1 file, searched 1 time'])
+})
+
+test('Q8 R3a: a calls-only group with an open Bash that turns into a stock group leaves the run, and the first row redraws', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['e1', 'Edit', { file_path: 'a' }]), inFlight(['r1', 'Read', { file_path: 'b' }], ['b1', 'Bash', { command: 'false' }])])
+  await quietOn($)
+  const edit = await $.ui.mount(use('e1', 'Edit'))
+  const calling = group('grp', [['r1', 'Read', { file_path: 'b' }], ['b1', 'Bash', { command: 'false' }]], { running: ['b1'] })
+  const folded = await $.ui.mount(calling)
+  expect(await linesOf(edit)).toEqual(['Read 1 file, edited 1 file', 'Running 1 command'])
+  expect(await shown(folded)).toBe('hidden')
+  // The command fails: the group holds an errored call, so it is not calls-only and draws as stock.
+  const failed = { ...calling.props, isCallsOnly: false, calls: calling.props.calls.map(call => ({ ...call, isRunning: false, isErrored: call.tool_use_id === 'b1', output: 'out' })) }
+  await folded.redraw(failed)
+  expect((await folded.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  expect(await linesOf(edit)).toEqual(['Edited 1 file'])
+})
+
+test('Q8 R7: a resumed session has no running line: the stored transcript holds the end of each call', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['b1', 'Bash'], ['b2', 'Bash'], ['a1', 'Agent'])])
+  await quietOn($)
+  // Only the first row has drawn: the ends of b2 and a1 come from the stored transcript.
+  expect(await linesOf(await $.ui.mount(use('b1', 'Bash')))).toEqual(['Ran 2 commands, ran 1 agent'])
+})
+
+test('Q8 R7: ctrl+o draws a running row as stock', async ($, on) => {
+  engine(on, SLEEP)
+  await quietOn($)
+  expect((await (await $.ui.mount(use('b1', 'Bash', { running: true, isExpanded: true }))).find({ type: 'Text' }))?.text).toBe('stock ToolUse b1')
+})
+
+test('Q8 R9: a live group whose script (REPL) runs draws as stock, then folds into the count line when its nested calls arrive', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['r0', 'Read', { file_path: 'c.ts' }]), said('assistant', 'Now the script.'), inFlight(['x1', 'REPL', { code: '...' }])])
+  await quietOn($)
+  const earlier = await $.ui.mount(use('r0', 'Read'))
+  const live = { ...group('grp', [['x1', 'REPL', { code: '...' }]]), props: { ...group('grp', [['x1', 'REPL', { code: '...' }]]).props, isActive: true } }
+  const folded = await $.ui.mount(live)
+  expect((await folded.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  // The stock group does not hide the count line of an earlier run.
+  expect(await linesOf(earlier)).toEqual(['Read 1 file'])
+  // The script ends: Claude Code adds its nested calls to the group, each with its output.
+  const ended = group('grp', [['x1', 'REPL', { code: '...' }], ['r1', 'Read', { file_path: 'a' }], ['r2', 'Read', { file_path: 'b' }], ['b1', 'Bash', { command: 'sleep 15' }]])
+  await folded.redraw({ ...ended.props, isActive: true })
+  expect(await linesOf(folded)).toEqual(['Read 2 files, ran 1 command'])
+  expect(await linesOf(earlier)).toEqual(['Read 1 file'])
+})
+
+test('Q8 R9: a script group joins the run of the calls before it once the script ends', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['r0', 'Read', { file_path: 'c.ts' }]), inFlight(['x1', 'REPL', { code: '...' }])])
+  await quietOn($)
+  const first = await $.ui.mount(use('r0', 'Read'))
+  const live = group('grp', [['x1', 'REPL', { code: '...' }]])
+  const row = await $.ui.mount({ ...live, props: { ...live.props, isActive: true } })
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  expect(await linesOf(first)).toEqual(['Read 1 file'])
+  // A group that is no longer live folds, also with the script as its last call.
+  await row.redraw({ ...live.props, isActive: false })
+  expect(await shown(row)).toBe('hidden')
+  await row.redraw(group('grp', [['x1', 'REPL', { code: '...' }], ['b1', 'Bash', { command: 'ls' }]]).props)
+  expect(await linesOf(first)).toEqual(['Read 1 file, ran 1 command'])
+  expect(await shown(row)).toBe('hidden')
+})
+
+test('Q8 R9: a live group whose last call is Poll (it waits for a dispatched script) draws as stock, then folds when the nested calls arrive', async ($, on) => {
+  engine(on, [said('user', 'Go.'), inFlight(['x1', 'REPL'], ['r1', 'Read', { file_path: 'README.md' }], ['x2', 'REPL'], ['p1', 'Poll'])])
+  await quietOn($)
+  const calls = [['x1', 'REPL', { code: '...' }], ['r1', 'Read', { file_path: 'README.md' }], ['x2', 'REPL', { code: '...' }], ['p1', 'Poll', {}]] as [string, string, unknown][]
+  const waiting = group('grp', calls, { running: ['p1'] })
+  // Poll joins the group before it runs: isRunning false, no output.
+  const idle = { ...waiting.props, isActive: true, calls: waiting.props.calls.map(call => (call.tool_use_id === 'p1' ? { ...call, isRunning: false } : call)) }
+  const row = await $.ui.mount({ ...waiting, props: idle })
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  await row.redraw({ ...waiting.props, isActive: true })
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  // The sleep ends: Poll has its output and the nested Bash of the second script joins the group.
+  const ended = group('grp', [...calls, ['b1', 'Bash', { command: 'sleep 10' }]])
+  await row.redraw({ ...ended.props, isActive: true })
+  expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])
+  await row.redraw({ ...ended.props, isActive: false })
+  expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])
+})
+
+test('Q8 R10: the count line draws dim and the running line in the spinner color (claude)', async ($, on) => {
+  engine(on, SLEEP)
+  await quietOn($)
+  const first = await $.ui.mount(use('r1', 'Read'))
+  const [count, running] = (await first.findAll({ type: 'Text' })).map(found => ({ text: found.text, dimColor: found.props.dimColor, color: found.props.color }))
+  expect(count).toEqual({ text: 'Read 2 files', dimColor: true, color: undefined })
+  expect(running).toEqual({ text: 'Running 1 command', dimColor: undefined, color: 'claude' })
+})
+
+test('Q8 R10: a run with only open calls draws its running line alone, in the spinner color', async ($, on) => {
+  engine(on, [said('user', 'Go.'), inFlight(['b1', 'Bash', { command: 'sleep 10' }], ['b2', 'Bash', { command: 'sleep 10' }])])
+  await quietOn($)
+  const first = await $.ui.mount(use('b1', 'Bash', { running: true }))
+  expect((await first.findAll({ type: 'Text' })).map(found => [found.text, found.props.color, found.props.dimColor])).toEqual([['Running 2 commands', 'claude', undefined]])
 })

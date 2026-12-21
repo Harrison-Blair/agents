@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { layout, Runs } from "../mods/quiet/hooks/rules.ts";
 import { CASES, RUNS_CASES } from "../mods/quiet/tests/cases.ts";
-import { compactedEntries, itemsOfEntries, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
+import { compactedEntries, itemsOfEntries, lineText, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
 
 // ---- Shared cases (also run by mods/quiet/tests/rules.test.ts) ----
 
 for (const c of CASES) {
   test(`shared: ${c.name}`, () => {
-    assert.deepEqual(Object.fromEntries(layout(c.harness, c.items)), c.draws);
+    assert.deepEqual(Object.fromEntries(layout(c.harness, c.items, new Set(c.open))), c.draws);
   });
 }
 
@@ -23,6 +23,7 @@ for (const c of RUNS_CASES) {
       if (step.stored) runs.setStored(step.stored);
       if (step.clear) runs.clearPending();
       for (const item of step.add ?? []) runs.add(item);
+      for (const id of step.ended ?? []) runs.end(id);
       assert.deepEqual(runs.recompute(new Set(step.visible)).sort(), step.changed);
       const draws = runs.items().flatMap((item) => (item.kind === "call" && runs.draw(item.id) ? [[item.id, runs.draw(item.id)]] : []));
       assert.deepEqual(Object.fromEntries(draws), step.draws);
@@ -37,7 +38,12 @@ const user = (content: string): PiMessage => ({ role: "user", content });
 const call = (id: string, name: string, args: unknown = {}) => ({ type: "toolCall", id, name, arguments: args });
 const assistant = (...content: object[]): PiMessage => ({ role: "assistant", content: content as PiMessage["content"] });
 const said = (text: string) => ({ type: "text", text });
-const entries = (...messages: PiMessage[]) => messages.map((message) => ({ type: "message", message }));
+const result = (id: string): PiMessage => ({ role: "toolResult", toolCallId: id, content: [] });
+const callIds = (message: PiMessage) => (Array.isArray(message.content) ? message.content.flatMap((part) => (part.type === "toolCall" ? [part.id!] : [])) : []);
+// The entries of a session as Pi stores them, without a change.
+const rawEntries = (...messages: PiMessage[]) => messages.map((message) => ({ type: "message", message }));
+// The entries of a stored session: each call of an assistant message has its tool result after the message, so it has ended.
+const entries = (...messages: PiMessage[]) => rawEntries(...messages.flatMap((message) => (message.role === "assistant" ? [message, ...callIds(message).map((id) => result(id))] : [message])));
 
 // A screen of tool rows: each row has its own state object and asks the tracker as Pi's call renderer does.
 // It counts its invalidations. "secondary" is a render that the tracker does not own.
@@ -59,7 +65,7 @@ function screen(tracker: Tracker) {
       return;
     }
     const result = tracker.row(row.state, row.id, row.tool, {}, row.expanded, invalidate);
-    row.draw = result.kind === "line" ? result.text : result.kind;
+    row.draw = result.kind === "line" ? [result.count, result.running].filter((text) => text !== undefined).join(" | ") : result.kind;
     if (tracker.showsResult(row.id) !== (result.kind === "stock")) throw new Error("the result does not follow the call");
   };
   return {
@@ -81,7 +87,6 @@ function screen(tracker: Tracker) {
 const RUN = entries(
   user("go"),
   assistant(call("r1", "read", { path: "a.ts" }), call("e1", "edit", { path: "a.ts" }), call("b1", "bash", { command: "false" })),
-  { role: "toolResult", content: [] },
   assistant(said("Done.")),
 );
 
@@ -136,21 +141,26 @@ test("R9: while a run grows, the tracker invalidates the first row of the run", 
   const rows = screen(tracker);
   tracker.messageUpdate(assistant(call("b1", "bash")));
   rows.add("b1", "bash");
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command" });
+  // Q8: a call is open until it ends.
+  assert.deepEqual(rows.draws(), { b1: "Running 1 command" });
   tracker.messageEnd(assistant(call("b1", "bash")));
-  tracker.messageEnd({ role: "toolResult", content: [] });
+  tracker.messageEnd(result("b1"));
+  assert.equal(rows.invalidations("b1"), 1);
   tracker.messageUpdate(assistant(call("b2", "bash")));
   rows.add("b2", "bash");
-  assert.equal(rows.invalidations("b1"), 1);
-  assert.deepEqual(rows.draws(), { b1: "Ran 2 commands", b2: "none" });
+  assert.equal(rows.invalidations("b1"), 2);
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command", b2: "none" });
   // A row that Pi draws before the tracker hears of its call joins the end of the run.
   rows.add("r1", "read");
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Reading 1 file, running 1 command", b2: "none", r1: "none" });
+  tracker.messageEnd(assistant(call("b2", "bash"), call("r1", "read")));
+  tracker.messageEnd(result("b2"));
+  tracker.messageEnd(result("r1"));
   assert.deepEqual(rows.draws(), { b1: "Read 1 file, ran 2 commands", b2: "none", r1: "none" });
   // A text of the agent ends the run: the next call starts a new run.
-  tracker.messageEnd(assistant(call("b2", "bash"), call("r1", "read")));
   tracker.messageUpdate(assistant(said("I check the tests."), call("b3", "bash")));
   rows.add("b3", "bash");
-  assert.deepEqual(rows.draws(), { b1: "Read 1 file, ran 2 commands", b2: "none", r1: "none", b3: "Ran 1 command" });
+  assert.deepEqual(rows.draws(), { b1: "Read 1 file, ran 2 commands", b2: "none", r1: "none", b3: "Running 1 command" });
 });
 
 test("R9: a tool start of a call that no message holds yet joins the run", () => {
@@ -159,19 +169,28 @@ test("R9: a tool start of a call that no message holds yet joins the run", () =>
   const rows = screen(tracker);
   rows.add("b1", "bash");
   tracker.toolStart({ toolCallId: "b2", toolName: "bash", args: {} });
-  assert.deepEqual(rows.draws(), { b1: "Ran 2 commands" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command" });
   assert.equal(rows.invalidations("b1"), 1);
 });
 
-test("R10: a call that another tool made (codemode) does not count", () => {
+test("R10, Q8 R6: a call that another tool made (codemode) does not count: its start and its end change nothing", () => {
   const tracker = new Tracker(true);
-  tracker.reset(entries(user("go"), assistant(call("c1", "codemode"))));
+  tracker.reset(entries(user("go")));
   const rows = screen(tracker);
+  tracker.messageUpdate(assistant(call("c1", "codemode")));
+  tracker.messageEnd(assistant(call("c1", "codemode")));
   rows.add("c1", "codemode");
   tracker.toolStart({ toolCallId: "c1", toolName: "codemode", args: {} });
+  // Measured from just after the parent call starts.
+  const before = rows.invalidations("c1");
+  assert.deepEqual(rows.draws(), { c1: "Using 1 tool" });
   tracker.toolStart({ toolCallId: "n1", toolName: "read", args: { path: "a.ts" }, parentToolCallId: "c1" });
+  tracker.toolEnd({ toolCallId: "n1", parentToolCallId: "c1" });
+  assert.deepEqual(rows.draws(), { c1: "Using 1 tool" });
+  assert.equal(rows.invalidations("c1"), before);
+  tracker.toolEnd({ toolCallId: "c1" });
   assert.deepEqual(rows.draws(), { c1: "Used 1 tool" });
-  assert.equal(rows.invalidations("c1"), 0);
+  assert.equal(rows.invalidations("c1"), before + 1);
 });
 
 test("R11: a click on the count line unfolds its run, a second click folds it", () => {
@@ -234,7 +253,7 @@ test("After /tree, rows of the old branch stop counting, also when one of them d
   rows.render("b1");
   assert.deepEqual(rows.draws("r1", "b1"), { r1: "Read 1 file", b1: "secondary" });
   tracker.messageUpdate(assistant(call("r2", "read", { path: "a" })));
-  assert.deepEqual(rows.draws("r1"), { r1: "Read 1 file" });
+  assert.deepEqual(rows.draws("r1"), { r1: "Read 1 file | Reading 1 file" });
 });
 
 test("The export of a call that the branch does not hold draws as stock and does not count", () => {
@@ -248,7 +267,7 @@ test("The export of a call that the branch does not hold draws as stock and does
   assert.deepEqual(rows.draws(), { b1: "Ran 1 command", "export x1": "secondary" });
   tracker.messageUpdate(assistant(said("Now one read."), call("r1", "read", { path: "a" })));
   rows.add("r1", "read");
-  assert.deepEqual(rows.draws("b1", "r1"), { b1: "Ran 1 command", r1: "Read 1 file" });
+  assert.deepEqual(rows.draws("b1", "r1"), { b1: "Ran 1 command", r1: "Reading 1 file" });
 });
 
 test("A new row of the screen for a known call takes the call over (a rebuild, also one without an event)", () => {
@@ -291,13 +310,13 @@ test("After /tree to a shorter run, the rebuilt rows count it, and ctrl+o shows 
 
 test("After a compaction, the summary ends the run of the rows that the compaction keeps", () => {
   const tracker = new Tracker(true);
-  const kept = entries(user("go"), assistant(call("b1", "bash")), { role: "toolResult", content: [] });
+  const kept = entries(user("go"), assistant(call("b1", "bash")));
   tracker.reset(compactedEntries([{ type: "compaction" }, ...kept]));
   const rows = screen(tracker);
   rows.add("b1", "bash");
   tracker.messageUpdate(assistant(call("r1", "read", { path: "a" })));
   rows.add("r1", "read");
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command", r1: "Read 1 file" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command", r1: "Reading 1 file" });
   // Other entries keep their order.
   assert.deepEqual(compactedEntries(kept), kept);
 });
@@ -321,6 +340,135 @@ test("The rows of the entries: text above the calls of its message, a shown cust
     { type: "message", message: { role: "custom", display: false } },
   ]);
   assert.deepEqual(items, [{ kind: "visible" }, { kind: "call", id: "a", tool: "read", input: {} }, { kind: "visible" }, { kind: "visible" }]);
+});
+
+// ---- Q8: the running line of the open calls ----
+
+test("Q8 R1a, R4: a queued call of a sequential batch is open; each end redraws the first row", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go")));
+  const rows = screen(tracker);
+  const batch = assistant(call("b1", "bash", { command: "sleep 15" }), call("t1", "sidecar_tabs"), call("b2", "bash", { command: "pwd" }));
+  tracker.messageUpdate(batch);
+  tracker.messageEnd(batch);
+  for (const [id, tool] of [["b1", "bash"], ["t1", "sidecar_tabs"], ["b2", "bash"]]) rows.add(id!, tool!);
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: {} });
+  assert.deepEqual(rows.draws(), { b1: "Running 2 commands, using 1 tool", t1: "none", b2: "none" });
+  const before = rows.invalidations("b1");
+  tracker.toolEnd({ toolCallId: "b1" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command, using 1 tool", t1: "none", b2: "none" });
+  assert.equal(rows.invalidations("b1"), before + 1);
+  // The tool result message of a call that has ended changes nothing.
+  tracker.messageEnd(result("b1"));
+  assert.equal(rows.invalidations("b1"), before + 1);
+  tracker.toolStart({ toolCallId: "t1", toolName: "sidecar_tabs", args: {} });
+  tracker.toolEnd({ toolCallId: "t1" });
+  tracker.toolStart({ toolCallId: "b2", toolName: "bash", args: {} });
+  tracker.toolEnd({ toolCallId: "b2" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 2 commands, used 1 tool", t1: "none", b2: "none" });
+  assert.equal(rows.invalidations("b1"), before + 3);
+  assert.equal(rows.invalidations("t1") + rows.invalidations("b2"), 0);
+});
+
+test("Q8 R3: a call that ends with an error leaves the running line and joins the count line", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("r1", "read", { path: "a.ts" }), call("r2", "read", { path: "b.ts" }))));
+  const rows = screen(tracker);
+  rows.add("r1", "read");
+  rows.add("r2", "read");
+  tracker.messageUpdate(assistant(call("b1", "bash", { command: "false" })));
+  rows.add("b1", "bash");
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: { command: "false" } });
+  assert.deepEqual(rows.draws(), { r1: "Read 2 files | Running 1 command", r2: "none", b1: "none" });
+  // The tool_execution_end event of Pi for the failed command.
+  const failed = { toolCallId: "b1", toolName: "bash", result: { content: [{ type: "text", text: "Command exited with code 1" }] }, isError: true };
+  tracker.toolEnd(failed);
+  assert.deepEqual(rows.draws(), { r1: "Read 2 files, ran 1 command", r2: "none", b1: "none" });
+});
+
+test("Q8 R3: the calls of an aborted message end with it", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go")));
+  const rows = screen(tracker);
+  const aborted = assistant(call("b1", "bash"), call("b2", "bash"));
+  tracker.messageUpdate(aborted);
+  rows.add("b1", "bash");
+  rows.add("b2", "bash");
+  assert.deepEqual(rows.draws(), { b1: "Running 2 commands", b2: "none" });
+  tracker.messageEnd({ ...aborted, stopReason: "aborted" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 2 commands", b2: "none" });
+});
+
+// A batch of a read and a command that ended; /tree selects the result of the read, so the branch holds
+// both calls and only the result of the read.
+const PARTIAL = rawEntries(user("go"), assistant(call("r1", "read", { path: "README.md" }), call("b1", "bash", { command: "npm test" })), result("r1"));
+
+test("Q8 R7: after /tree to a branch that holds a call without its result, a fresh tracker draws the call as ended", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(PARTIAL);
+  const rows = screen(tracker);
+  rows.add("r1", "read");
+  rows.add("b1", "bash");
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file, ran 1 command", b1: "none" });
+});
+
+test("Q8 R7: a reset ends each call of the entries, whatever the tracker held before", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go")));
+  const rows = screen(tracker);
+  const batch = assistant(call("r1", "read", { path: "README.md" }), call("b1", "bash", { command: "npm test" }));
+  tracker.messageUpdate(batch);
+  tracker.messageEnd(batch);
+  rows.add("r1", "read");
+  rows.add("b1", "bash");
+  tracker.toolStart({ toolCallId: "r1", toolName: "read", args: {} });
+  tracker.toolEnd({ toolCallId: "r1" });
+  tracker.messageEnd(result("r1"));
+  // The tracker still holds b1 as open (no end reached it).
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command", b1: "none" });
+  tracker.reset(PARTIAL);
+  rows.add("r1", "read", "new r1");
+  rows.add("b1", "bash", "new b1");
+  assert.deepEqual(rows.draws("new r1", "new b1"), { "new r1": "Read 1 file, ran 1 command", "new b1": "none" });
+  // A resumed session: a call whose message stopped with an error, and a call with no result, have ended too.
+  tracker.reset(rawEntries(user("go"), { ...assistant(call("e1", "edit", { path: "a" })), stopReason: "error" }, assistant(call("b3", "bash"))));
+  rows.add("e1", "edit");
+  rows.add("b3", "bash");
+  assert.deepEqual(rows.draws("e1", "b3"), { e1: "Edited 1 file, ran 1 command", b3: "none" });
+});
+
+test("Q8 R7: a run with an open call draws as stock while it is unfolded (ctrl+o, a click) and while quiet is off", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("r1", "read", { path: "a" }))));
+  const rows = screen(tracker);
+  rows.add("r1", "read");
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: {} });
+  rows.add("b1", "bash");
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command", b1: "none" });
+  rows.expand("r1", true);
+  assert.deepEqual(rows.draws(), { r1: "stock", b1: "stock" });
+  tracker.toolEnd({ toolCallId: "b1" });
+  assert.deepEqual(rows.draws(), { r1: "stock", b1: "stock" });
+  rows.expand("r1", false);
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file, ran 1 command", b1: "none" });
+  tracker.setQuiet(false);
+  tracker.toolStart({ toolCallId: "b2", toolName: "bash", args: {} });
+  rows.add("b2", "bash");
+  assert.deepEqual(rows.draws(), { r1: "stock", b1: "stock", b2: "stock" });
+});
+
+test("Q8 R10: the count line draws dim and the running line in the accent color, directly under it", () => {
+  const calls: [string, string][] = [];
+  const fg = (color: string, text: string) => {
+    calls.push([color, text]);
+    return `<${color}>${text}`;
+  };
+  assert.equal(lineText({ kind: "line", count: "Read 2 files", running: "Running 1 command" }, fg), "<dim>Read 2 files\n<accent>Running 1 command");
+  assert.deepEqual(calls, [["dim", "Read 2 files"], ["accent", "Running 1 command"]]);
+  calls.length = 0;
+  assert.equal(lineText({ kind: "line", running: "Running 2 commands" }, fg), "<accent>Running 2 commands");
+  assert.equal(lineText({ kind: "line", count: "Ran 2 commands" }, fg), "<dim>Ran 2 commands");
+  assert.deepEqual(calls, [["accent", "Running 2 commands"], ["dim", "Ran 2 commands"]]);
 });
 
 // ---- The stored choice ----

@@ -1,10 +1,12 @@
-import type { EngineInterface, Register, RenderInput, SessionMessage } from 'claude-code'
+import type { EngineInterface, Register, RenderInput, SessionMessage, ToolGroupCall } from 'claude-code'
 
-import { type Draw, type Item, Runs } from './rules'
+import { type Draw, holdsRunningScript, type Item, Runs } from './rules'
 
 // Quiet mode: /quiet folds each run of tool rows into one count line ("Read 2 files, edited 1 file, ran 2 commands").
-// The row or calls-only group that holds the first call of a run draws the line; each other row of the run, each
-// result and each other calls-only group of the run draw at zero height. ctrl+o (isExpanded) draws every row as stock.
+// A call is open until it ends; the open calls of a run leave the count line and go into a running line under it
+// ("Running 1 command"). The row or calls-only group that holds the first call of a run draws the lines; each other
+// row of the run, each result and each other calls-only group of the run draw at zero height. ctrl+o (isExpanded)
+// draws every row as stock.
 // The hooks change the drawing only: the transcript, the model context and the stored rows stay as they are.
 
 const COMMAND = 'quiet'
@@ -21,12 +23,22 @@ function itemsOf(messages: readonly SessionMessage[]): Item[] {
   return items
 }
 
-// The count line, with the blank line above and the indent of a stock group line.
-function countRow($: EngineInterface, e: RenderInput, text: string) {
+// The calls whose outcome the stored transcript holds: they have ended.
+function endedOf(messages: readonly SessionMessage[]): string[] {
+  return messages.flatMap(message => message.toolUses.flatMap(use => (use.text !== undefined || use.isError === true ? [use.tool_use_id] : [])))
+}
+
+// A row that has its output, an error or an interrupt shows a call that has ended.
+const hasEnded = (call: Pick<ToolGroupCall, 'output' | 'isErrored' | 'isInterrupted'>) => call.output !== undefined || call.isErrored || call.isInterrupted
+
+// The lines of a run: the count line (dim), then the running line directly under it in the spinner color, with the
+// blank line above and the indent of a stock group line.
+function countRow($: EngineInterface, e: RenderInput, draw: Extract<Draw, { kind: 'line' }>) {
   const { Box, Text } = $.ui.resolve(e)
   return (
-    <Box marginTop={1} paddingLeft={2}>
-      <Text dimColor>{text}</Text>
+    <Box marginTop={1} paddingLeft={2} flexDirection="column">
+      {draw.count !== undefined && <Text dimColor>{draw.count}</Text>}
+      {draw.running !== undefined && <Text color="claude">{draw.running}</Text>}
     </Box>
   )
 }
@@ -35,7 +47,8 @@ function countRow($: EngineInterface, e: RenderInput, text: string) {
 let quiet = false
 // The rows of $.session.messages(), and the calls and texts of the main loop that it does not hold yet.
 let runs = new Runs('claude')
-// The calls of each group that is not calls-only: such a group draws as stock and ends the run.
+// The calls of each group that draws as stock: a group that is not calls-only, or a live group that holds a running
+// script of Code Mode (Claude Code's own live line shows what the script runs). Such a group ends the run.
 const stockCalls = new Set<string>()
 let loading: Promise<void> | undefined
 
@@ -45,7 +58,14 @@ function relayout($: EngineInterface) {
 }
 
 async function readStored($: EngineInterface) {
-  runs.setStored(itemsOf(await $.session.messages()))
+  const messages = await $.session.messages()
+  runs.setStored(itemsOf(messages))
+  for (const id of endedOf(messages)) runs.end(id)
+}
+
+// A row reports the end of its call: redraw the first row of its run.
+function noteEnded($: EngineInterface, id: string, call: Pick<ToolGroupCall, 'output' | 'isErrored' | 'isInterrupted'>) {
+  if (hasEnded(call) && runs.end(id)) relayout($)
 }
 
 // A new conversation is bound (a start, a resume, a clear): read its rows and redraw.
@@ -135,10 +155,11 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     await ensureLoaded($)
+    noteEnded($, e.props.tool_use_id, e.props)
     if (!quiet || e.props.isExpanded) return next(e)
     const draw = drawOf($, e.props.tool_use_id, e.props.tool, e.props.input)
     if (draw.kind === 'stock') return next(e)
-    if (draw.kind === 'line') return countRow($, e, draw.text)
+    if (draw.kind === 'line') return countRow($, e, draw)
     const { Box } = $.ui.resolve(e)
     return <Box display="none" />
   })
@@ -154,7 +175,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
     await ensureLoaded($)
     const ids = e.props.calls.flatMap(call => (call.tool_use_id === undefined ? [] : [call.tool_use_id]))
-    const isStock = e.props.isCallsOnly !== true || ids.length !== e.props.calls.length
+    for (const call of e.props.calls) if (call.tool_use_id !== undefined) noteEnded($, call.tool_use_id, call)
+    const isStock = e.props.isCallsOnly !== true || ids.length !== e.props.calls.length || holdsRunningScript('claude', e.props.calls, e.props.isActive)
     if (ids.some(id => stockCalls.has(id) !== isStock)) {
       for (const id of ids) {
         if (isStock) stockCalls.add(id)
@@ -165,7 +187,7 @@ export const register: Register = on => {
     if (!quiet || e.props.isExpanded || isStock) return next(e)
     const found = e.props.calls.map(call => drawOf($, call.tool_use_id!, call.tool, call.input))
     const line = found.find(draw => draw.kind === 'line')
-    if (line?.kind === 'line') return countRow($, e, line.text)
+    if (line?.kind === 'line') return countRow($, e, line)
     const { Box } = $.ui.resolve(e)
     return found.every(draw => draw.kind === 'none') ? <Box display="none" /> : next(e)
   })

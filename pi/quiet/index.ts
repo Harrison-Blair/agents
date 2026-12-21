@@ -1,4 +1,5 @@
-// Pi extension: quiet mode. /quiet folds each run of tool rows into one count line; ctrl+o shows all.
+// Pi extension: quiet mode. /quiet folds each run of tool rows into one count line, with a running line under it
+// for the calls that have not ended; ctrl+o shows all.
 // Linked into ~/.pi/agent/extensions/quiet by scripts/setup.sh. The rules are in mods/quiet/hooks/rules.ts.
 //
 // Every tool row gets a self shell (renderShell "self"), because Pi fixes the shell of a row when it
@@ -10,7 +11,7 @@ import type { ExtensionAPI, ToolRenderers, ToolRenderResultOptions } from "@eare
 import { getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, type Component, Container, getCapabilities, getImageDimensions, imageFallback, Text } from "@earendil-works/pi-tui";
 import { isQuestion } from "../../mods/quiet/hooks/rules.ts";
-import { compactedEntries, readQuiet, Tracker, writeQuiet } from "./logic.ts";
+import { compactedEntries, lineText, readQuiet, Tracker, writeQuiet } from "./logic.ts";
 
 type Context = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 type Result = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
@@ -153,7 +154,7 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
       if (draw.kind === "line" || draw.kind === "none") {
         // The stock call renderer draws also while the row is folded: a timed renderer starts its clock here.
         if (stock?.renderCall) kept.call = stockCall(args, theme, context, kept);
-        return draw.kind === "line" ? new Text(theme.fg("dim", draw.text), context.outputPad, 0) : new Container();
+        return draw.kind === "line" ? new Text(lineText(draw, (color, text) => theme.fg(color, text)), context.outputPad, 0) : new Container();
       }
       if (stock === undefined) {
         // formatToolExecution of tool-execution.js: a tool without a definition draws its name, its arguments
@@ -229,4 +230,5 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_update", (event) => tracker.messageUpdate(event.message));
   pi.on("message_end", (event) => tracker.messageEnd(event.message));
   pi.on("tool_execution_start", (event) => tracker.toolStart(event));
+  pi.on("tool_execution_end", (event) => tracker.toolEnd(event));
 }
