@@ -1,11 +1,27 @@
-// Draw the Mermaid families that Pi cannot consistently fit in its native TUI.
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+// Draw the Mermaid families that Pi cannot consistently fit in its native TUI. Also export the document drawer
+// (`drawDocument`) for the other extensions of this clone, such as pi/sidecar.
+import { type ExtensionAPI, getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
+import { Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { documentLines, styleOf } from "./document.ts";
 
 const script = join(realpathSync(dirname(fileURLToPath(import.meta.url))), "render.py");
+
+// The lines of a Markdown document for `width` columns, with the measure, the Markdown and the colors of Pi. Each line
+// is at most `width` columns of visibleWidth.
+export function drawDocument(text: string, width: number, theme: Theme) {
+  const markdownTheme = getMarkdownTheme();
+  return documentLines(text, width, {
+    widthOf: visibleWidth,
+    cut: (line, columns) => truncateToWidth(line, columns, ""),
+    wrap: wrapTextWithAnsi,
+    markdown: (markdown, columns) => [...new Markdown(markdown, 0, 0, markdownTheme).render(columns)],
+    paint: (line, look) => theme.style(line, styleOf(look) as Parameters<Theme["style"]>[1]),
+  });
+}
 
 export default function mermaid(pi: ExtensionAPI) {
   const cache = new Map<string, string>();
