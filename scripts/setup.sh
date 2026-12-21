@@ -384,25 +384,61 @@ setup_claude() {
     install_plugin && installed=1
   fi
   [ "$installed" = 1 ] && printf '%s\n' "$deps" > "$DEPS_RECORD"
+  PLUGIN_INSTALLED="$installed"
   link_claude_skills "$installed"
 }
 
-# The mods of this clone, one line each: whether Claude Code has the mod from
-# the catalog. Only setup prints this list, because the list starts claude one
-# more time. A clone with no mod prints nothing.
-report_mods() {
+# Setup only, because each call starts claude one more time: read the plugins
+# of Claude Code once, re-record the versions of this clone's plugins when the
+# install succeeded, and list the mods.
+refresh_claude() {
   local list
   set -- "$REPO"/mods/*/.claude-plugin/plugin.json
-  [ -f "$1" ] || return 0
+  [ "$PLUGIN_INSTALLED" = 1 ] || [ -f "$1" ] || return 0
   command -v claude >/dev/null 2>&1 || return 0
   if [ -z "$PYTHON" ]; then
-    echo "skip: python not found; the mods are not listed"
+    echo "skip: python not found; the plugin versions are not updated and the mods are not listed"
     return 0
   fi
   if ! list="$(claude plugin list --json)"; then
-    echo "warn: could not read the plugins of Claude Code; the mods are not listed" >&2
+    echo "warn: could not read the plugins of Claude Code; the plugin versions are not updated and the mods are not listed" >&2
     return 0
   fi
+  [ "$PLUGIN_INSTALLED" = 1 ] && update_plugins "$list"
+  report_mods "$list" "$@"
+}
+
+# update_plugins LIST: re-record the version of each plugin of this clone's
+# catalog that LIST, the output of claude plugin list --json, has at user
+# scope. Claude Code loads these plugins in place from the clone, so a pull
+# already brings their new code. Their version in the record of Claude Code,
+# which claude plugin list shows, stays at the commit of the install until an
+# update. Only the user scope, the scope of the install: with no scope, an
+# update can take a project install of the same plugin instead. A plugin that
+# the catalog no longer lists has no update, because its update fails.
+update_plugins() {
+  local names name reason
+  # No print: on Windows it ends a line with CR LF.
+  names="$(printf '%s' "$1" | CATALOG="$CATALOG" "$PYTHON" -c '
+import json, os, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    names = [entry["name"] for entry in json.load(handle)["plugins"]]
+user = {entry.get("id") for entry in json.load(sys.stdin) if entry.get("scope") == "user"}
+sys.stdout.write(" ".join(n for n in names if "%s@%s" % (n, os.environ["CATALOG"]) in user))
+' "$REPO/.claude-plugin/marketplace.json")" || return 0
+  for name in $names; do
+    reason="$(claude plugin update "$name@$CATALOG" --scope user 2>&1)" ||
+      echo "warn: claude plugin update $name@$CATALOG failed: $reason" >&2
+  done
+}
+
+# report_mods LIST MANIFEST...: the mods of this clone, one line each: whether
+# LIST, the output of claude plugin list --json, has the mod from the catalog.
+# A clone with no mod prints nothing.
+report_mods() {
+  local list="$1"
+  shift
+  [ -f "$1" ] || return 0
   echo "mods:"
   printf '%s' "$list" | CATALOG="$CATALOG" "$PYTHON" -c '
 import json, os, sys
@@ -1531,7 +1567,7 @@ main() {
   case "$MODE" in
     --uninstall) uninstall; pause ;;
     --sync) pull "$MODE"; reconcile >/dev/null; sync_notice ;;
-    setup) pull "$@"; reconcile; report_mods; next_steps; pause ;;
+    setup) pull "$@"; reconcile; refresh_claude; next_steps; pause ;;
   esac
   # Returning rather than exiting: `main "$@"` is the last line, so the status
   # is the same, and an `exit` here would make ShellCheck read everything the

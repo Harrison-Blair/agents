@@ -109,6 +109,12 @@ case "$*" in
     echo "Successfully installed plugin: hb@harrison-blair"
     ;;
   "plugin marketplace list --json") cat "$state/list" 2>/dev/null || echo "[]" ;;
+  "plugin update "*" --scope user")
+    if [ -e "$state/update-error" ]; then
+      cat "$state/update-error"
+      exit 1
+    fi
+    ;;
   "plugin list --json")
     if [ -e "$state/plugins-error" ]; then
       cat "$state/plugins-error" >&2
@@ -180,8 +186,17 @@ class SetupTests(unittest.TestCase):
         # The manifest of the plugin, with no dependency.
         (self.repo / "plugins/hb/.claude-plugin").mkdir()
         (self.repo / "plugins/hb/.claude-plugin/plugin.json").write_text('{"name": "hb"}\n')
+        # The catalog of the clone, with the plugin hb.
+        (self.repo / ".claude-plugin").mkdir()
+        self.write_catalog("hb")
         (self.repo / "pi/agents-autopull").mkdir(parents=True)
         (self.repo / "pi/example-extension").mkdir(parents=True)
+
+    def write_catalog(self, *names):
+        """Make the catalog of the clone list these plugins."""
+        plugins = [{"name": name, "source": "./%s" % name} for name in names]
+        (self.repo / ".claude-plugin/marketplace.json").write_text(
+            json.dumps({"name": "harrison-blair", "plugins": plugins}) + "\n")
 
     def add_skill(self, path):
         path.mkdir(parents=True)
@@ -218,6 +233,10 @@ class SetupTests(unittest.TestCase):
 
     def install_call(self, repo=None):
         return "plugin install hb --marketplace %s" % Path(repo or self.repo).resolve()
+
+    def setup_calls(self, repo=None):
+        """The calls of a setup run: the install, then the list of the plugins."""
+        return [self.install_call(repo), "plugin list --json"]
 
     def hide_claude(self):
         """Take the claude command off the PATH, also a real one."""
@@ -512,7 +531,8 @@ class SetupTests(unittest.TestCase):
                 link = self.add_old_layout_link()
                 skill_link, mod_link = self.add_old_links()
                 self.run_setup(mode)
-                self.assertEqual(self.claude_calls(), [self.install_call()])
+                calls = self.setup_calls() if mode == "setup" else [self.install_call()]
+                self.assertEqual(self.claude_calls(), calls)
                 self.assertEqual(link.readlink(), moved)
                 for old in (skill_link, mod_link):
                     self.assertFalse(old.is_symlink(), old)
@@ -1002,7 +1022,7 @@ class SetupTests(unittest.TestCase):
         # loose copy sat in.
         self.assertEqual((self.shared / "shared-one").resolve(),
                          (clone / "plugins/hb/skills/shared-one").resolve())
-        self.assertEqual(self.claude_calls(), [self.install_call(clone)])
+        self.assertEqual(self.claude_calls(), self.setup_calls(clone))
         self.assertEqual(self.hook_commands(self.claude.parent / "settings.json"),
                          [self.sync_command(clone)])
         self.assertIn("Next steps", result.stdout)
@@ -1185,7 +1205,7 @@ link_claude_skills "$1"
 
     def test_setup_installs_the_plugin_from_this_clone(self):
         result = self.run_setup()
-        self.assertEqual(self.claude_calls(), [self.install_call()])
+        self.assertEqual(self.claude_calls(), self.setup_calls())
         self.assertIn("plugin: hb@harrison-blair", result.stdout)
         self.assert_shared_link()
 
@@ -1308,6 +1328,7 @@ link_claude_skills "$1"
         self.assertEqual(self.claude_calls(), [
             self.install_call(), "plugin marketplace list --json",
             "plugin marketplace remove harrison-blair", self.install_call(),
+            "plugin list --json",
         ])
         self.assertEqual(json.loads((self.claude_state / "list").read_text())[0]["path"],
                          str(self.repo.resolve()))
@@ -1336,10 +1357,21 @@ link_claude_skills "$1"
         manifest.parent.mkdir(parents=True)
         manifest.write_text(json.dumps({"name": name}) + "\n")
 
-    def set_plugins(self, *ids):
-        """Make the claude stand-in list these installed plugins."""
+    def set_plugins(self, *plugins):
+        """Make the claude stand-in list these installed plugins.
+
+        Each plugin is an id at user scope, or a full entry of the list.
+        """
         self.claude_state.mkdir(exist_ok=True)
-        (self.claude_state / "plugins").write_text(json.dumps([{"id": one} for one in ids]) + "\n")
+        entries = [one if isinstance(one, dict) else {"id": one, "scope": "user"}
+                   for one in plugins]
+        (self.claude_state / "plugins").write_text(json.dumps(entries) + "\n")
+
+    def update_call(self, name):
+        return "plugin update %s@harrison-blair --scope user" % name
+
+    def update_calls(self):
+        return [call for call in self.claude_calls() if call.startswith("plugin update ")]
 
     def test_setup_lists_each_mod_and_says_if_claude_code_has_it(self):
         self.add_mod("alpha")
@@ -1348,12 +1380,71 @@ link_claude_skills "$1"
         self.set_plugins("hb@harrison-blair", "alpha@harrison-blair", "beta@other-catalog")
         result = self.run_setup()
         self.assertIn("mods:\n  alpha: installed\n  beta: not installed\n", result.stdout)
-        self.assertEqual(self.claude_calls(), [self.install_call(), "plugin list --json"])
+        self.assertEqual(self.claude_calls(),
+                         self.setup_calls() + [self.update_call("hb")])
         # The run has no terminal, so it does not wait for a key.
         self.assertNotIn("Press any button", result.stdout)
 
+    def test_setup_updates_each_installed_plugin_of_the_catalog(self):
+        self.add_mod("alpha")
+        self.add_mod("beta")
+        self.write_catalog("hb", "alpha", "beta")
+        # beta is not installed; gamma of another catalog has the same name as no mod.
+        self.set_plugins("hb@harrison-blair", "alpha@harrison-blair", "gamma@other-catalog")
+        result = self.run_setup()
+        self.assertEqual(self.claude_calls(), self.setup_calls() + [
+            self.update_call("hb"), self.update_call("alpha"),
+        ])
+        self.assertEqual(result.stderr, "")
+        self.assertIn("mods:\n  alpha: installed\n  beta: not installed\n", result.stdout)
+
+    def test_setup_updates_only_the_user_install_once(self):
+        # A project of the person also has hb: claude lists the id twice.
+        self.set_plugins({"id": "hb@harrison-blair", "scope": "project"}, "hb@harrison-blair")
+        self.run_setup()
+        self.assertEqual(self.update_calls(), [self.update_call("hb")])
+
+    def test_setup_does_not_update_a_plugin_only_a_project_has(self):
+        self.set_plugins({"id": "hb@harrison-blair", "scope": "project"})
+        self.run_setup()
+        self.assertEqual(self.update_calls(), [])
+
+    def test_setup_does_not_update_a_plugin_that_the_catalog_no_longer_lists(self):
+        # ledger was a mod until it became part of sidecar; old installs keep it.
+        self.set_plugins("hb@harrison-blair", "ledger@harrison-blair")
+        result = self.run_setup()
+        self.assertEqual(self.update_calls(), [self.update_call("hb")])
+        self.assertEqual(result.stderr, "")
+
+    def test_setup_updates_nothing_when_the_catalog_is_from_another_clone(self):
+        other = self.base / "other-clone"
+        other.mkdir()
+        self.add_mod("alpha")
+        self.write_catalog("hb", "alpha")
+        self.set_catalog({"name": "harrison-blair", "source": "directory", "path": str(other)})
+        self.set_plugins("hb@harrison-blair", "alpha@harrison-blair")
+        result = self.run_setup()
+        self.assertIn("warn: claude plugin install hb failed", result.stderr)
+        self.assertEqual(self.update_calls(), [])
+        self.assertIn("mods:\n  alpha: installed\n", result.stdout)
+
+    def test_a_failed_update_warns_and_setup_goes_on(self):
+        self.add_mod("alpha")
+        self.write_catalog("hb", "alpha")
+        self.set_plugins("hb@harrison-blair", "alpha@harrison-blair")
+        (self.claude_state / "update-error").write_text("Error: the plugin record is locked\n")
+        result = self.run_setup()
+        self.assertEqual(self.update_calls(), [self.update_call("hb"), self.update_call("alpha")])
+        self.assertIn("warn: claude plugin update hb@harrison-blair failed: "
+                      "Error: the plugin record is locked", result.stderr)
+        self.assertIn("warn: claude plugin update alpha@harrison-blair failed: ", result.stderr)
+        self.assertIn("mods:\n  alpha: installed\n", result.stdout)
+        self.assertIn("Next steps", result.stdout)
+
     def test_sync_does_not_ask_claude_code_for_the_mods(self):
         self.add_mod("alpha")
+        self.write_catalog("hb", "alpha")
+        self.set_plugins("hb@harrison-blair", "alpha@harrison-blair")
         result = self.run_setup("--sync")
         self.assertEqual(self.claude_calls(), [])
         self.assertEqual(result.stdout, "")
@@ -1611,7 +1702,7 @@ link_claude_skills "$1"
     def test_uninstall_removes_the_plugin_and_the_catalog_of_this_clone(self):
         self.run_setup()
         result = self.run_setup("--uninstall")
-        self.assertEqual(self.claude_calls()[1:], [
+        self.assertEqual(self.claude_calls()[2:], [
             "plugin marketplace list --json",
             "plugin uninstall hb@harrison-blair --prune -y",
             "plugin marketplace remove harrison-blair",
@@ -1663,8 +1754,7 @@ link_claude_skills "$1"
                 result = self.run_setup(mode)
                 self.assertEqual(self.home_state(), state)
                 self.assertEqual(result.stderr, "")
-        self.assertEqual(self.claude_calls(), [
-            self.install_call(), self.install_call(),
+        self.assertEqual(self.claude_calls(), self.setup_calls() * 2 + [
             "plugin marketplace list --json",
             "plugin uninstall hb@harrison-blair --prune -y",
             "plugin marketplace remove harrison-blair",
@@ -2376,6 +2466,7 @@ class ModTests(unittest.TestCase):
     hide_command = SetupTests.hide_command
     add_python = SetupTests.add_python
     claude_calls = SetupTests.claude_calls
+    write_catalog = SetupTests.write_catalog
 
     def setUp(self):
         SetupTests.setUp(self)
