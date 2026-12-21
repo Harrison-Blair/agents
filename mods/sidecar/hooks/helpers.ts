@@ -194,6 +194,13 @@ export function movedTop(top: number, contentRows: number, viewRows: number, by:
   return Math.max(0, Math.min(last, Math.min(top, last) + by))
 }
 
+// The first row of a task list in the band after a scroll of `by` rows from `top`: `rows` rows in a body of `lines`
+// lines. A list that fits does not scroll. In the last part, the line `↑ n more` takes 1 line, so the last first row
+// leaves `lines - 1` rows. The bounds apply at each scroll, so a scroll back from an end moves at once.
+export function listTopAfter(top: number, rows: number, lines: number, by: number) {
+  return rows <= lines ? 0 : movedTop(top, rows, lines - 1, by)
+}
+
 // The rows of one scroll step. Only the wheel gives a pointer: it moves the rows that it asks for. A page key asks for the
 // rows of the window, and the view moves one page. Home and End ask for all rows of the pane, and the view moves to an end.
 // `asked` is the rows of the pane and of its window that the scroll gives, and `last` the last first row of the document.
