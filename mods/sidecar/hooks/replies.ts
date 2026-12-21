@@ -37,18 +37,20 @@ export const CLAUDE_FACTS: HarnessFacts = {
   ],
 }
 
-// Pi has no pane: the band above the prompt shows the documents, and the full window of /sidecar shows them while it is
-// open. Pi measures the band and the full window.
+// In Pi, the pane beside the chat shows the documents in fullscreen mode from 110 columns. Else the band above the prompt
+// shows them, and the full window of /sidecar shows them while it is open. Pi measures the pane, the band and the full
+// window.
 export const PI_FACTS: HarnessFacts = {
-  area: 'the band above the prompt, or the full window of `/sidecar` while it is open',
-  controls: 'the tabs and the full window',
-  plus: ' The "+" name of the full window opens the list of closed documents: it is not a tab of this tool.',
+  area: 'the pane beside the chat in fullscreen mode from 110 columns, else the band above the prompt, or the full window of `/sidecar` while it is open',
+  controls: 'the tabs, the pane and the full window',
+  plus: ' The "+" name of the pane and of the full window opens the list of closed documents: it is not a tab of this tool.',
   listScreen: ' After a draw, also the headings on the screen.',
-  lastClose: '',
+  lastClose: ' The close of the last tab closes the pane.',
   viewHeading: '',
   pane: [
-    '- `open_pane`: open the full window of `/sidecar`. It shows the tabs and the list of closed documents.',
-    '- `close_pane`: close the full window. The band above the prompt shows the documents. The tabs stay.',
+    '`move` and `view` do not open a closed pane.',
+    '- `open_pane`: open the pane beside the chat in fullscreen mode from 110 columns, else the full window of `/sidecar`. They show the tabs and the list of closed documents.',
+    '- `close_pane`: close the pane or the full window. The band above the prompt shows the documents. The tabs stay.',
   ],
 }
 
@@ -341,15 +343,16 @@ export const CLOSE_PANE_REPLY = 'The pane is closed. The tabs stay.'
 // closes it.
 export const WINDOW_OPEN = 'The full window of `/sidecar` is open.'
 
-// The state of the full window as the person sees it: no room for a body, the list of closed documents in view, or a
-// task list in view.
+// The state of the full window, or of the pane of Pi, as the person sees it: no room for a body, the list of closed
+// documents in view, or a task list in view.
 export type WindowState = { isTooShort: boolean; isPicking: boolean; isListInView: boolean }
 
-// '' when the full window shows the tab in view, else what the person sees in its place.
-export function windowNote(window: WindowState) {
-  if (window.isTooShort) return 'The terminal has no room for a document in the full window now. The full window shows the document again when the terminal is taller.'
-  if (window.isPicking) return 'The full window shows the list of closed documents ("+"). A press on the tab of a document shows the document.'
-  if (window.isListInView) return 'The full window shows a task list. A press on the tab of a document shows the document.'
+// '' when the full window (or the pane of Pi, `where`) shows the tab in view, else what the person sees in its place.
+export function windowNote(window: WindowState, where: 'full window' | 'pane' = 'full window') {
+  const taller = where === 'pane' ? 'the terminal is taller or the prompt is shorter' : 'the terminal is taller'
+  if (window.isTooShort) return `The terminal has no room for a document in the ${where} now. The ${where} shows the document again when ${taller}.`
+  if (window.isPicking) return `The ${where} shows the list of closed documents ("+"). A press on the tab of a document shows the document.`
+  if (window.isListInView) return `The ${where} shows a task list. A press on the tab of a document shows the document.`
   return ''
 }
 
@@ -363,11 +366,16 @@ export function windowViewReply(path: string, at: string, window: WindowState) {
   return note === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the full window shows${at}. ${note}`
 }
 
-// The reply of `close_pane`: the band above the prompt shows the documents again. `bandNote` is the note of the band.
-export function windowClosedReply(bandNote: string, hasTabs: boolean) {
+// The reply of `close_pane` in Pi: the full window or the pane (`where`) is closed, and the band above the prompt shows
+// the documents again. `bandNote` is the note of the band.
+export function windowClosedReply(bandNote: string, hasTabs: boolean, where: 'full window' | 'pane' = 'full window') {
   const band = bandNote || (hasTabs ? 'The band above the prompt shows the documents.' : 'No tab is open.')
-  return `The full window of \`/sidecar\` is closed. ${band}${hasTabs ? ' The tabs stay.' : ''}`
+  const closed = where === 'pane' ? 'The pane is closed.' : 'The full window of `/sidecar` is closed.'
+  return `${closed} ${band}${hasTabs ? ' The tabs stay.' : ''}`
 }
+
+// Pi: the screen of Pi does not have the layout that the pane beside the chat needs, so the full window opens.
+export const SPLIT_NOTICE = 'Sidecar: the screen of Pi has a layout that the pane does not know. The full window shows the documents.'
 
 // A read or a write of the list of the documents of the project failed. `reason` is the error of the system.
 export function storeError(reason: string) {
@@ -394,13 +402,14 @@ export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; is
 //   view, as Pi does, gives the screen note (`screen`). Claude Code scrolls the band, so its band does not say which
 //   part of the document is on the screen.
 // - `none`: no tab is open and no person sees the session.
-// - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note.
+// - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note. `screen`
+//   of the pane is null when the pane has no room for the document (Pi).
 // `screen` of the band: undefined when the harness does not measure the band (Claude Code), null when the person cannot see
 // the document now (no screen, a hidden band, no room), else the part of the document on the screen.
 export type ListPlace =
   | { where: 'band'; band: BandState; screen?: string | null }
   | { where: 'none'; band: BandState }
-  | { where: 'pane'; paneNote: string; isPicking: boolean; screen: string }
+  | { where: 'pane'; paneNote: string; isPicking: boolean; screen: string | null }
   | { where: 'window'; window: WindowState; screen: string }
 
 export function listReply(tabs: { path: string; title: string }[], shown: string, place: ListPlace) {
@@ -427,8 +436,8 @@ export function listReply(tabs: { path: string; title: string }[], shown: string
   if (tabs.length === 0) return `${pane} No tab is open.`
   return [
     `${pane} The open tabs, in the order of the row:`,
-    ...lines(path => !place.isPicking && path === shown),
-    ...(place.isPicking ? ['The list of closed documents ("+") is in view.'] : [place.screen]),
+    ...lines(path => !place.isPicking && place.screen !== null && path === shown),
+    ...(place.isPicking ? ['The list of closed documents ("+") is in view.'] : place.screen === null ? [] : [place.screen]),
   ].join('\n')
 }
 

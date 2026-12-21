@@ -74,8 +74,14 @@ async function showQuestions(ui: ExtensionUIContext, questions: Question[], sign
       // Both Pi renderers mount the transcript first, followed by the input dock's containers.
       const dock = tui.children.slice(1) as Container[];
       function chatSlot() {
-        const focus = (tui as TuiMainScreen | TuiAltScreen).getFocusedComponent();
+        const screen = tui as TuiMainScreen | TuiAltScreen;
+        const focus = screen.getFocusedComponent();
         if (focus && "getText" in focus) return dock.find((section) => section.children.includes(focus));
+        // A component beside the chat has the keys, for example the pane of sidecar: the editor is still in its slot, so
+        // the question can take it. A selector in the dock or an overlay keeps the keys.
+        if (focus && !screen.hasOverlay() && !dock.some((section) => section.children.includes(focus))) {
+          return dock.find((section) => section.children.some((child) => "getText" in child));
+        }
       }
       initial = chatSlot();
       return {

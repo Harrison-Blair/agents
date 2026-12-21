@@ -7,8 +7,8 @@ export type Doc = { path: string; title: string }
 
 export type Case = {
   name: string
-  // What shows the documents: `band`, the band above the prompt (each harness), or `pane`, the docked pane beside the chat
-  // (Claude Code only: Pi has no pane).
+  // What shows the documents: `band`, the band above the prompt, or `pane`, the pane beside the chat: the docked pane of
+  // Claude Code, or the pane of Pi in fullscreen mode from 110 columns.
   where: 'band' | 'pane'
   // A case with `harness` runs only in that harness: its text names a thing of that harness.
   harness?: 'claude' | 'pi'
@@ -311,8 +311,8 @@ export const CASES: Case[] = [
     after: { tabs: [notes, other], view: NOTES },
   },
   {
-    name: 'close_pane closes the pane and keeps the tabs',
-    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
+    name: 'close_pane closes the pane and keeps the tabs (Claude Code)',
+    where: 'pane', harness: 'claude', files: FILES, before: [notes], paneBefore: 'open',
     call: { tool: 'tabs', input: { action: 'close_pane' } },
     reply: { result: 'The pane is closed. The tabs stay.' },
     after: { ...same([notes]), pane: 'closed' },
@@ -330,6 +330,21 @@ export const CASES: Case[] = [
     call: { tool: 'tabs', input: { action: 'open_pane' } },
     reply: { result: 'The pane is open.' },
     after: { ...same([notes]), pane: 'open' },
+  },
+  {
+    // Pi has no seat for the pane: the band above the prompt shows the documents after the close.
+    name: 'close_pane closes the pane and says that the band shows the documents (Pi)',
+    where: 'pane', harness: 'pi', files: FILES, before: [notes], paneBefore: 'open',
+    call: { tool: 'tabs', input: { action: 'close_pane' } },
+    reply: { result: 'The pane is closed. The band above the prompt shows the documents. The tabs stay.' },
+    after: { ...same([notes]), pane: 'closed' },
+  },
+  {
+    name: 'close of the last tab closes the pane',
+    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
+    call: { tool: 'tabs', input: { action: 'close', path: NOTES } },
+    reply: { result: `The tab ${NOTES} is closed. The file stays on disk.` },
+    after: { tabs: [], view: '', pane: 'closed' },
   },
   {
     name: 'open_pane on a screen with no room for the pane says what to tell the person (Claude Code)',

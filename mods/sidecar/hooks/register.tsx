@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 import { bandState, drawBand, loadBand, registerBand, showDocument, startBand } from './band'
 import { isPlan, planTasks } from './list'
-import { documentFolderOf, firstOf, isDocument, isOneLine, scrollStep, shownIn, tabRowsOf } from './helpers'
+import { DOCK_COLUMNS, documentFolderOf, firstOf, isDocument, isOneLine, scrollStep, shownIn, tabRowsOf } from './helpers'
 import { placeIn, showFileError, SIDECAR_COMMAND, showInputError, showReply, tasksNote, toolError } from './replies'
 import type { Input } from './replies'
 import { band, drawn, keys, moveView, PANE, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
@@ -10,9 +10,6 @@ import { key, placeNow } from './focus'
 import { areaNote, isOnScreen, keepTarget, registerTools, RESERVED, runAction, wrongInput } from './tool'
 import { drawPane, message } from './pane'
 import { bandDocuments, endBandDraw, endBandTarget, startBandDraw } from './inband'
-
-// The fullscreen terminal docks a pane beside the chat from this width.
-const DOCK_COLUMNS = 110
 
 // The documents of the band when the document part fails.
 const NO_DOCUMENTS = { tabs: [], view: '', draw: async () => null, select: async () => {}, close: async () => {} }

@@ -5,7 +5,7 @@ description: Show plans and their overviews, reviews and reports in the pane aut
 
 # Pane
 
-In Claude Code, the mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab. Pi has no pane: the band above the prompt shows the documents. The section "Pi" gives the rules for Pi.
+In Claude Code, the mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab. Pi has a pane beside the chat only in fullscreen mode from 110 columns. Else the band above the prompt shows the documents. The section "Pi" gives the rules for Pi.
 
 This skill names the tools as Claude Code names them. In Pi, `mcp__sidecar__show` is `sidecar_show`, and `mcp__sidecar__tabs` is `sidecar_tabs`.
 
@@ -89,17 +89,19 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 
 ## Pi
 
-- Pi has no pane. The band above the prompt shows the documents. The documents are tabs in the top line, before the task lists.
-- `/sidecar` opens the full window over the screen. It is the band at full height. The "+" name before the documents shows the list of closed documents. Escape closes the full window.
+- In fullscreen mode from 110 columns, the pane beside the chat shows the documents while it is open. `sidecar_show` and `open_pane` open it. `/sidecar` opens it and closes it. The close of the last document closes it. While the pane shows the documents, the band above the prompt shows only the task lists.
+- Below 110 columns and in regular mode, the band above the prompt shows the documents. The documents are tabs in the top line, before the task lists.
+- Below 110 columns and in regular mode, `/sidecar` opens the full window over the screen. It is the band at full height. Escape closes the full window.
+- The "+" name before the documents in the pane and in the full window shows the list of closed documents.
 - `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code. The replies are the same, except the reply of `list` and of the pane actions.
-- `open_pane` opens the full window, and `close_pane` closes it. While the full window is open, the replies say what the full window shows.
+- `open_pane` opens the pane. When the pane has no room, it opens the full window. `close_pane` closes the pane or the full window. The replies say what the pane or the full window shows.
 - Put a new document in the document folder that the system prompt gives.
 - A place puts the target heading at the first row of the document. The top line of the band stays above it.
 - After a draw, the action `list` gives the headings on the screen and the cuts, as the pane does. A change of the document, of its place or of its text makes the measure old. Until the next draw, `list` says that the part on the screen is not known. When USER cannot see the document, `list` gives no tab in view and no headings.
-- USER scrolls the document with Shift+PageUp and Shift+PageDown. In fullscreen mode, the mouse wheel over the band also scrolls it.
+- USER scrolls the document with Shift+PageUp and Shift+PageDown. In fullscreen mode, the mouse wheel over the pane or over the band also scrolls it.
 - Alt+[ and Alt+] show the tab before or after the tab in view.
 - In fullscreen mode, a click on ✕ closes the document in view, and a click on a tab shows that document.
-- In the full window, Left and Right select a tab or "+". Shift+Left and Shift+Right move the document in view. `x` closes it. `c` turns "Show completed" on or off. Up, Down, PageUp and PageDown scroll.
+- In the full window, and in the pane after a click in it, Left and Right select a tab or "+". In the pane, Escape gives the keys back to the prompt. Shift+Left and Shift+Right move the document in view. `x` closes it. `c` turns "Show completed" on or off. Up, Down, PageUp and PageDown scroll.
 - In the list of closed documents, USER types to search, chooses a row with Up and Down, and opens it with Enter. In fullscreen mode, a click on a row also opens it.
 - The close of the last document leaves the full window open. It shows a task list when the band has one, else "+".
 - The band reads the file of each tab each second, and after each call of `write` or `edit`.

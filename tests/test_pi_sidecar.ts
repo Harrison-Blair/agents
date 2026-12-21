@@ -76,8 +76,48 @@ const modules = new Map([
     export const visibleWidth = (text) => [...text.replace(/<\\/>|<[a-zA-Z]+(?: [a-zA-Z]+)?>/g, "")].length;
     // The overlay of Pi: the line over the screen, padded to the width.
     export const compositeTuiLine = (_base, line, _start, width) => line + " ".repeat(Math.max(0, width - visibleWidth(line)));
+    // The stacks and the scroll view of the layout tree of Pi in fullscreen mode. A stack keeps its children and their
+    // entries. A VStack draws its visible entries one below the other.
+    class Stack {
+      constructor(children = [], options = {}) {
+        this.children = [];
+        this.entries = [];
+        this.gap = options.gap ?? 0;
+        for (const child of children) {
+          const entry = "render" in child ? { component: child } : child;
+          this.children.push(entry.component);
+          this.entries.push(entry);
+        }
+      }
+      addChild(component, options = {}) {
+        this.children.push(component);
+        this.entries.push({ component, ...options });
+      }
+      clear() {
+        this.children.length = 0;
+        this.entries.length = 0;
+      }
+      handleMouse() { return undefined; }
+    }
+    export class VStack extends Stack {
+      render(width) {
+        return this.entries.filter((entry) => entry.visible?.({ width, height: 1e9 }) ?? true).flatMap((entry) => entry.component.render(width));
+      }
+    }
+    // An HStack draws its visible entries one below the other too: the tests read their lines, not their columns.
+    export class HStack extends Stack {
+      render(width) {
+        return this.entries.filter((entry) => entry.visible?.({ width, height: 1e9 }) ?? true).flatMap((entry) => entry.component.render(typeof entry.basis === "number" ? entry.basis : width));
+      }
+    }
+    export class ScrollView {
+      constructor(child, options = {}) { this.child = child; this.primary = options.primary === true; }
+      render(width) { return this.child.render(width); }
+    }
   `],
 ]);
+// The stubbed Pi TUI package: the test builds the layout tree of Pi in fullscreen mode with its classes.
+const TUI_STUB = `data:text/javascript,${encodeURIComponent(modules.get("@earendil-works/pi-tui") as string)}`;
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     // Only the modules of the extension read the files of a test.
@@ -89,8 +129,9 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { default: register } = await import("../pi/sidecar/index.ts");
+const { default: register, piTreeOf } = await import("../pi/sidecar/index.ts");
 hooks.deregister();
+const stub = await import(TUI_STUB);
 
 // The check of the arguments of a tool against its schema: validateToolArguments of the installed Pi, which also turns
 // "3" into 3 for a whole number. CI installs no Pi package: there the check gives the arguments as they are.
@@ -284,6 +325,11 @@ type Options = {
   extension?: typeof register;
   // The entries of the session before the start: a resume.
   entries?: unknown[];
+  // Pi in fullscreen mode: the screen draws the layout tree of Pi, with the rows of the footer.
+  fullscreen?: boolean;
+  footer?: number;
+  // The classes of the tree of Pi: by default the stubs, else the classes of the installed Pi.
+  classes?: { VStack: typeof stub.VStack; ScrollView: typeof stub.ScrollView };
 };
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type Tool = {
@@ -299,7 +345,7 @@ type Widget = { render(width: number): string[]; handleMouse(event: object): unk
 // A Pi session with the extension. The test gets the band folder from the system prompt, as the agent does, and writes
 // `files` there. The test runs the read of each second itself: it awaits the callback of the interval.
 async function start(options: Options = {}) {
-  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [] } = options;
+  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub } = options;
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { description: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
   const tools = new Map<string, Tool>();
@@ -322,22 +368,37 @@ async function start(options: Options = {}) {
   let interval: number | undefined;
   const cleared: unknown[] = [];
   const notes: string[] = [];
-  const editor = { getText: () => "" };
-  let focus: object = editor;
+  // The prompt: 3 rows, and the text that the person typed.
+  const editor = { text: "", getText() { return this.text; }, handleInput(data: string) { this.text += data; }, render: (width: number) => ["─".repeat(width), `> ${editor.text}`, "─".repeat(width)] };
+  let focus: object | null = editor;
+  // Each section of the dock draws its children one below the other.
+  const section = (children: { render(width: number): string[] }[]) => ({ children, render: (width: number) => children.flatMap((one) => one.render(width)) });
   // Pi puts 1 spacer row before the widgets above the prompt.
-  const above = { children: [{ render: () => [""] }] as { render(width: number): string[] }[] };
+  const above = section([{ render: () => [""] }]);
+  const children = [section([]), section([]), section([]), above, section([editor]), section([]), section([{ render: () => Array(footer).fill("footer") }])];
+  // In fullscreen mode, the tree of Pi: the transcript (the primary scroll view) above the dock of the other sections.
+  const transcript = new classes.ScrollView({ render: () => ["chat"], invalidate() {} }, { primary: true });
+  const tree = new classes.VStack([
+    { component: transcript, basis: 0, grow: 1, shrink: 1, minSize: 1 },
+    { component: new classes.VStack(children.slice(1)), basis: "auto", grow: 0, shrink: 1, minSize: 1 },
+  ]);
   const tui = {
-    terminal: { rows },
+    terminal: { rows, columns },
+    mode: fullscreen ? "fullscreen" : "regular",
+    layoutRoot: fullscreen ? tree : undefined,
     renders: 0,
     requestRender() { this.renders++; },
     getFocusedComponent: () => focus,
-    children: [{ children: [] }, { children: [] }, { children: [] }, above, { children: [editor] }, { children: [] }, { children: [] }],
+    setFocus(component: object | null) { focus = component; },
+    setLayoutRoot(root: unknown) { this.layoutRoot = root; this.renders++; },
+    children,
   };
   // The full window of /sidecar: Pi shows the component of `custom` over the screen until `done`. `resize` changes its rows.
   const windowTerminal = { rows };
   let windowed: { component: Widget & { handleInput(data: string): void }; closed: Promise<unknown> } | undefined;
   const ui = {
-    setWidget(_key: string, value: typeof factory) { factory = value; },
+    // Pi calls the factory at once, as the session starts.
+    setWidget(_key: string, value: typeof factory) { factory = value; value?.(tui, theme); },
     onTerminalInput(handler: typeof input) { input = handler; return () => { input = undefined; }; },
     notify(text: string) { notes.push(text); },
     custom(make: (tui: unknown, theme: unknown, keys: unknown, done: (value: unknown) => void) => Widget & { handleInput(data: string): void }) {
@@ -384,6 +445,7 @@ async function start(options: Options = {}) {
   return {
     folder, prompt, notes, tui, emit, cleared, stop, write, interval, cwd,
     hasWidget: () => widget !== undefined, hasInput: () => input !== undefined, hasReader: () => reader !== undefined,
+    tree, transcript, editor, focused: () => focus,
     lines: () => widget?.render(columns) ?? [],
     remove: (name: string) => rmSync(join(folder as string, name)),
     // The read of the band folder of the next second.
@@ -398,6 +460,17 @@ async function start(options: Options = {}) {
     mouse: (event: object) => widget?.handleMouse(event),
     wheel: (delta: number, y = 2) => widget?.handleMouse({ type: "wheel", button: "none", x: 4, y, wheelDelta: delta }),
     key: (data: string) => input?.(data),
+    // A frame of Pi: it draws the tree of the screen, also the dock with the band.
+    frame: () => (tui.layoutRoot ? (tui.layoutRoot as { render(width: number): string[] }).render(tui.terminal.columns) : children.flatMap((one) => one.render(tui.terminal.columns))),
+    // A key as Pi gives it: first to the listener of the extension, then to the component with the keys. PageUp and
+    // PageDown go to the chat when that component does not take them (`capturesViewportInput`).
+    chatKeys: [] as string[],
+    type(data: string) {
+      if ((input?.(data) as { consume?: boolean } | undefined)?.consume) return;
+      const target = focus as { capturesViewportInput?: boolean; handleInput?(data: string): void } | null;
+      if ((data === "pageUp" || data === "pageDown") && !target?.capturesViewportInput) this.chatKeys.push(data);
+      else target?.handleInput?.(data);
+    },
     dialog() { focus = {}; },
     prompt_() { focus = editor; },
     async command(args = "", name = "band") {
@@ -971,7 +1044,8 @@ test("a band of 2 body lines in a dialog still pages and scrolls; with no rows i
 const TOOLS = { show: "sidecar_show", tabs: "sidecar_tabs" };
 
 // The shared cases of the tool contract (mods/sidecar/tests/cases.ts), through the steps of Pi: the preparation of the
-// arguments, the check against the schema, and the run. Pi has no pane: the cases of the band run.
+// arguments, the check against the schema, and the run. The cases of the band run in regular mode at 88 columns, where the
+// band shows the documents.
 for (const c of CASES.filter((one) => one.where === "band" && one.harness !== "claude")) {
   test(`shared: ${c.name}`, async () => {
     piFiles = c.files;
@@ -981,6 +1055,24 @@ for (const c of CASES.filter((one) => one.where === "band" && one.harness !== "c
     assert.deepEqual(done.isError ? { error: done.text } : { result: done.text }, c.reply);
     const kept = band.kept() ?? { tabs: [], shown: "" };
     assert.deepEqual({ tabs: kept.tabs, view: kept.shown }, c.after);
+  });
+}
+
+// The shared cases of the pane run in Pi fullscreen mode at 120 columns: the pane beside the chat shows the documents.
+for (const c of CASES.filter((one) => one.where === "pane" && one.harness !== "claude")) {
+  test(`shared: ${c.name}`, async () => {
+    piFiles = c.files;
+    const band = await start({ fullscreen: true, columns: 120 });
+    const paneNow = () => (band.tui.layoutRoot === band.tree ? "closed" : "open");
+    for (const doc of c.before) assert.equal((await band.call("sidecar_show", doc)).isError, false);
+    // The person closed the pane after the calls of show.
+    if (c.paneBefore === "closed") await band.command("", "sidecar");
+    if (c.paneBefore) assert.equal(paneNow(), c.paneBefore);
+    const done = await band.call(TOOLS[c.call.tool], c.call.input);
+    assert.deepEqual(done.isError ? { error: done.text } : { result: done.text }, c.reply);
+    const kept = band.kept() ?? { tabs: [], shown: "" };
+    const after = { tabs: kept.tabs, view: kept.shown };
+    assert.deepEqual(c.after.pane === undefined ? after : { ...after, pane: paneNow() }, c.after);
   });
 }
 
@@ -1404,18 +1496,21 @@ test("the document folder is below the directory of the session, as the band fol
   assert.equal(none.prompt.sections.sidecar, `The document folder of this project: ${folder}. Put a new document for the tool \`sidecar_show\` in it.`);
 });
 
-test("the descriptions of the tools in Pi give the facts of Pi: the band and the full window, not the pane of Claude Code", async () => {
+test("the descriptions of the tools in Pi give the facts of Pi: the pane beside the chat from 110 columns, the band and the full window", async () => {
   const band = await start();
   const show = band.tools.get("sidecar_show")?.description ?? "";
   const tabs = band.tools.get("sidecar_tabs")?.description ?? "";
-  assert.match(show, /^Show a Markdown file in a tab of the Sidecar display area: the band above the prompt, or the full window of `\/sidecar` while it is open\. /);
+  assert.match(show, /^Show a Markdown file in a tab of the Sidecar display area: the pane beside the chat in fullscreen mode from 110 columns, else the band above the prompt, or the full window of `\/sidecar` while it is open\. /);
   assert.match(show, /Put a new document in the document folder that the system prompt gives\./);
-  for (const fact of [CLAUDE_FACTS.plus, CLAUDE_FACTS.listScreen, CLAUDE_FACTS.lastClose, CLAUDE_FACTS.viewHeading, ...CLAUDE_FACTS.pane]) assert.ok(!tabs.includes(fact.trim()), fact);
+  // The facts of the pane of Claude Code that Pi does not share: its seat, the measure of the band, and its "+" tab.
+  for (const fact of [CLAUDE_FACTS.plus, CLAUDE_FACTS.listScreen, CLAUDE_FACTS.viewHeading, ...CLAUDE_FACTS.pane.slice(1)]) assert.ok(!tabs.includes(fact.trim()), fact);
   assert.match(tabs, /After a draw, also the headings on the screen\./);
-  assert.match(tabs, /The "\+" name of the full window opens the list of closed documents: it is not a tab of this tool\./);
+  assert.match(tabs, /The "\+" name of the pane and of the full window opens the list of closed documents: it is not a tab of this tool\./);
+  assert.match(tabs, /^- `close`, `path`: close the tab\. The file stays on disk\. The close of the last tab closes the pane\.$/m);
   assert.match(tabs, /^- `rename`, `path`, `title`: give the tab a new title\. The list of closed documents shows it too\.$/m);
-  assert.match(tabs, /^- `open_pane`: open the full window of `\/sidecar`\. It shows the tabs and the list of closed documents\.$/m);
-  assert.match(tabs, /^- `close_pane`: close the full window\. The band above the prompt shows the documents\. The tabs stay\.$/m);
+  assert.match(tabs, /^`move` and `view` do not open a closed pane\.$/m);
+  assert.match(tabs, /^- `open_pane`: open the pane beside the chat in fullscreen mode from 110 columns, else the full window of `\/sidecar`\. They show the tabs and the list of closed documents\.$/m);
+  assert.match(tabs, /^- `close_pane`: close the pane or the full window\. The band above the prompt shows the documents\. The tabs stay\.$/m);
 });
 
 // The review fixes 2 of PR 4.
@@ -2706,4 +2801,538 @@ test("the list keeps a change of this session only while a read is in progress",
   picker.endRead();
   assert.equal(picker.changeCount, 0);
   assert.deepEqual(picker.entries, [{ path: "/d/b.md", title: "B", shown: 2000 }]);
+});
+
+// The pane beside the chat in Pi fullscreen mode (Q9).
+
+// A node of the layout tree of the stubs: its children and their entries.
+type LayoutNode = {
+  children: LayoutNode[];
+  entries: { component: unknown; basis?: number | string; grow?: number; shrink?: number; minSize?: number; visible?: (viewport: { width: number; height: number }) => boolean }[];
+  gap: number;
+  render(width: number): string[];
+  handleMouse(event: object): unknown;
+  handleInput(data: string): void;
+  capturesViewportInput?: boolean;
+};
+
+// The tree on the screen, the row of the transcript and the pane, and the pane.
+function splitParts(band: Awaited<ReturnType<typeof start>>) {
+  const root = band.tui.layoutRoot as unknown as LayoutNode;
+  const row = root.children[1] as LayoutNode;
+  return { root, row, pane: row.children[1] as LayoutNode };
+}
+
+// A press and its click at the column of `text` in the top line of the pane.
+function clickPane(pane: LayoutNode, text: string, width = 60) {
+  const x = (pane.render(width)[0] ?? "").indexOf(text);
+  assert.ok(x >= 0, `no "${text}" in the top line of the pane`);
+  assert.deepEqual(pane.handleMouse({ type: "press", button: "left", x, y: 0 }), { handled: true, render: false });
+  return pane.handleMouse({ type: "click", button: "left", x, y: 0 });
+}
+
+const wheelOver = (pane: LayoutNode, delta: number) => pane.handleMouse({ type: "wheel", button: "none", x: 5, y: 5, wheelDelta: delta });
+
+test("R1: /sidecar at 120 columns in fullscreen mode puts the transcript and the pane side by side above the dock of Pi; /sidecar again puts back the tree of Pi", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.command("", "sidecar");
+  const { root, row, pane } = splitParts(band);
+  assert.notEqual(root, band.tree);
+  // The split holds the objects of Pi: the transcript in the row, and the dock below the row at the full width.
+  assert.equal(row.children[0], band.transcript);
+  assert.equal(root.children[2], band.tree.children[1]);
+  assert.equal(piTreeOf(root), band.tree);
+  // The chat gets 59 columns and the pane 60, after 1 empty column. Pi measures the first child of the split first, with
+  // the width of the screen: at 111 columns, the chat gets 55 and the pane 55.
+  const sizes = () => row.entries.map(({ component: _component, visible: _visible, ...size }) => size);
+  assert.deepEqual(sizes(), [
+    { basis: 59, grow: 1, shrink: 1, minSize: 1 },
+    { basis: 60, grow: 0, shrink: 1, minSize: 1 },
+  ]);
+  assert.deepEqual(root.children[0]?.render(111), []);
+  assert.deepEqual(sizes().map((size) => size.basis), [55, 55]);
+  root.children[0]?.render(120);
+  assert.equal(row.gap, 1);
+  // The pane shows from 110 columns.
+  const visible = row.entries[1]?.visible as (viewport: { width: number; height: number }) => boolean;
+  assert.deepEqual([120, 110, 109, 100].map((width) => visible({ width, height: 30 })), [true, true, false, false]);
+  // With no tab, the pane shows "+".
+  assert.match(pane.render(60)[0] ?? "", /^╭─ \+ ─/);
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  assert.equal(band.tui.layoutRoot, root);
+  assert.match(pane.render(60)[0] ?? "", /^╭─ \+ ── Notes ✕ ─+╮$/);
+  await band.command("", "sidecar");
+  assert.equal(band.tui.layoutRoot, band.tree);
+  assert.deepEqual(band.kept(), { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC });
+});
+
+test("R2: the wheel over the pane scrolls the document; at the end and for a short document, the pane takes the wheel and moves nothing", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const { pane } = splitParts(band);
+  const before = pane.render(60);
+  assert.deepEqual(wheelOver(pane, 3), { handled: true, render: true });
+  const after = pane.render(60);
+  assert.deepEqual(after.slice(1, -5), before.slice(4, -2));
+  wheelOver(pane, 1000);
+  const end = pane.render(60);
+  assert.deepEqual(wheelOver(pane, 3), { handled: true, render: true });
+  assert.deepEqual(pane.render(60), end);
+  // A short document: the wheel moves nothing, and the pane still takes it.
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const short = pane.render(60);
+  assert.deepEqual(wheelOver(pane, 3), { handled: true, render: true });
+  assert.deepEqual(wheelOver(pane, -3), { handled: true, render: true });
+  assert.deepEqual(pane.render(60), short);
+});
+
+test("R3: sidecar_show opens the pane at 120 columns in fullscreen mode; at 100 columns and in regular mode the band shows the document, and open_pane opens the full window", async () => {
+  piFiles = DOCS;
+  const wide = await start({ fullscreen: true, columns: 120 });
+  assert.deepEqual(await wide.call("sidecar_show", { path: NOTES_DOC, title: "Notes" }), { isError: false, text: 'The display area shows "Notes".' });
+  assert.notEqual(wide.tui.layoutRoot, wide.tree);
+  assert.deepEqual(wide.lines(), []);
+  for (const options of [{ fullscreen: true, columns: 100 }, { columns: 120 }]) {
+    const band = await start(options);
+    const root = band.tui.layoutRoot;
+    assert.deepEqual(await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" }), { isError: false, text: 'The band above the prompt shows "Notes".' });
+    assert.equal(band.tui.layoutRoot, root);
+    assert.match(band.lines()[0] ?? "", /Notes ✕/);
+    assert.deepEqual(await band.call("sidecar_tabs", { action: "open_pane" }), { isError: false, text: "The full window of `/sidecar` is open." });
+    assert.equal(band.window.isOpen(), true);
+    assert.equal(band.tui.layoutRoot, root);
+  }
+});
+
+test("R4: while the pane shows the documents, the band shows only the task lists; after the close of the pane, the documents are back in the band", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS } });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  assert.match(band.lines()[0] ?? "", /^╭─ Tasks 1\/3 ─/);
+  assert.doesNotMatch(band.lines()[0] ?? "", /Notes/);
+  assert.match(band.lines()[1] ?? "", /● Draw the task list/);
+  assert.doesNotMatch(splitParts(band).pane.render(60)[0] ?? "", /Tasks/);
+  await band.call("sidecar_tabs", { action: "close_pane" });
+  assert.match(band.lines()[0] ?? "", /^╭─ Notes ✕ ── Tasks 1\/3 ─/);
+});
+
+test("R5: below 110 columns the documents go back to the band and the replies say so; at 120 columns the pane is back", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const { root } = splitParts(band);
+  band.tui.terminal.columns = 100;
+  assert.match(band.redraw(100)[0] ?? "", /Notes ✕/);
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /^The band above the prompt shows the documents\./);
+  band.tui.terminal.columns = 120;
+  assert.deepEqual(band.lines(), []);
+  assert.equal(band.tui.layoutRoot, root);
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /^The pane is open\./);
+});
+
+test("R5: a change to regular mode and back shows the documents in the band; /sidecar opens one pane again, with the tree of Pi", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  // Pi makes a new screen for the mode. The widget keeps a reference that follows the screen of now.
+  band.tui.mode = "regular";
+  band.tui.layoutRoot = undefined;
+  assert.match(band.lines()[0] ?? "", /Notes ✕/);
+  band.tui.mode = "fullscreen";
+  band.tui.layoutRoot = band.tree;
+  assert.match(band.lines()[0] ?? "", /Notes ✕/);
+  await band.command("", "sidecar");
+  const { root, row } = splitParts(band);
+  assert.notEqual(root, band.tree);
+  assert.equal(row.children[0], band.transcript);
+  assert.deepEqual(band.lines(), []);
+});
+
+test("R5: the end of the session puts back the tree of Pi; a split that an older instance left gives the tree of Pi below it", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const left = band.tui.layoutRoot;
+  assert.equal(piTreeOf(left), band.tree);
+  await band.stop("reload");
+  assert.equal(band.tui.layoutRoot, band.tree);
+});
+
+test("R5: a resume and /tree open the pane when the branch kept it open, and close it when the branch kept it closed", async () => {
+  piFiles = DOCS;
+  const open = { type: "custom", customType: "sidecar-docs", data: { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC, pane: true } };
+  const band = await start({ fullscreen: true, columns: 120, entries: [open] });
+  assert.notEqual(band.tui.layoutRoot, band.tree);
+  assert.match(splitParts(band).pane.render(60)[0] ?? "", /Notes ✕/);
+  band.branch.push({ ...open, data: { tabs: open.data.tabs, shown: NOTES_DOC } });
+  await band.emit("session_tree");
+  assert.equal(band.tui.layoutRoot, band.tree);
+  const closed = await start({ fullscreen: true, columns: 120, entries: [{ ...open, data: { tabs: open.data.tabs, shown: NOTES_DOC } }] });
+  assert.equal(closed.tui.layoutRoot, closed.tree);
+});
+
+test("R5b: at 120x30 with a dock of 8 rows, the pane has 22 rows with the key line last, and list names only the headings in its rows; the band takes at most a third of the rows", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ fullscreen: true, columns: 120, rows: 30, footer: 4 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const { pane } = splitParts(band);
+  const lines = pane.render(60);
+  assert.equal(lines.length, 22);
+  assert.match(lines[20] ?? "", /^╰─+╯$/);
+  assert.match(lines[21] ?? "", /PgDn scroll · x close · Esc back/);
+  const list = (await band.call("sidecar_tabs", { action: "list" })).text;
+  assert.match(list, /On the screen: "Notes"\. /);
+  assert.match(list, /Cut at the bottom/);
+  // The same document in the full window of 30 rows shows the next heading too: the pane uses its own rows.
+  const tasks = await start({ fullscreen: true, columns: 120, rows: 30, files: { "tasks.md": thirty(0) } });
+  assert.equal(tasks.lines().length, 15);
+  await tasks.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  assert.equal(tasks.lines().length, 10);
+  assert.equal(splitParts(tasks).pane.render(60).length, 30 - 8 - 10);
+});
+
+test("R6: a press in the pane gives it the keys: Left, PageDown and x act in the pane; Escape or a press in the chat gives the keys back; the band does not count the pane as a dialog", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ fullscreen: true, columns: 120, rows: 22, files: { "tasks.md": thirty(0) } });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const { row, pane } = splitParts(band);
+  assert.equal(pane.capturesViewportInput, true);
+  // A press with no target gives the keys to the pane, and goes on: Pi selects text there.
+  assert.equal(pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 }), undefined);
+  assert.equal(band.focused(), pane);
+  // The band keeps a third of the rows: a dialog would leave it fewer (22 - 16 = 6).
+  assert.equal(band.lines().length, 7);
+  pane.handleInput("left");
+  assert.match(pane.render(60)[0] ?? "", /Notes ✕/);
+  const top = pane.render(60)[1];
+  pane.handleInput("pageDown");
+  assert.notEqual(pane.render(60)[1], top);
+  pane.handleInput("escape");
+  assert.equal(band.focused(), band.editor);
+  // A press in the chat, left of the pane, gives the keys back and goes on.
+  pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+  assert.equal(band.focused(), pane);
+  assert.equal(row.handleMouse({ type: "press", button: "left", x: 10, y: 3, width: 120, height: 10 }), undefined);
+  assert.equal(band.focused(), band.editor);
+  // At the prompt, shift+PageDown scrolls the pane.
+  const page = pane.render(60)[1];
+  assert.deepEqual(band.key("shift+pageDown"), { consume: true });
+  assert.notEqual(pane.render(60)[1], page);
+  // At the prompt, alt+] selects the next tab of the pane.
+  assert.deepEqual(band.key("alt+]"), { consume: true });
+  assert.match(pane.render(60)[0] ?? "", /Plan ✕/);
+  // x on the last document closes the pane, and the keys go back to the prompt.
+  await band.call("sidecar_tabs", { action: "close", path: PLAN_DOC });
+  pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+  pane.handleInput("x");
+  assert.equal(band.tui.layoutRoot, band.tree);
+  assert.equal(band.focused(), band.editor);
+});
+
+test("R6: in one frame of the pane and the band, a click on a tab of the pane opens it, and a press on a list of the band keeps the document of the pane", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS, "x-review.md": REVIEW } });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const { pane } = splitParts(band);
+  const x = (pane.render(60)[0] ?? "").indexOf("Notes");
+  assert.deepEqual(pane.handleMouse({ type: "press", button: "left", x, y: 0 }), { handled: true, render: false });
+  // The band draws in the same frame, after the press.
+  band.lines();
+  assert.deepEqual(pane.handleMouse({ type: "click", button: "left", x, y: 0 }), { handled: true, render: true });
+  assert.equal(band.kept()?.shown, NOTES_DOC);
+  pane.render(60);
+  band.press("Review notes");
+  assert.match(band.lines()[1] ?? "", /□ Check the names/);
+  const lines = pane.render(60);
+  assert.match(lines[0] ?? "", /Notes ✕/);
+  assert.match(lines[1] ?? "", /Notes/);
+  assert.deepEqual(clickPane(pane, "Plan"), { handled: true, render: true });
+});
+
+test("R6, F1: a frame that hides the pane gives the keys back: PageUp scrolls the chat at once, and typed text goes to the prompt also after the terminal widens again", async () => {
+  piFiles = DOCS;
+  for (const hide of ["narrow", "mode"]) {
+    const band = await start({ fullscreen: true, columns: 120 });
+    await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+    const { pane } = splitParts(band);
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    assert.equal(band.focused(), pane);
+    if (hide === "narrow") band.tui.terminal.columns = 100;
+    else Object.assign(band.tui, { mode: "regular", layoutRoot: undefined });
+    band.frame();
+    band.type("pageUp");
+    assert.deepEqual(band.chatKeys, ["pageUp"], hide);
+    if (hide === "narrow") band.tui.terminal.columns = 120;
+    else Object.assign(band.tui, { mode: "fullscreen", layoutRoot: band.tree });
+    band.frame();
+    for (const one of "example") band.type(one);
+    assert.equal(band.editor.text, "example", hide);
+    assert.equal(band.kept()?.tabs.length, 1, hide);
+  }
+  // A key that arrives before the frame also goes to the prompt.
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  splitParts(band).pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+  band.tui.terminal.columns = 100;
+  band.type("x");
+  assert.equal(band.focused(), band.editor);
+  assert.equal(band.editor.text, "x");
+});
+
+test("F2: with no room for the body of the pane, list gives no tab in view and no headings", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ fullscreen: true, columns: 120, rows: 30 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  band.frame();
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /\(in view\)[\s\S]*On the screen: "Notes"/);
+  band.tui.terminal.rows = 9;
+  band.frame();
+  assert.equal((await band.call("sidecar_tabs", { action: "list" })).text, [
+    "The terminal has no room for a document in the pane now. The pane shows the document again when the terminal is taller or the prompt is shorter. The open tabs, in the order of the row:",
+    `1. "Notes", ${NOTES_DOC}`,
+  ].join("\n"));
+});
+
+test("F3: the keys go back to the prompt editor when Pi removed the component that had them; a dialog in the place of the prompt gets them back", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const { row, pane } = splitParts(band);
+  // The search of the transcript is an overlay: it is not in the dock. Pi closes it while the pane has the keys.
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus({ handleInput() {} });
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    assert.equal(band.focused(), pane);
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), band.editor, back);
+  }
+  const slot = band.tui.children[4] as { children: object[] };
+  const dialog = { handleInput() {} };
+  slot.children = [dialog];
+  band.tui.setFocus(dialog);
+  pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+  band.type("escape");
+  assert.equal(band.focused(), dialog);
+});
+
+test("F3: the keys go back to a component nested in a dialog in the place of the prompt; when Pi removed the component, the dialog gets them, never nothing", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  band.frame();
+  const { row, pane } = splitParts(band);
+  const slot = band.tui.children[4] as { children: object[] };
+  // The settings: Pi puts the selector in the place of the prompt and gives the keys to its list.
+  const list = { handleInput() {} };
+  slot.children = [{ children: [{ render: () => [] }, list], render: () => [] }];
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus(list);
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), list, back);
+  }
+  // The search of the transcript over the settings: Pi closes the search while the pane has the keys. The list takes them,
+  // not the settings, which take no key.
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus({ handleInput() {} });
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), list, `search over the settings, ${back}`);
+  }
+  // A question in the place of the prompt, and the search of the transcript over it: Pi closes the search while the pane
+  // has the keys.
+  const question = { handleInput() {}, render: () => [] };
+  slot.children = [question];
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus({ handleInput() {} });
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), question, back);
+  }
+});
+
+test("F4: a click on the top line of the pane acts only after a press on the top line: a drag from ✕ and a later click in the body close nothing", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const { pane } = splitParts(band);
+  const x = (pane.render(60)[0] ?? "").indexOf("✕");
+  assert.deepEqual(pane.handleMouse({ type: "press", button: "left", x, y: 0 }), { handled: true, render: false });
+  // A drag: Pi sends no click. Then a press and its click in the body, at the column of ✕.
+  pane.handleMouse({ type: "press", button: "left", x, y: 10 });
+  pane.handleMouse({ type: "click", button: "left", x, y: 10 });
+  assert.equal(band.kept()?.tabs.length, 2);
+  // A click on a different row than the press does nothing too.
+  pane.handleMouse({ type: "press", button: "left", x, y: 0 });
+  pane.handleMouse({ type: "click", button: "left", x, y: 3 });
+  assert.equal(band.kept()?.tabs.length, 2);
+});
+
+test("F5: open_pane and a resume with \"+\" in view read the list of closed documents", async () => {
+  piFiles = DOCS;
+  const cwd = "/w/f5";
+  const first = await start({ fullscreen: true, columns: 120, cwd });
+  await first.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const band = await start({ fullscreen: true, columns: 120, cwd });
+  await band.call("sidecar_tabs", { action: "open_pane" });
+  await until(() => splitParts(band).pane.render(60).some((line) => line.includes("Notes")));
+  const resumed = await start({ fullscreen: true, columns: 120, cwd, entries: [{ type: "custom", customType: "sidecar-docs", data: { tabs: [], shown: "", pane: true, picking: true } }] });
+  await until(() => splitParts(resumed).pane.render(60).some((line) => line.includes("Notes")));
+});
+
+test("review 2: a resume of an open \"+\" below 110 columns reads the list of closed documents when the pane shows at 120 columns", async () => {
+  piFiles = DOCS;
+  const cwd = "/w/narrow-plus";
+  const first = await start({ fullscreen: true, columns: 120, cwd });
+  await first.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const data = { tabs: [{ path: PLAN_DOC, title: "Plan" }], shown: PLAN_DOC, pane: true, picking: true };
+  const band = await start({ fullscreen: true, columns: 100, cwd, entries: [{ type: "custom", customType: "sidecar-docs", data }] });
+  band.tui.terminal.columns = 120;
+  band.frame();
+  await until(() => splitParts(band).pane.render(60).some((line) => line.includes("notes.md")));
+});
+
+test("review 2: open_pane on a pane on the screen keeps the visit to \"+\": the search text stays, and Enter opens the same document", async () => {
+  piFiles = { ...DOCS, "/d/readme.md": "# Readme\n\nText." };
+  const cwd = "/w/keep-visit";
+  const first = await start({ fullscreen: true, columns: 120, cwd });
+  await first.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await first.call("sidecar_show", { path: "/d/readme.md", title: "Readme" });
+  const band = await start({ fullscreen: true, columns: 120, cwd });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const { pane } = splitParts(band);
+  clickPane(pane, "+");
+  await until(() => pane.render(60).some((line) => line.includes("readme.md")));
+  for (const one of "Not") pane.handleInput(one);
+  assert.ok(!pane.render(60).some((line) => line.includes("readme.md")));
+  await band.call("sidecar_tabs", { action: "open_pane" });
+  assert.ok(!pane.render(60).some((line) => line.includes("readme.md")));
+  pane.handleInput("enter");
+  await until(() => band.kept()?.tabs.some((one) => (one as { path: string }).path === NOTES_DOC) === true);
+});
+
+test("F6: /tree between two branches with an open pane restores \"+\" or the document in view of the new branch", async () => {
+  piFiles = DOCS;
+  const tabs = [{ path: NOTES_DOC, title: "Notes" }, { path: PLAN_DOC, title: "Plan" }];
+  const entry = (data: object) => ({ type: "custom", customType: "sidecar-docs", data: { tabs, pane: true, ...data } });
+  const band = await start({ fullscreen: true, columns: 120, entries: [entry({ shown: NOTES_DOC, picking: true })] });
+  const { pane } = splitParts(band);
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /The list of closed documents \("\+"\) is in view\./);
+  band.branch.push(entry({ shown: PLAN_DOC }));
+  await band.emit("session_tree");
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /plan\.md \(in view\)/);
+  assert.match(pane.render(60).join("\n"), /T1 Build/);
+  band.branch.push(entry({ shown: NOTES_DOC, picking: true }));
+  await band.emit("session_tree");
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /\("\+"\) is in view/);
+});
+
+test("F7: a /reload below 110 columns keeps the pane open: at 120 columns the pane is back", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  band.tui.terminal.columns = 100;
+  band.frame();
+  await band.stop("reload");
+  const reloaded = await start({ fullscreen: true, columns: 100, entries: band.branch });
+  assert.match(reloaded.lines()[0] ?? "", /Plan ✕/);
+  reloaded.tui.terminal.columns = 120;
+  assert.deepEqual(reloaded.lines(), []);
+  assert.match(splitParts(reloaded).pane.render(60)[0] ?? "", /Plan ✕/);
+  assert.equal((reloaded.kept() as { pane?: boolean }).pane, true);
+});
+
+test("F9: a press on a task list in the band before the pane opens does not cover the document after the pane closes", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS } });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.command("", "sidecar");
+  band.press("Tasks");
+  assert.match(band.lines()[1] ?? "", /Draw the task list/);
+  await band.command("", "sidecar");
+  band.frame();
+  await band.command("", "sidecar");
+  assert.match(band.lines()[0] ?? "", /^╭─ Notes ✕ ── Tasks 1\/3 ─/);
+  assert.doesNotMatch(band.lines().join("\n"), /Draw the task list/);
+});
+
+test("F10: in the pane, the close of a different tab keeps the view of the tab in view; in the band it goes to the top", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  for (const columns of [120, 100]) {
+    const band = await start({ fullscreen: true, columns, rows: 30 });
+    await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+    await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes", heading: "Checks" });
+    band.frame();
+    assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /On the screen: "Checks"/);
+    await band.call("sidecar_tabs", { action: "close", path: PLAN_DOC });
+    band.frame();
+    const list = (await band.call("sidecar_tabs", { action: "list" })).text;
+    if (columns === 120) assert.match(list, /On the screen: "Checks"/);
+    else assert.match(list, /On the screen: "Notes"/);
+  }
+});
+
+test("R7: a tree of Pi of a different shape gives the notice and the full window", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  const other = new stub.VStack([band.transcript]);
+  band.tui.layoutRoot = other;
+  assert.equal(piTreeOf(other), undefined);
+  assert.equal(piTreeOf(new stub.VStack([new stub.VStack([]), band.tree.children[1]])), undefined);
+  await band.command("", "sidecar");
+  assert.ok(band.notes.includes("Sidecar: the screen of Pi has a layout that the pane does not know. The full window shows the documents."));
+  assert.equal(band.window.isOpen(), true);
+  assert.equal(band.tui.layoutRoot, other);
+});
+
+test("R1, R7: with the installed Pi, the tree of Pi has the shape of the split, the screen keeps it in layoutRoot, and the split draws the chat in columns 1-59 and the pane in 61-120", { skip: installed ? false : "no installed Pi" }, async () => {
+  const real = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
+      // The extension reads the files of the test.
+      if ((specifier === "node:fs" || specifier === "node:fs/promises") && context.parentURL?.includes("/pi/sidecar/")) {
+        return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(FS(specifier, specifier === "node:fs"))}` };
+      }
+      const source = modules.get(specifier);
+      if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+      return next(specifier, context);
+    },
+  });
+  const { default: withPi, piTreeOf: treeOf } = await import("../pi/sidecar/index.ts?installed-split");
+  real.deregister();
+  const tuiPackage = await import(pathToFileURL(installed as string).href);
+  const interactive = join(packages, "pi-coding-agent", "dist", "modes", "interactive");
+  const { createChatViewport } = await import(pathToFileURL(join(interactive, "chat-viewport.js")).href);
+  const { renderLayoutFrame } = await import(pathToFileURL(join(packages, "pi-tui", "dist", "layout.js")).href);
+  // The tree that Pi sets in fullscreen mode, and the field of the screen that keeps it.
+  const part = () => ({ render: () => [], invalidate() {} });
+  const piTree = createChatViewport({ document: part(), pendingMessages: part(), status: part(), widgetsAbove: part(), editor: part(), widgetsBelow: part(), footer: part() }).root;
+  assert.equal(treeOf(piTree), piTree);
+  const screen = new tuiPackage.TuiAltScreen({ columns: 120, rows: 30, write() {} }, false, AGENT);
+  screen.setLayoutRoot(piTree);
+  assert.equal((screen as { layoutRoot?: unknown }).layoutRoot, piTree);
+  // The split, drawn by the layout of the installed Pi at 120x30 with a dock of 8 rows.
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120, rows: 30, footer: 4, extension: withPi, classes: tuiPackage });
+  assert.deepEqual(await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" }), { isError: false, text: 'The display area shows "Notes".' });
+  const codes = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+  const lines = (renderLayoutFrame(band.tui.layoutRoot, 120, 30, () => {}).lines as string[]).map((line) => line.replace(codes, "").padEnd(120));
+  assert.equal(lines[0]?.slice(0, 59).trimEnd(), "chat");
+  assert.equal(lines[0]?.[59], " ");
+  assert.match(lines[0]?.slice(60) ?? "", /^╭─ \+ ── Notes ✕ ─+╮$/);
+  assert.match(lines[20]?.slice(60) ?? "", /^╰─+╯$/);
+  assert.match(lines[21]?.slice(60) ?? "", /Esc back/);
+  // The dock keeps the full width below the row of the chat and the pane.
+  assert.match(lines[23] ?? "", /^─{120}$/);
+  assert.match(lines[29] ?? "", /^footer/);
 });

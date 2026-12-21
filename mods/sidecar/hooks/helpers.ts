@@ -29,6 +29,15 @@ export function codeLinesOf(lines: string[]) {
   })
 }
 
+// A fullscreen terminal docks a pane beside the chat from this width: Claude Code seats the pane there, and Pi splits
+// its screen into the chat and the pane.
+export const DOCK_COLUMNS = 110
+
+// Whether a fullscreen terminal of `columns` columns has room for the pane beside the chat.
+export function hasDockRoom(columns: number) {
+  return columns >= DOCK_COLUMNS
+}
+
 // A heading of the drawing: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line. A closing run of `#` after
 // a space is not text of the heading. This is the heading rule of mermaid-render (`heading` in its hooks/model.ts).
 const HEADING = /^ {0,3}(#{1,6})(?: (.*))?$/
