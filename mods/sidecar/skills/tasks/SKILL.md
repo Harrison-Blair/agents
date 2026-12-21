@@ -5,13 +5,16 @@ description: Show task lists above the prompt of USER. Load for two or more subs
 
 # Tasks
 
-The mod `sidecar` shows task lists in the band above the prompt of USER. Each list is a Markdown file in the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
+Sidecar shows task lists in the band above the prompt of USER. Each list is a Markdown file in the band folder of the session.
+
+- In Claude Code, the mod `sidecar` shows the band. The band folder is the folder `band` in the scratchpad directory of the session. The system prompt gives the scratchpad directory.
+- In Pi, the extension `sidecar` shows the band. The system prompt gives the band folder.
 
 `USER` is the person who directs the session.
 
 ## When to show a list
 
-- In Claude Code plan mode or without a scratchpad directory, make no list.
+- In Claude Code plan mode or without a band folder, make no list.
 - When an agent gave you the path of a list file, change your rows in that file. When that file has a `plan:` line, change your rows in the plan. Make no other list.
 - Otherwise, make a list only when USER asks for one or the work has at least two substantial results. Each result must be worth tracking and have its own check for completion. Apply this rule to planning work and again to the work in an approved plan.
 - Name the result in each row. Keep questions, decisions, approvals, handoffs, and routine checks out of the list. Keep the row in progress through review and fixes. Add a row only for a separate result. In a plan, a task can have a nested review row with the reviewer and its model. The last row of a plan can be “Integration review”. A review row is not a separate result, so it does not open a list.
@@ -40,3 +43,12 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 - USER hides the band with `/band`, documents included. A new list file or a new document shows it again.
 - **Show completed** adds finished tasks to all lists for the session. A list with all tasks done does not show. A long list shows the part around the task in focus.
 - Question dialogs and permission prompts show the list in a box above them. A tall question dialog cuts the box top.
+
+## Pi
+
+- With no band folder in the system prompt, make no list. Example: `pi --no-session`.
+- To write a list file with no content, use the `write` tool. Do not use a shell command.
+- USER hides the band with `/band`. A new list file shows it again.
+- **Show completed** adds finished tasks to all lists for the session. A list with all tasks done does not show. A long list shows the part around the task in focus.
+- USER scrolls a long list with the mouse wheel over the band, or with Shift+PageUp and Shift+PageDown. Alt+[ and Alt+] show the list before or after the list in view.
+- A question dialog shows the band above it. The band then takes at most a third of the terminal rows.
