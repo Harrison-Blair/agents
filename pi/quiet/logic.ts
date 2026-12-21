@@ -7,9 +7,10 @@ import { type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.
 
 // The parts of Pi's messages and entries that the tracker reads.
 type Content = { type: string; text?: string; id?: string; name?: string; arguments?: unknown };
-export type PiMessage = { role: string; content?: string | Content[]; display?: boolean };
+export type PiMessage = { role: string; content?: string | Content[]; display?: boolean; toolCallId?: string; stopReason?: string };
 export type PiEntry = { type: string; message?: PiMessage; display?: boolean };
 export type ToolStart = { toolCallId: string; toolName: string; args: unknown; parentToolCallId?: string };
+export type ToolEnd = { toolCallId: string; parentToolCallId?: string };
 
 /** The rows of one message in the order of the screen: Pi draws the text of an assistant message above its tool rows. */
 export function itemsOfMessage(message: PiMessage): Item[] {
@@ -34,6 +35,21 @@ export function itemsOfMessage(message: PiMessage): Item[] {
       // user, bashExecution, compactionSummary, branchSummary
       return [{ kind: "visible" }];
   }
+}
+
+/**
+ * The calls that a message ends: the call of a tool result, and each call of an assistant message that stopped
+ * with an abort or an error (Pi then draws an error result for each of its calls).
+ */
+export function endedOfMessage(message: PiMessage): string[] {
+  if (message.role === "toolResult") return message.toolCallId === undefined ? [] : [message.toolCallId];
+  if (message.role !== "assistant" || (message.stopReason !== "aborted" && message.stopReason !== "error")) return [];
+  return itemsOfMessage(message).flatMap((item) => (item.kind === "call" ? [item.id] : []));
+}
+
+/** The calls that the entries end. */
+export function endedOfEntries(entries: readonly PiEntry[]): string[] {
+  return entries.flatMap((entry) => (entry.type === "message" && entry.message ? endedOfMessage(entry.message) : []));
 }
 
 /**
@@ -95,6 +111,7 @@ export class Tracker {
     this.committed = itemsOfEntries(entries);
     this.streaming = [];
     this.runs.clearPending();
+    for (const id of endedOfEntries(entries)) this.runs.end(id);
     const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
     for (const [id, state] of [...this.owners]) {
       if (!ids.has(id)) this.retire(id, state);
@@ -111,6 +128,7 @@ export class Tracker {
 
   messageEnd(message: PiMessage): void {
     this.committed.push(...itemsOfMessage(message));
+    for (const id of endedOfMessage(message)) this.runs.end(id);
     if (message.role === "assistant") this.streaming = [];
     this.update();
   }
@@ -121,6 +139,12 @@ export class Tracker {
     if (this.runs.draw(event.toolCallId) !== undefined) return;
     this.runs.add({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
     this.update();
+  }
+
+  /** A tool ends (a result, an error, a block or an abort): its call leaves the running line. */
+  toolEnd(event: ToolEnd): void {
+    if (event.parentToolCallId !== undefined) return;
+    if (this.runs.end(event.toolCallId)) this.update();
   }
 
   setQuiet(quiet: boolean): void {

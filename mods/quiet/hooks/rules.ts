@@ -16,8 +16,11 @@ export type Item =
   | { kind: "call"; id: string; tool: string; input?: unknown }
   | { kind: "visible" };
 
-/** What the row of one call draws: the count line of its run, nothing, or the stock row. */
-export type Draw = { kind: "line"; text: string } | { kind: "none" } | { kind: "stock" };
+/**
+ * What the row of one call draws: the lines of its run, nothing, or the stock row. The lines of a run are
+ * the count line of its ended calls, then the running line of its open calls; a run draws one or both.
+ */
+export type Draw = { kind: "line"; lines: string[] } | { kind: "none" } | { kind: "stock" };
 
 const CATEGORIES: Record<Harness, Record<string, Category>> = {
   claude: {
@@ -62,13 +65,24 @@ export const QUESTION_TOOL = "AskUserQuestion";
 
 const ORDER: readonly Category[] = ["read", "edit", "command", "search", "agent", "other"];
 
-const WORDS: Record<Category, [verb: string, one: string, many: string]> = {
+type Words = Record<Category, [verb: string, one: string, many: string]>;
+
+const WORDS: Words = {
   read: ["read", "file", "files"],
   edit: ["edited", "file", "files"],
   command: ["ran", "command", "commands"],
   search: ["searched", "time", "times"],
   agent: ["ran", "agent", "agents"],
   other: ["used", "tool", "tools"],
+};
+
+const RUNNING_WORDS: Words = {
+  read: ["reading", "file", "files"],
+  edit: ["editing", "file", "files"],
+  command: ["running", "command", "commands"],
+  search: ["running", "search", "searches"],
+  agent: ["running", "agent", "agents"],
+  other: ["using", "tool", "tools"],
 };
 
 export function categoryOf(harness: Harness, tool: string): Category {
@@ -88,12 +102,23 @@ export function pathOf(harness: Harness, tool: string, input: unknown): string |
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+type Call = { id: string; tool: string; input?: unknown };
+
 /**
- * The count line of a run: "Read 2 files, edited 1 file, ran 2 commands".
+ * The count line of the ended calls of a run: "Read 2 files, edited 1 file, ran 2 commands".
  * Reads and edits count distinct paths (a call without a path counts once);
  * the other categories count calls.
  */
-export function countLine(harness: Harness, calls: ReadonlyArray<{ id: string; tool: string; input?: unknown }>): string {
+export function countLine(harness: Harness, calls: readonly Call[]): string {
+  return phrase(harness, calls, WORDS);
+}
+
+/** The running line of the open calls of a run, counted as the count line counts: "Reading 1 file, running 2 commands". */
+export function runningLine(harness: Harness, calls: readonly Call[]): string {
+  return phrase(harness, calls, RUNNING_WORDS);
+}
+
+function phrase(harness: Harness, calls: readonly Call[], words: Words): string {
   const keys = new Map<Category, Set<string>>();
   for (const call of calls) {
     const category = categoryOf(harness, call.tool);
@@ -106,7 +131,7 @@ export function countLine(harness: Harness, calls: ReadonlyArray<{ id: string; t
   for (const category of ORDER) {
     const count = keys.get(category)?.size ?? 0;
     if (count === 0) continue;
-    const [verb, one, many] = WORDS[category];
+    const [verb, one, many] = words[category];
     parts.push(`${verb} ${count} ${count === 1 ? one : many}`);
   }
   const text = parts.join(", ");
@@ -114,7 +139,7 @@ export function countLine(harness: Harness, calls: ReadonlyArray<{ id: string; t
 }
 
 /** A key of a drawing: two drawings with one key draw the same. */
-export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.text}` : draw.kind);
+export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.lines.join("\n")}` : draw.kind);
 // A call without a row of its own (NO_ROW) is not in a run.
 const hasRow = (harness: Harness, item: Item) => item.kind !== "call" || !NO_ROW[harness].has(item.tool);
 const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
@@ -128,6 +153,7 @@ export class Runs {
   private pending: Item[] = [];
   private draws = new Map<string, Draw>();
   private firsts = new Map<string, string>();
+  private ended = new Set<string>();
 
   private readonly harness: Harness;
 
@@ -143,6 +169,16 @@ export class Runs {
   /** A row that the transcript does not hold yet: it joins the end. A call that the transcript holds later counts once. */
   add(item: Item): void {
     this.pending.push(item);
+  }
+
+  /**
+   * The harness reports the end of a call (a result, an error, an interrupt or an abort). A call is open until then.
+   * Returns false when the call had ended before.
+   */
+  end(id: string): boolean {
+    if (this.ended.has(id)) return false;
+    this.ended.add(id);
+    return true;
   }
 
   clearPending(): void {
@@ -172,12 +208,14 @@ export class Runs {
 
   /**
    * Recompute the runs. The calls in `visible` draw as a visible row (a Claude Code group that is not
-   * calls-only). Returns the ids of the calls whose drawing changed since the last recompute.
+   * calls-only). Returns the ids of the calls whose drawing changed since the last recompute:
+   * the end of a call changes the drawing of the first call of its run.
    */
   recompute(visible: ReadonlySet<string> = new Set()): string[] {
     const items = this.items().map((item): Item => (item.kind === "call" && visible.has(item.id) ? { kind: "visible" } : item));
+    const open = new Set(items.flatMap((item) => (item.kind === "call" && !this.ended.has(item.id) ? [item.id] : [])));
     const firsts = new Map<string, string>();
-    const next = layout(this.harness, items, firsts);
+    const next = layout(this.harness, items, open, firsts);
     const changed = [...new Set([...this.draws.keys(), ...next.keys()])].filter((id) => keyOf(this.draws.get(id)) !== keyOf(next.get(id)));
     this.draws = next;
     this.firsts = firsts;
@@ -202,12 +240,13 @@ export function runsOf(items: readonly Item[]): string[][] {
 
 /**
  * What the row of each call draws while quiet mode is on and the row is folded:
- * the first call of a run draws the count line of the run, each other call of
- * the run draws nothing, a question draws as stock, and a call without a row of
- * its own (NO_ROW) draws nothing and is not in a run. `firsts` gets the first call of the run of each call in a run.
+ * the first call of a run draws the lines of the run (the count line of its ended calls,
+ * then the running line of the calls in `open`), each other call of the run draws nothing,
+ * a question draws as stock, and a call without a row of its own (NO_ROW) draws nothing and
+ * is not in a run. `firsts` gets the first call of the run of each call in a run.
  */
-export function layout(harness: Harness, items: readonly Item[], firsts?: Map<string, string>): Map<string, Draw> {
-  const calls = new Map<string, { id: string; tool: string; input?: unknown }>();
+export function layout(harness: Harness, items: readonly Item[], open: ReadonlySet<string> = new Set(), firsts?: Map<string, string>): Map<string, Draw> {
+  const calls = new Map<string, Call>();
   const draws = new Map<string, Draw>();
   const rows: Item[] = [];
   for (const item of items) {
@@ -221,9 +260,11 @@ export function layout(harness: Harness, items: readonly Item[], firsts?: Map<st
     if (isQuestion(item.tool)) draws.set(item.id, { kind: "stock" });
   }
   for (const run of runsOf(rows)) {
-    const text = countLine(harness, run.map((id) => calls.get(id)!));
+    const ended = run.filter((id) => !open.has(id)).map((id) => calls.get(id)!);
+    const running = run.filter((id) => open.has(id)).map((id) => calls.get(id)!);
+    const lines = [...(ended.length > 0 ? [countLine(harness, ended)] : []), ...(running.length > 0 ? [runningLine(harness, running)] : [])];
     run.forEach((id, index) => {
-      draws.set(id, index === 0 ? { kind: "line", text } : { kind: "none" });
+      draws.set(id, index === 0 ? { kind: "line", lines } : { kind: "none" });
       firsts?.set(id, run[0]!);
     });
   }
