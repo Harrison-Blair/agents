@@ -902,6 +902,8 @@ for event, groups in template.get("hooks", {}).items():
         del existing[index]
     for group in groups[len(mine):]:
         existing.append(group)
+    if removing and mine and not existing:
+        del hooks[event]  # the uninstall emptied it: leave no empty list behind
 
 for warning in warnings:
     print(warning, file=sys.stderr)
@@ -1051,7 +1053,12 @@ foreach ($ev in $tpl.hooks.PSObject.Properties) {
   }
   foreach ($i in @($drop | Sort-Object -Descending)) { $existing.RemoveAt($i) }
   for ($k = $mine.Count; $k -lt $groups.Count; $k++) { $existing.Add($groups[$k]) | Out-Null }
-  $data.hooks.($ev.Name) = @($existing)
+  if ($removing -and $mine.Count -gt 0 -and $existing.Count -eq 0) {
+    # The uninstall emptied it: leave no empty list behind.
+    $data.hooks.PSObject.Properties.Remove($ev.Name)
+  } else {
+    $data.hooks.($ev.Name) = @($existing)
+  }
 }
 if (($data | ConvertTo-Json -Depth 20 -Compress) -eq $before) {
   Write-Output "ok: $Path already up to date"
@@ -1372,6 +1379,20 @@ pull() {
   reexec "$@"
 }
 
+# The harness has already loaded the files of the clone when its hook runs this
+# sync. So after a pull that moved HEAD, tell the person how to load the new commits.
+# Claude Code shows the systemMessage of a hook, and the Pi extension shows it
+# too. Every other sync prints nothing on stdout.
+# AGENTS_SYNC_REEXEC is the mark of that pull, also from a script before this
+# notice existed.
+sync_notice() {
+  local head
+  [ "${AGENTS_SYNC_REEXEC:-}" = 1 ] || return 0
+  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null)" || return 0
+  printf '{"systemMessage": "agents repo updated to %.7s. Run /reload-plugins in Claude Code or /reload in Pi, or restart Codex or Cursor, to load it."}\n' \
+    "$head"
+}
+
 # Everything setup and --sync both do; --sync just runs it without the chatter.
 reconcile() {
   echo "repo: $REPO"
@@ -1460,7 +1481,7 @@ next_steps() {
   cat <<MSG
 
 Next steps:
-  - Codex: open Codex and run /hooks to review and trust the new SessionStart hook.
+  - Codex: open Codex and run /hooks to review and trust the new SessionStart and Stop hooks.
   - Machine-local shared skills: plain directories in $AGENTS_SKILLS.
   - Harness-local skills: plain directories in each harness's own skills directory.
 MSG
@@ -1509,7 +1530,7 @@ main() {
 
   case "$MODE" in
     --uninstall) uninstall; pause ;;
-    --sync) pull "$MODE"; reconcile >/dev/null ;;
+    --sync) pull "$MODE"; reconcile >/dev/null; sync_notice ;;
     setup) pull "$@"; reconcile; report_mods; next_steps; pause ;;
   esac
   # Returning rather than exiting: `main "$@"` is the last line, so the status

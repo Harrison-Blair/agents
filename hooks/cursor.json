@@ -6,6 +6,12 @@
         "command": "__SYNC_CMD__",
         "timeout": 30
       }
+    ],
+    "stop": [
+      {
+        "command": "__SYNC_CMD__",
+        "timeout": 30
+      }
     ]
   }
 }
