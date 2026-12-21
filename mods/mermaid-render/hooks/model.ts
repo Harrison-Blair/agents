@@ -251,11 +251,18 @@ function widthsOf(names: string[], rows: string[][], columns: number) {
   return widths
 }
 
-export type Part =
-  | { text: string }
-  | { names: string[]; rows: string[][]; widths: number[] }
-  | { level: number; title: string; isTight: boolean }
-  | { source: string; indent: number; fenced: string }
+// A part of a document: a text, a table, a heading, or a diagram. Each harness draws each kind (`kind`) of part.
+export type TextPart = { kind: 'text'; text: string }
+export type TablePart = { kind: 'table'; names: string[]; rows: string[][]; widths: number[] }
+export type HeadingPart = { kind: 'heading'; level: number; title: string; isTight: boolean }
+export type DiagramPart = { kind: 'diagram'; source: string; indent: number; fenced: string }
+export type Part = TextPart | TablePart | HeadingPart | DiagramPart
+
+// The error of a part of a kind that a harness does not draw. No check of the types runs, so the drawing of a harness
+// stops at run time when it gets a new kind of part.
+export function unknownPart(part: never): never {
+  throw new Error(`mermaid-render: no drawing for the part ${JSON.stringify(part)}`)
+}
 
 // A fence whose info string starts with the word `mermaid`, and its indent.
 const mermaidFence = /^([ \t]*)(?:`{3,}|~{3,})[ \t]*mermaid\b/i
@@ -271,7 +278,7 @@ export function partsOf(text: string, columns: number) {
   const parts: Part[] = []
   let out: string[] = []
   const endText = () => {
-    if (out.some(line => line.trim())) parts.push({ text: out.join('\n') })
+    if (out.some(line => line.trim())) parts.push({ kind: 'text', text: out.join('\n') })
     out = []
   }
   let open = ''
@@ -290,7 +297,7 @@ export function partsOf(text: string, columns: number) {
           const held = out.splice(start)
           endText()
           const source = held.slice(1, -1).map(one => one.replace(new RegExp(`^[ \\t]{0,${indent}}`), '')).join('\n')
-          parts.push({ source, indent, fenced: held.join('\n') })
+          parts.push({ kind: 'diagram', source, indent, fenced: held.join('\n') })
           diagram = undefined
         }
       }
@@ -310,36 +317,46 @@ export function partsOf(text: string, columns: number) {
       const isTight = block.length > 0 && !/^ {0,3}>/.test(block[0] as string)
       endText()
       // A closing run of `#` after a space is not text of the heading.
-      parts.push({ level: (title[1] as string).length, title: (title[2] ?? '').replace(/(?:^| +)#+ *$/, '').trim(), isTight })
+      parts.push({ kind: 'heading', level: (title[1] as string).length, title: (title[2] ?? '').replace(/(?:^| +)#+ *$/, '').trim(), isTight })
       continue
     }
-    const below = lines[i + 1] ?? ''
-    const names = line.includes('|') && delimiterRow.test(below) ? cellsOf(line) : []
-    if (names.length === 0 || cellsOf(below).length !== names.length) {
+    const table = tableAt(lines, i, columns)
+    if (!table) {
       out.push(line)
       continue
     }
-    let end = i + 2
-    while (end < lines.length && lines[end]?.trim() && lines[end]?.includes('|')) end++
-    const rows = lines.slice(i + 2, end).map(cellsOf)
-    const widths = widthsOf(names, rows, columns)
-    if (widths) {
+    if ('part' in table) {
       endText()
-      parts.push({ names, rows, widths })
-    } else {
-      const indent = /^\s*/.exec(line)?.[0] ?? ''
-      // Claude Code draws two lists with the same marker as one list, with no empty line between them.
-      // The marker changes with each row, so each row is a list of its own.
-      out.push(rows.map((row, nth) =>
-        names.map((name, at) =>
-          `${indent}${nth % 2 ? '*' : '-'} ${name ? `**${name}:** ` : ''}${row[at] ?? ''}`.trimEnd(),
-        ).join('\n'),
-      ).join('\n\n'))
-    }
-    i = end - 1
+      parts.push(table.part)
+    } else out.push(table.text)
+    i = table.end - 1
   }
   endText()
   return parts
+}
+
+// The table whose head is the line `at` of `lines`, or undefined when that line is no head of a table. `end` is the line
+// after the table. A table that fits in `columns` is a table part. A table that cannot fit is the text of one list for
+// each row.
+function tableAt(lines: string[], at: number, columns: number): { part: TablePart; end: number } | { text: string; end: number } | undefined {
+  const line = lines[at] ?? ''
+  const below = lines[at + 1] ?? ''
+  const names = line.includes('|') && delimiterRow.test(below) ? cellsOf(line) : []
+  if (names.length === 0 || cellsOf(below).length !== names.length) return undefined
+  let end = at + 2
+  while (end < lines.length && lines[end]?.trim() && lines[end]?.includes('|')) end++
+  const rows = lines.slice(at + 2, end).map(cellsOf)
+  const widths = widthsOf(names, rows, columns)
+  if (widths) return { part: { kind: 'table', names, rows, widths }, end }
+  const indent = /^\s*/.exec(line)?.[0] ?? ''
+  // Claude Code draws two lists with the same marker as one list, with no empty line between them.
+  // The marker changes with each row, so each row is a list of its own.
+  const text = rows.map((row, nth) =>
+    names.map((name, column) =>
+      `${indent}${nth % 2 ? '*' : '-'} ${name ? `**${name}:** ` : ''}${row[column] ?? ''}`.trimEnd(),
+    ).join('\n'),
+  ).join('\n\n')
+  return { text, end }
 }
 
 // A rule across the table: `marks` is the left end, the line, the cross and the right end, as `├─┼┤`.
@@ -361,7 +378,7 @@ export type TableLine = { rule: string } | { cells: string[]; height: number }
 // The lines of a table from the top. The head has a top rule, its cells in bold, and then a double rule, or the bottom
 // rule when the table has no body row. Each body row has a rule below it, and the last row the bottom rule. The cells
 // have the lines of `linesOf`.
-export function tableLinesOf({ names, rows, widths }: Extract<Part, { names: string[] }>): TableLine[] {
+export function tableLinesOf({ names, rows, widths }: TablePart): TableLine[] {
   const row = (cells: string[], isHead: boolean) => {
     const lines = widths.map((width, at) => linesOf(cells[at] ?? '', width))
     const text = lines.map(cell => cell.join('\n')).map(shown => (isHead && shown ? `**${shown}**` : shown))

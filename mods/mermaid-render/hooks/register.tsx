@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf } from './model'
-import type { Chunk, Drawing, Part, Styles, TableLine } from './model'
+import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf, unknownPart } from './model'
+import type { Chunk, Drawing, Styles, TableLine, TablePart } from './model'
 
 // The drawing of `source` in `columns` columns, from the bundled renderer. When no Python 3.9 or later runs the script,
 // it gives the reason: the error of the first interpreter that failed. Python 3 can be `python3` or `python`.
@@ -125,7 +125,7 @@ export const register: Register = on => {
     const { Box, Markdown, Text } = $.ui.resolve(e)
     const { text, columns, id = '' } = e.props
     if (e.surface !== 'terminal') return <Markdown text={text} />
-    const table = (part: Extract<Part, { names: string[] }>, key: string) => {
+    const table = (part: TablePart, key: string) => {
       // Each border is a column of `│` between the cells, as tall as the tallest cell of the row. The mod breaks
       // each line itself, so it knows the height. Claude Code draws at most 100,000 characters of text in a pane.
       const row = ({ cells, height }: Extract<TableLine, { cells: string[] }>, key: string) => {
@@ -154,23 +154,28 @@ export const register: Register = on => {
     }
 
     const parts = await Promise.all(partsOf(text, columns).map(async (part, at) => {
-      if ('level' in part) {
-        // The heading has the look of its level (`headingLook`) and shows its text with no inline marks.
-        return (
-          <Box key={`${id}${at}`} marginTop={part.isTight ? -1 : 0}>
-            <Text {...headingLook(part.level)}>
-              {headingTextOf(part.title)}
-            </Text>
-          </Box>
-        )
+      switch (part.kind) {
+        case 'heading':
+          // The heading has the look of its level (`headingLook`) and shows its text with no inline marks.
+          return (
+            <Box key={`${id}${at}`} marginTop={part.isTight ? -1 : 0}>
+              <Text {...headingLook(part.level)}>
+                {headingTextOf(part.title)}
+              </Text>
+            </Box>
+          )
+        case 'diagram': {
+          const drawing = await drawingOf($, part.source, columns - part.indent, next.signal)
+          if ('reason' in drawing) return <Markdown key={`${id}${at}`} text={part.fenced} />
+          return <Box key={`${id}${at}`} marginLeft={part.indent}>{diagramOf({ Box, Text }, drawing.lines, drawing.styles)}</Box>
+        }
+        case 'table':
+          return table(part, `${id}${at}`)
+        case 'text':
+          return <Markdown key={`${id}${at}`} text={part.text} />
+        default:
+          return unknownPart(part)
       }
-      if ('source' in part) {
-        const drawing = await drawingOf($, part.source, columns - part.indent, next.signal)
-        if ('reason' in drawing) return <Markdown key={`${id}${at}`} text={part.fenced} />
-        return <Box key={`${id}${at}`} marginLeft={part.indent}>{diagramOf({ Box, Text }, drawing.lines, drawing.styles)}</Box>
-      }
-      if (!('text' in part)) return table(part, `${id}${at}`)
-      return <Markdown key={`${id}${at}`} text={part.text} />
     }))
     // Each part drops its outer empty lines, so one empty line is between the parts. A tight heading has none above it.
     return <Box flexDirection="column" rowGap={1}>{parts}</Box>
