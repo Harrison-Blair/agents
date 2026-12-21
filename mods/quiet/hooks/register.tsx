@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, RenderInput, SessionMessage, ToolGroupCall } from 'claude-code'
 
-import { type Draw, type Item, Runs } from './rules'
+import { type Draw, holdsRunningScript, type Item, Runs } from './rules'
 
 // Quiet mode: /quiet folds each run of tool rows into one count line ("Read 2 files, edited 1 file, ran 2 commands").
 // A call is open until it ends; the open calls of a run leave the count line and go into a running line under it
@@ -50,7 +50,8 @@ function countRow($: EngineInterface, e: RenderInput, lines: readonly string[]) 
 let quiet = false
 // The rows of $.session.messages(), and the calls and texts of the main loop that it does not hold yet.
 let runs = new Runs('claude')
-// The calls of each group that is not calls-only: such a group draws as stock and ends the run.
+// The calls of each group that draws as stock: a group that is not calls-only, or a live group that holds a running
+// script of Code Mode (Claude Code's own live line shows what the script runs). Such a group ends the run.
 const stockCalls = new Set<string>()
 let loading: Promise<void> | undefined
 
@@ -178,7 +179,7 @@ export const register: Register = on => {
     await ensureLoaded($)
     const ids = e.props.calls.flatMap(call => (call.tool_use_id === undefined ? [] : [call.tool_use_id]))
     for (const call of e.props.calls) if (call.tool_use_id !== undefined) noteEnded($, call.tool_use_id, call)
-    const isStock = e.props.isCallsOnly !== true || ids.length !== e.props.calls.length
+    const isStock = e.props.isCallsOnly !== true || ids.length !== e.props.calls.length || holdsRunningScript('claude', e.props.calls, e.props.isActive)
     if (ids.some(id => stockCalls.has(id) !== isStock)) {
       for (const id of ids) {
         if (isStock) stockCalls.add(id)

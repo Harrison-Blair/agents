@@ -357,3 +357,35 @@ test('Q8 R7: ctrl+o draws a running row as stock', async ($, on) => {
   await quietOn($)
   expect((await (await $.ui.mount(use('b1', 'Bash', { running: true, isExpanded: true }))).find({ type: 'Text' }))?.text).toBe('stock ToolUse b1')
 })
+
+test('Q8 R9: a live group whose script (REPL) runs draws as stock, then folds into the count line when its nested calls arrive', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['r0', 'Read', { file_path: 'c.ts' }]), said('assistant', 'Now the script.'), inFlight(['x1', 'REPL', { code: '...' }])])
+  await quietOn($)
+  const earlier = await $.ui.mount(use('r0', 'Read'))
+  const live = { ...group('grp', [['x1', 'REPL', { code: '...' }]]), props: { ...group('grp', [['x1', 'REPL', { code: '...' }]]).props, isActive: true } }
+  const folded = await $.ui.mount(live)
+  expect((await folded.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  // The stock group does not hide the count line of an earlier run.
+  expect(await linesOf(earlier)).toEqual(['Read 1 file'])
+  // The script ends: Claude Code adds its nested calls to the group, each with its output.
+  const ended = group('grp', [['x1', 'REPL', { code: '...' }], ['r1', 'Read', { file_path: 'a' }], ['r2', 'Read', { file_path: 'b' }], ['b1', 'Bash', { command: 'sleep 15' }]])
+  await folded.redraw({ ...ended.props, isActive: true })
+  expect(await linesOf(folded)).toEqual(['Read 2 files, ran 1 command'])
+  expect(await linesOf(earlier)).toEqual(['Read 1 file'])
+})
+
+test('Q8 R9: a script group joins the run of the calls before it once the script ends', async ($, on) => {
+  engine(on, [said('user', 'Go.'), calls(['r0', 'Read', { file_path: 'c.ts' }]), inFlight(['x1', 'REPL', { code: '...' }])])
+  await quietOn($)
+  const first = await $.ui.mount(use('r0', 'Read'))
+  const live = group('grp', [['x1', 'REPL', { code: '...' }]])
+  const row = await $.ui.mount({ ...live, props: { ...live.props, isActive: true } })
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  expect(await linesOf(first)).toEqual(['Read 1 file'])
+  // A group that is no longer live folds, also with the script as its last call.
+  await row.redraw({ ...live.props, isActive: false })
+  expect(await shown(row)).toBe('hidden')
+  await row.redraw(group('grp', [['x1', 'REPL', { code: '...' }], ['b1', 'Bash', { command: 'ls' }]]).props)
+  expect(await linesOf(first)).toEqual(['Read 1 file, ran 1 command'])
+  expect(await shown(row)).toBe('hidden')
+})

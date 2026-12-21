@@ -60,6 +60,15 @@ const PATH_KEYS: Record<Harness, Record<string, string>> = {
  */
 const NO_ROW: Record<Harness, ReadonlySet<string>> = { claude: new Set(["REPL"]), pi: new Set() };
 
+/**
+ * Code Mode of Claude Code: the nested calls of a script reach the live group only when the script ends.
+ * So a live group whose last call has no row of its own (REPL) holds a script that runs.
+ */
+export function holdsRunningScript(harness: Harness, calls: ReadonlyArray<{ tool: string }>, isActive: boolean): boolean {
+  const last = calls[calls.length - 1];
+  return isActive && last !== undefined && NO_ROW[harness].has(last.tool);
+}
+
 /** The question tool has this name in both harnesses (Pi: pi/ask-user-question). */
 export const QUESTION_TOOL = "AskUserQuestion";
 
