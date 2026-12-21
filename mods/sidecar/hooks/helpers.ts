@@ -196,9 +196,10 @@ export function movedTop(top: number, contentRows: number, viewRows: number, by:
 
 // The first row of a task list in the band after a scroll of `by` rows from `top`: `rows` rows in a body of `lines`
 // lines. A list that fits does not scroll. In the last part, the line `↑ n more` takes 1 line, so the last first row
-// leaves `lines - 1` rows. The bounds apply at each scroll, so a scroll back from an end moves at once.
+// leaves `lines - 1` rows. A body of less than 3 lines has no such line (`partFrom` of list.ts). The bounds apply at
+// each scroll, so a scroll back from an end moves at once.
 export function listTopAfter(top: number, rows: number, lines: number, by: number) {
-  return rows <= lines ? 0 : movedTop(top, rows, lines - 1, by)
+  return rows <= lines ? 0 : movedTop(top, rows, lines < 3 ? lines : lines - 1, by)
 }
 
 // The rows of one scroll step. Only the wheel gives a pointer: it moves the rows that it asks for. A page key asks for the

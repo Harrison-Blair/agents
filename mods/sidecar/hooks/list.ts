@@ -361,10 +361,14 @@ export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part
 
 // The part of the rows from the row `start` that a body of `lines` lines shows, after a scroll by the person. Each row
 // uses 1 line, and the lines `↑ n more` and `↓ n more` use 1 line each. A start after the last start that fills the body
-// moves back to it. A body of less than 3 lines has no room for a scroll: it shows the part of `partOf`.
+// moves back to it.
 export function partFrom(marks: Mark[], lines: number, start: number): Part {
   const count = marks.length
-  if (lines < 3) return partOf(marks, lines)
+  // A body of less than 3 lines has no room for the lines of the hidden rows: it shows only the rows from `start`.
+  if (lines < 3) {
+    const first = Math.max(0, Math.min(start, count - lines))
+    return { start: first, end: Math.min(count, first + lines), up: 0, down: 0, doing: 0 }
+  }
   const part = (from: number, end: number): Part => ({ start: from, end, up: from, down: count - end, doing: doingIn(marks, end, count) })
   if (count <= lines) return part(0, count)
   // The last start: the last rows and the line `↑ n more` fill the body.
