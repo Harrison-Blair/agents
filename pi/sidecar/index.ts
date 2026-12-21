@@ -1,19 +1,52 @@
-// Pi extension: the band of Sidecar above the prompt. It shows the task lists of the band folder of the session, as the
-// band of the Claude Code mod `mods/sidecar` does, and gives Pi the skill `tasks` of that mod.
+// Pi extension: the band of Sidecar above the prompt. It shows the task lists of the band folder of the session and the
+// documents of the tool `sidecar_show`, as the band of the Claude Code mod `mods/sidecar` does. It gives Pi the tools
+// `sidecar_show` and `sidecar_tabs`, and the skills `tasks` and `pane` of that mod.
 // Linked into ~/.pi/agent/extensions/sidecar by scripts/setup.sh. Pi loads it from its real path, so the relative paths
 // below reach the mod in the clone. The band itself is in band.ts.
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type Component, type Container, isKeyRelease, matchesKey, type TUI, type TuiAltScreen, type TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BAND_COMMAND } from "../../mods/sidecar/hooks/list.ts";
-import { Band, bandFolderOf, bandRowsOf, type Kept } from "./band.ts";
+import { isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
+import { BAND_COMMAND, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
+import {
+  bandNote,
+  closeReply,
+  PI_FACTS,
+  type Input,
+  listReply,
+  moveReply,
+  NO_PANE_REPLY,
+  placeIn,
+  renameReply,
+  screenNote,
+  SHOW_SCHEMA,
+  showDescription,
+  showInputError,
+  showReply,
+  showTextError,
+  TABS_SCHEMA,
+  tabsDescription,
+  tabsErrorOf,
+  tasksNote,
+  toolError,
+  viewChangedError,
+  viewGoneReply,
+  viewReply,
+} from "../../mods/sidecar/hooks/replies.ts";
+import { drawDocument } from "../mermaid-render/index.ts";
+import { Band, bandFolderOf, bandRowsOf, type Kept, projectKeyOf } from "./band.ts";
+import { type KeptDocs, type Place, placeError } from "./documents.ts";
 
 const here = realpathSync(dirname(fileURLToPath(import.meta.url)));
 // The one copy of the skill `tasks`, in the Claude Code mod.
 const TASKS_SKILL = join(here, "..", "..", "mods", "sidecar", "skills", "tasks");
+const PANE_SKILL = join(here, "..", "..", "mods", "sidecar", "skills", "pane");
+// The type of the session entries that keep the tabs and the tab in view on the active branch of the session.
+const ENTRY = "sidecar-docs";
 // The band reads the band folder each second, also while it is hidden.
 const READ_MS = 1000;
 
@@ -31,22 +64,188 @@ function otherRowsOf(tui: TuiMainScreen | TuiAltScreen, band: Component, width: 
   return Math.max(0, lines - 1);
 }
 
+// The text of a file, or undefined when it cannot be read.
+function textOf(path: string) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+// The kept tabs of the active branch of the session: the last entry of the extension on the branch.
+function keptDocsOf(ctx: ExtensionContext) {
+  const entries = ctx.sessionManager.getBranch();
+  for (let at = entries.length - 1; at >= 0; at--) {
+    const entry = entries[at] as { type: string; customType?: string; data?: unknown };
+    if (entry.type === "custom" && entry.customType === ENTRY) return entry.data as KeptDocs;
+  }
+  return undefined;
+}
+
 export default function (pi: ExtensionAPI) {
   // The band of the session. A session with no session file (pi --no-session) has no band folder.
   let band = new Band("");
   let tui: TUI | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopInput: (() => void) | undefined;
+  // A person sees the session: Pi draws the band.
+  let isInteractive = false;
   const redraw = () => tui?.requestRender();
+  // The tabs and the tab in view after a change go to an entry of the session, so that a resume and /tree find them.
+  // `kept` is the last entry of the active branch.
+  let kept = "";
+  const keepDocs = () => {
+    const now = JSON.stringify(band.docs.keep());
+    if (now !== kept) pi.appendEntry(ENTRY, band.docs.keep());
+    kept = now;
+    redraw();
+  };
+  // The state of the band for the replies of the tools. Pi has no collapse and no survey: the band stays above a dialog.
+  const bandState = () => ({
+    isInteractive,
+    isHidden: band.hidden !== null,
+    isCollapsed: false,
+    hasSurvey: false,
+    isTooShort: band.isTooShort,
+    isListInView: band.lists.length > 0 && band.docs.covered,
+  });
 
-  pi.on("resources_discover", () => ({ skillPaths: [TASKS_SKILL] }));
+  pi.on("resources_discover", () => ({ skillPaths: [TASKS_SKILL, PANE_SKILL] }));
+
+  // The documents of the project go in the document folder below the Pi agent folder, beside the band folders of the
+  // project. The project is the directory of the session. The system prompt gives the folder.
+  let documentFolder = "";
+  const fail = (text: string): never => {
+    throw new Error(text);
+  };
+
+  // The checks of an input run before Pi checks it against the schema: Pi turns "3" into 3 for a whole number, and the
+  // tool contract refuses such an input with its own text, as in Claude Code. An error changes nothing.
+  pi.registerTool({
+    name: "sidecar_show",
+    label: "Sidecar show",
+    description: showDescription("the document folder that the system prompt gives", "pane", PI_FACTS),
+    parameters: SHOW_SCHEMA as never,
+    // The tools share the tabs: each call runs after the call before it, also in one message of the model.
+    executionMode: "sequential",
+    prepareArguments(args) {
+      const input = (args ?? {}) as Record<string, unknown>;
+      const wrong = showInputError(input.path, input.title, isOneLine, isDocument);
+      if (wrong) fail(wrong);
+      const path = input.path as string;
+      const text = textOf(path);
+      const wrongText = showTextError(path, text);
+      if (wrongText) fail(wrongText);
+      const wrongPlace = placeError(text as string, input);
+      if (wrongPlace) fail(toolError(wrongPlace));
+      return args as never;
+    },
+    async execute(_id, params) {
+      const input = params as unknown as { path: string; title: string; heading?: string; line?: number };
+      const text = await readFile(input.path, "utf8").catch(() => undefined);
+      const wrongText = showTextError(input.path, text);
+      if (wrongText) fail(wrongText);
+      const shownText = text as string;
+      const wrongPlace = placeError(shownText, input);
+      if (wrongPlace) fail(toolError(wrongPlace));
+      const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input) as Place | undefined);
+      band.showDocument();
+      keepDocs();
+      const plan = isPlan(input.title) ? tasksNote(planTasks(shownText), "tasks") : "";
+      return { content: [{ type: "text", text: showReply(input.title, at, true, bandNote(bandState()), plan) }], details: {} };
+    },
+  });
+
+  // The check of an input of `tabs` on the tabs of now. An error changes nothing. `placeOf` checks the place.
+  const checkTabs = (input: Record<string, unknown>, placeOf: (path: string) => string) => {
+    const wrong = tabsErrorOf(input, band.docs.tabs, isOneLine, placeOf);
+    if (wrong) fail(toolError(wrong));
+  };
+
+  pi.registerTool({
+    name: "sidecar_tabs",
+    label: "Sidecar tabs",
+    description: tabsDescription(PI_FACTS),
+    parameters: TABS_SCHEMA as never,
+    executionMode: "sequential",
+    prepareArguments(args) {
+      const input = (args ?? {}) as Record<string, unknown>;
+      checkTabs(input, (path) => placeError(textOf(path) ?? band.docs.texts[path] ?? "", input));
+      return args as never;
+    },
+    async execute(_id, params) {
+      const input = params as unknown as Input;
+      // The person can close or move a tab between the check and the run: the check of the tabs runs again on the tabs of
+      // now. The place is not checked again here: `view` reads the file, and a change of the file gives its own reply.
+      checkTabs(input as unknown as Record<string, unknown>, () => "");
+      const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+      const { docs } = band;
+      switch (input.action) {
+        case "list": {
+          const state = bandState();
+          if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
+          // The person sees no document with no screen, with a hidden band, or with no room for the band.
+          const isSeen = state.isInteractive && !state.isHidden && !state.isTooShort;
+          return reply(listReply(docs.tabs, docs.shown, { where: "band", band: state, screen: isSeen ? screenNote(docs.screen(), "band") : null }));
+        }
+        case "close":
+          docs.close(input.path);
+          keepDocs();
+          return reply(closeReply(input.path));
+        case "rename":
+          docs.rename(input.path, input.title);
+          keepDocs();
+          return reply(renameReply(input.path, input.title));
+        case "move":
+          docs.move(input.path, input.position);
+          keepDocs();
+          return reply(moveReply(input.path, input.position, bandNote(bandState())));
+        case "view": {
+          // The file can change between the check of the place and this read.
+          const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
+          // The person can close the tab during the read.
+          if (!docs.has(input.path)) return reply(viewGoneReply(input.path));
+          const place = placeIn(input) as Place | undefined;
+          const wrong = place ? placeError(text, input) : "";
+          docs.texts[input.path] = text;
+          if (wrong) {
+            docs.view(input.path, undefined);
+            keepDocs();
+            fail(toolError(viewChangedError(wrong, input.path)));
+          }
+          const at = docs.view(input.path, place);
+          keepDocs();
+          return reply(viewReply(input.path, at, bandState(), ""));
+        }
+        default:
+          return reply(NO_PANE_REPLY);
+      }
+    },
+  });
+
+  // A resume and /tree: the tabs of the active branch come back with the text of their files.
+  const loadDocs = async (ctx: ExtensionContext) => {
+    await band.docs.restore(keptDocsOf(ctx));
+    kept = JSON.stringify(band.docs.keep());
+    redraw();
+  };
+  pi.on("session_tree", async (_event, ctx) => loadDocs(ctx));
+
+  // A write or an edit of a file by the agent changes its document at once.
+  pi.on("tool_result", async (event) => {
+    if ((event.toolName === "write" || event.toolName === "edit") && (await band.read())) redraw();
+  });
 
   pi.on("session_start", async (_event, ctx) => {
+    documentFolder = join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "documents");
     const sessionFile = ctx.sessionManager.getSessionFile();
     band = new Band(sessionFile ? bandFolderOf(getAgentDir(), ctx.cwd, ctx.sessionManager.getSessionId()) : "");
     const kept = keptBands.get(band.folder);
     if (kept) band.restore(kept);
-    if (ctx.mode !== "tui" || band.folder === "") return;
+    await loadDocs(ctx);
+    isInteractive = ctx.mode === "tui";
+    if (!isInteractive) return;
     await band.read();
     let isReading = false;
     timer = setInterval(async () => {
@@ -68,6 +267,7 @@ export default function (pi: ExtensionAPI) {
         strikethrough: (text: string) => theme.strikethrough(text),
         color: (name: "success" | "warning", text: string) => theme.fg(name, text),
         widthOf: visibleWidth,
+        document: (text: string, width: number) => drawDocument(text, width, theme),
       };
       const component: Component = {
         render(width: number) {
@@ -84,14 +284,18 @@ export default function (pi: ExtensionAPI) {
         handleMouse(event) {
           if (event.type === "wheel" && band.scroll(event.wheelDelta ?? 0)) return { handled: true, render: true };
           if (event.type === "press" && event.y === 0 && band.down(event.x)) return { handled: true, render: false };
-          if (event.type === "click" && band.click(event.x)) return { handled: true, render: true };
+          if (event.type === "click" && band.click(event.x)) {
+            // A press can close a document or put a document in view.
+            keepDocs();
+            return { handled: true, render: true };
+          }
           return undefined;
         },
       };
       return component;
     });
     // The keys of the band reach it also while a question dialog has the keyboard: shift+PageUp and shift+PageDown scroll,
-    // alt+[ and alt+] put the list before or after the list in view in view. Other keys go on. A terminal with the Kitty
+    // alt+[ and alt+] put the document or the list before or after the one in view in view. Other keys go on. A terminal with the Kitty
     // keyboard protocol also reports the release of a key: the release does nothing, and a repeat moves again.
     stopInput = ctx.ui.onTerminalInput((data) => {
       if (isKeyRelease(data)) return undefined;
@@ -99,7 +303,7 @@ export default function (pi: ExtensionAPI) {
       const step = matchesKey(data, "alt+[") ? -1 : matchesKey(data, "alt+]") ? 1 : 0;
       const isUsed = page !== 0 ? band.page(page) : step !== 0 ? band.step(step) : false;
       if (!isUsed) return undefined;
-      redraw();
+      keepDocs();
       return { consume: true };
     });
   });
@@ -112,10 +316,12 @@ export default function (pi: ExtensionAPI) {
     stopInput = undefined;
   });
 
-  // The band folder goes to the agent in a section of the system prompt. The skill `tasks` gives the form of a list.
+  // The document folder and the band folder go to the agent in a section of the system prompt. The skills `pane` and
+  // `tasks` give the rules.
   pi.on("before_agent_start", (event) => {
-    if (band.folder === "") return;
-    event.systemPromptOptions.sections.sidecar = `The band folder of this session: ${band.folder}. Each Markdown file in it is a task list that the band above the prompt shows. The skill \`tasks\` gives the form of a list.`;
+    const documents = `The document folder of this project: ${documentFolder}. Put a new document for the tool \`sidecar_show\` in it.`;
+    const lists = `The band folder of this session: ${band.folder}. Each Markdown file in it is a task list that the band above the prompt shows. The skill \`tasks\` gives the form of a list.`;
+    event.systemPromptOptions.sections.sidecar = band.folder === "" ? documents : `${documents} ${lists}`;
   });
 
   // /band hides the band, or shows it again. Only the person sees the line.

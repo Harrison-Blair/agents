@@ -53,6 +53,24 @@ export function targetOf(sections: Section[], place: { heading: string } | { lin
   return sections.findLastIndex(one => one.start <= place.line - 1)
 }
 
+// The place procedure of the tools `show` and `view`, the same in each harness. `isCodeOf` is the fence rule of list.ts
+// (`codeLinesOf`): the caller gives it, because this module imports nothing.
+// The facts of a document for the check of a place (`placeErrorOf` of replies.ts): its line count and its headings.
+export function documentFactsOf(text: string, isCodeOf: (lines: string[]) => boolean[]) {
+  const lines = text.split(/\r?\n/)
+  const sections = sectionsOf(lines, isCodeOf(lines))
+  return { lineCount: lines.length, headings: sections.map(one => one.heading), sections }
+}
+
+// The kept target of a place that the text has (its check gave ''), and the section of the place for the words of the
+// reply (`placeWords` of replies.ts). The caller writes the target.
+export function placeTargetOf(path: string, text: string, place: { heading: string } | { line: number }, isCodeOf: (lines: string[]) => boolean[]) {
+  const { sections } = documentFactsOf(text, isCodeOf)
+  const section = sections[targetOf(sections, place)] as Section
+  const event: TargetEvent = { kind: 'place', path, line: section.start, text }
+  return { event, section }
+}
+
 // The first row of each part of a drawing, from the empty rows above each part (`gaps`) and the rows of each part.
 // Undefined when a part has no measure.
 export function startsOf(gaps: number[], rows: (number | undefined)[]) {

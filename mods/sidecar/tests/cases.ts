@@ -123,6 +123,13 @@ export const CASES: Case[] = [
     reply: { result: 'The band above the prompt shows "Plan: Bare". The plan has no task list. The skill `sidecar:tasks` gives the form of a task list.' },
     after: same([{ path: BARE, title: 'Plan: Bare' }]),
   },
+  {
+    name: 'show of a plan with no task list names the skill tasks (Pi)',
+    where: 'band', harness: 'pi', files: FILES, before: [],
+    call: { tool: 'show', input: { path: BARE, title: 'Plan: Bare' } },
+    reply: { result: 'The band above the prompt shows "Plan: Bare". The plan has no task list. The skill `tasks` gives the form of a task list.' },
+    after: same([{ path: BARE, title: 'Plan: Bare' }]),
+  },
   // show: each wrong input is refused, and the tabs stay.
   {
     name: 'show refuses a heading that the document does not have, with the list of the headings',
@@ -230,6 +237,19 @@ export const CASES: Case[] = [
     after: same([notes, other]),
   },
   {
+    // Pi draws the band and measures its view: before the first draw, the part on the screen is not known.
+    name: 'list gives the tabs in the order of the band and the tab in view (Pi)',
+    where: 'band', harness: 'pi', files: FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'list' } },
+    reply: { result: [
+      'The band above the prompt shows the documents. The open tabs, in the order of the band:',
+      `1. "Notes", ${NOTES}`,
+      `2. "Other", ${OTHER} (in view)`,
+      'The part of the document on the screen is not known: the band did not measure it.',
+    ].join('\n') },
+    after: same([notes, other]),
+  },
+  {
     name: 'list gives the tabs in the order of the row of the pane',
     where: 'pane', files: FILES, before: [notes, other],
     call: { tool: 'tabs', input: { action: 'list' } },
@@ -317,6 +337,20 @@ export const CASES: Case[] = [
     call: { tool: 'tabs', input: { action: 'open_pane' } },
     reply: { result: 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.' },
     after: { ...same([notes]), pane: 'waiting' },
+  },
+  {
+    name: 'open_pane says that the band shows the documents and changes nothing (Pi)',
+    where: 'band', harness: 'pi', files: FILES, before: [notes],
+    call: { tool: 'tabs', input: { action: 'open_pane' } },
+    reply: { result: 'This harness has no pane: the band above the prompt shows the documents. The tabs stay.' },
+    after: same([notes]),
+  },
+  {
+    name: 'close_pane says that the band shows the documents and changes nothing (Pi)',
+    where: 'band', harness: 'pi', files: FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'close_pane' } },
+    reply: { result: 'This harness has no pane: the band above the prompt shows the documents. The tabs stay.' },
+    after: same([notes, other]),
   },
   // tabs: each wrong input is refused, and the tabs stay.
   {
