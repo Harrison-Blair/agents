@@ -148,6 +148,8 @@ Claude Code reads and writes an atom only in the file that declares the atom. De
 `helpers.ts`, `replies.ts`, and `list.ts` are the shared library of `sidecar`.
 Put each rule, check, reply text, tab-state change, scroll or target math, and layout that needs no harness API in the library.
 A module of the library imports nothing, so Node imports it without Claude Code. The other modules keep only the glue to Claude Code.
+The shared cases of the tools `show` and `tabs` are in `mods/sidecar/tests/cases.ts`. This module imports nothing.
+`mods/sidecar/tests/cases.test.tsx` runs them in `claude plugin test`. Change a check or a reply text and its cases together.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the band and the count of the tasks of a plan.
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
