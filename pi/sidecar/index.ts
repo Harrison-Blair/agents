@@ -334,16 +334,22 @@ export default function (pi: ExtensionAPI) {
   // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
   // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
   // replaces an older one that ends later.
+  // An Enter before the first read of a visit to "+": the read opens the chosen row when it lands.
+  let isEnterHeld = false;
   let reads = 0;
   const readChoices = async () => {
     const at = ++reads;
+    const since = band.picker.version;
     const entries = await store.read();
     const closed = closedOf(entries, band.docs.tabs);
     const gone = (await eachLimited(closed, READS, async (one) => ((await isGone(one.path)) ? one.path : ""))).filter((one) => one !== "");
     if (at !== reads) return;
     for (const path of gone) await store.remove(path);
-    band.picker.entries = entries.filter((one) => !gone.includes(one.path));
+    band.picker.landed(entries.filter((one) => !gone.includes(one.path)), since);
     redraw();
+    if (!isEnterHeld) return;
+    isEnterHeld = false;
+    if (band.isInWindow && band.isPicking) await openChosen();
   };
 
   // Enter on the chosen row, or a click on the row of `path`: the document comes into view as a tab, with the title that
@@ -387,7 +393,10 @@ export default function (pi: ExtensionAPI) {
     else if (band.isPicking) {
       const count = band.picker.rows(band.docs.tabs, homesOf()).length;
       if (matchesKey(data, "up") || matchesKey(data, "down")) band.picker.choose(matchesKey(data, "up") ? -1 : 1, count);
-      else if (matchesKey(data, "enter")) inUi(openChosen());
+      else if (matchesKey(data, "enter")) {
+        if (band.picker.isLoaded) inUi(openChosen());
+        else isEnterHeld = true;
+      }
       else if (matchesKey(data, "backspace")) band.picker.erase();
       else if (typed !== undefined) band.picker.type(typed);
     } else if (matchesKey(data, "up") || matchesKey(data, "down")) band.windowScroll(matchesKey(data, "up") ? -1 : 1, false, homesOf(), rows);
@@ -428,9 +437,10 @@ export default function (pi: ExtensionAPI) {
           const style = styleOf(theme);
           const rows = () => windowTui.terminal.rows;
           // The path of the row under the left button, on a line of the list that the last draw showed. The list starts at
-          // the second line of the window. A line below the list (the bottom line, the keys) has no path.
+          // the second line of the window, and has the rows of the body of now: a smaller terminal (also with no body)
+          // leaves no row of an older draw under a line.
           const pathAt = (event: { button: string; y: number }) =>
-            event.button === "left" && band.isPicking && event.y >= 1 ? band.picker.pathAt(event.y - 1) : undefined;
+            event.button === "left" && band.isPicking && event.y >= 1 && event.y <= Band.windowBodyOf(rows()) ? band.picker.pathAt(event.y - 1) : undefined;
           let pressedPath: string | undefined;
           return {
             render: (width: number) => band.windowLines(width, rows(), style, homesOf()),

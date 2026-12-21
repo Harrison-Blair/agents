@@ -44,7 +44,10 @@ const FS = (name: string, sync: boolean) => `
   }
   export async function readdir(path, ...rest) {
     fail("readdir", path);
-    return real.readdir(path, ...rest);
+    const names = await real.readdir(path, ...rest);
+    // A test can hold a read after it has the names: globalThis.piHold(operation, path) gives a promise.
+    await globalThis.piHold?.("readdir", String(path));
+    return names;
   }`}
 `;
 const modules = new Map([
@@ -328,7 +331,8 @@ async function start(options: Options = {}) {
     getFocusedComponent: () => focus,
     children: [{ children: [] }, { children: [] }, { children: [] }, above, { children: [editor] }, { children: [] }, { children: [] }],
   };
-  // The full window of /sidecar: Pi shows the component of `custom` over the screen until `done`.
+  // The full window of /sidecar: Pi shows the component of `custom` over the screen until `done`. `resize` changes its rows.
+  const windowTerminal = { rows };
   let windowed: { component: Widget & { handleInput(data: string): void }; closed: Promise<unknown> } | undefined;
   const ui = {
     setWidget(_key: string, value: typeof factory) { factory = value; },
@@ -337,7 +341,7 @@ async function start(options: Options = {}) {
     custom(make: (tui: unknown, theme: unknown, keys: unknown, done: (value: unknown) => void) => Widget & { handleInput(data: string): void }) {
       let done: (value: unknown) => void = () => {};
       const closed = new Promise((resolve) => { done = resolve; });
-      const component = make({ terminal: { rows }, requestRender() {} }, theme, {}, (value) => { windowed = undefined; done(value); });
+      const component = make({ terminal: windowTerminal, requestRender() {} }, theme, {}, (value) => { windowed = undefined; done(value); });
       windowed = { component, closed };
       return closed;
     },
@@ -405,6 +409,7 @@ async function start(options: Options = {}) {
       key: (data: string) => windowed?.component.handleInput(data),
       mouse: (event: object) => windowed?.component.handleMouse(event),
       closed: () => windowed?.closed,
+      resize: (count: number) => { windowTerminal.rows = count; },
     },
     tools,
     branch,
@@ -1548,8 +1553,12 @@ async function menu() {
   assert.equal(band.window.isOpen(), true);
   band.window.key("left");
   await until(() => titlesIn(band).length === 4);
+  await read();
   return band;
 }
+
+// The first read of the store of a visit to "+" lands: the local disk answers in a few milliseconds.
+const read = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 function typeIn(band: Awaited<ReturnType<typeof start>>, text: string) {
   for (let at = 0; at < 40; at++) band.window.key("backspace");
@@ -1637,6 +1646,7 @@ test("selector: Enter on a row whose file is gone opens no tab, removes the row 
     await band.command("", "sidecar");
     band.window.key("left");
     await until(() => titlesIn(band).length === 2);
+    await read();
     assert.deepEqual(titlesIn(band), ["Notes", "Plan"]);
     const { [S.plan]: _gone, ...rest } = piFiles;
     piFiles = rest;
@@ -2424,6 +2434,94 @@ test("S9: U+007F and the C1 controls of a path show as escapes", async () => {
 });
 
 // The fixes of the third review of PR 5.
+
+// Hold the first readdir of `folder` until the test lets it go: the read has the names of that moment.
+function holdRead(folder: string) {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let isUsed = false;
+  (globalThis as Record<string, unknown>).piHold = (op: string, path: string) => {
+    if (op !== "readdir" || path !== folder || isUsed) return undefined;
+    isUsed = true;
+    return gate;
+  };
+  return () => {
+    delete (globalThis as Record<string, unknown>).piHold;
+    release();
+  };
+}
+
+test("S3: an old read held through a show does not undo the show, and x and Enter with no draw open the new document", async () => {
+  piFiles = { ...DOCS, "/d/a.md": "A.", "/d/b.md": "B.", "/d/current.md": "Current." };
+  const cwd = `/home/u/project-${++projects}`;
+  const store = await storeOf(cwd);
+  await store.remember("/d/a.md", "Review A", 1);
+  await store.remember("/d/b.md", "Review B", 2);
+  const band = await start({ cwd });
+  const release = holdRead(store.folder);
+  await band.command("", "sidecar");
+  await band.call("sidecar_show", { path: "/d/current.md", title: "Current" });
+  release();
+  await read();
+  band.window.key("x");
+  band.window.key("enter");
+  await until(() => (band.kept()?.tabs.length ?? 0) > 0);
+  assert.deepEqual(band.kept()?.tabs, [{ path: "/d/current.md", title: "Current" }]);
+});
+
+test("S3: a read that started before a change of this session keeps the change", async () => {
+  const { Picker } = await import("../pi/sidecar/picker.ts");
+  const picker = new Picker();
+  const since = picker.version;
+  picker.upsert({ path: "/d/new.md", title: "New", shown: 9 });
+  picker.retitle("/d/a.md", "A renamed");
+  picker.landed([{ path: "/d/a.md", title: "A", shown: 1 }], since);
+  assert.deepEqual(picker.entries, [{ path: "/d/new.md", title: "New", shown: 9 }, { path: "/d/a.md", title: "A renamed", shown: 1 }]);
+  // A read that started after the changes gives the store as it is.
+  picker.landed([{ path: "/d/a.md", title: "A from the store", shown: 1 }], picker.version);
+  assert.deepEqual(picker.entries, [{ path: "/d/a.md", title: "A from the store", shown: 1 }]);
+});
+
+test("S3: after a resume, a rename then x and Enter with no draw open the tab with its new title", async () => {
+  piFiles = { ...DOCS };
+  const cwd = `/home/u/project-${++projects}`;
+  const store = await storeOf(cwd);
+  await store.remember(NOTES_DOC, "Notes", 1);
+  const band = await start({ cwd, entries: [{ type: "custom", customType: "sidecar-docs", data: { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC } }] });
+  assert.deepEqual(band.kept()?.tabs, [{ path: NOTES_DOC, title: "Notes" }]);
+  await band.call("sidecar_tabs", { action: "open_pane" });
+  await band.call("sidecar_tabs", { action: "rename", path: NOTES_DOC, title: "Resumed Rename" });
+  band.window.key("x");
+  band.window.key("enter");
+  await until(() => (band.kept()?.tabs.length ?? 0) > 0);
+  assert.deepEqual(band.kept()?.tabs, [{ path: NOTES_DOC, title: "Resumed Rename" }]);
+});
+
+test("S5: after the terminal gets smaller, a click on a line opens no row of an older draw", async () => {
+  await withHome(async () => {
+    const paths = Array.from({ length: 15 }, (_, at) => `${SEARCH_DIR}/doc-${at}.md`);
+    piFiles = Object.fromEntries(paths.map((path, at) => [path, `Document ${at}.`]));
+    const band = await start({ cwd: `/home/u/project-${++projects}` });
+    await showAt(band, paths.map((path, at) => [path, `Doc ${at}`, dayAt(1, 1, at)] as [string, string, number]));
+    for (const path of paths.slice(1)) await band.call("sidecar_tabs", { action: "close", path });
+    await band.command("", "sidecar");
+    band.window.key("left");
+    await read();
+    band.window.mouse({ type: "wheel", wheelDelta: 3, x: 5, y: 5 });
+    assert.match(band.window.lines()[1] ?? "", /^Doc 14/);
+    // 3 rows: the top line, the bottom line and the keys, with no body. 4 rows: 1 body line, which shows a row.
+    for (const [rows, lines] of [[3, [1, 2]], [4, [2, 3]]] as [number, number[]][]) {
+      band.window.resize(rows);
+      band.window.lines();
+      for (const y of lines) {
+        band.window.mouse({ type: "press", button: "left", x: 5, y });
+        band.window.mouse({ type: "click", button: "left", x: 5, y });
+      }
+    }
+    await read();
+    assert.deepEqual(band.kept()?.tabs.map((one) => one.path), [paths[0]]);
+  });
+});
 
 test("rename reads only the entry of its path: an unreadable entry of a different document does not stop it", async () => {
   const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));

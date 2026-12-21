@@ -49,14 +49,32 @@ export class Picker {
   // rows that the person saw.
   private drawn: string[] = [];
 
+  // The list has the result of the first read of this visit to "+". Until then, Enter waits for the read.
+  isLoaded = false;
+  // The changes of this session, with their versions: a read that started before a change does not undo it.
+  version = 0;
+  private changes: { version: number; apply(entries: Entry[]): Entry[] }[] = [];
+
   // A show, a rename or an open of this session changes the entry at once: the list shows no old title, and an open
   // does not write an old title back.
   upsert(entry: Entry) {
-    this.entries = [entry, ...this.entries.filter((one) => one.path !== entry.path)].sort((a, b) => b.shown - a.shown);
+    this.change((entries) => [entry, ...entries.filter((one) => one.path !== entry.path)].sort((a, b) => b.shown - a.shown));
   }
 
   retitle(path: string, title: string) {
-    this.entries = this.entries.map((one) => (one.path === path ? { ...one, title } : one));
+    this.change((entries) => entries.map((one) => (one.path === path ? { ...one, title } : one)));
+  }
+
+  private change(apply: (entries: Entry[]) => Entry[]) {
+    this.changes.push({ version: ++this.version, apply });
+    this.entries = apply(this.entries);
+  }
+
+  // The entries of a read that started at the version `since`, with each later change of this session.
+  landed(entries: Entry[], since: number) {
+    this.changes = this.changes.filter((one) => one.version > since);
+    this.entries = this.changes.reduce((all, one) => one.apply(all), entries);
+    this.isLoaded = true;
   }
 
   // The path of the row on the line `line` of the last draw, or undefined for the field, the header, an empty line or
@@ -71,6 +89,7 @@ export class Picker {
     this.row = 0;
     this.top = 0;
     this.isRowWanted = false;
+    this.isLoaded = false;
   }
 
   // The rows that the list shows: each document that is not an open tab, and that the search keeps.
