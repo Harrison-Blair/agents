@@ -57,9 +57,17 @@ function relayout($: EngineInterface) {
 
 async function readStored($: EngineInterface) {
   stored = itemsOf(await $.session.messages())
-  const ids = new Set(stored.flatMap(item => (item.kind === 'call' ? [item.id] : [])))
-  // The stored transcript holds the live calls once their message is written.
-  if (live.every(item => item.kind === 'visible' || ids.has(item.id))) live = []
+}
+
+// A new conversation is bound (a start, a resume, a clear): read its rows and redraw.
+async function rebind($: EngineInterface) {
+  loading = undefined
+  stored = []
+  live = []
+  stockCalls.clear()
+  draws = new Map()
+  await ensureLoaded($)
+  $.ui.invalidate('ui.render')
 }
 
 function ensureLoaded($: EngineInterface) {
@@ -83,14 +91,17 @@ function drawOf($: EngineInterface, id: string, tool: string, input: unknown): D
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
-    loading = undefined
-    stored = []
-    live = []
-    stockCalls.clear()
-    draws = new Map()
-    await ensureLoaded($)
+    await rebind($)
     // The command runs at once, also during a turn.
     await $.command.register({ name: COMMAND, description: 'Fold each run of tool rows into one count line (toggle; ctrl+o shows all)', immediate: true })
+    return result
+  })
+
+  // /resume, /clear, /branch and a rewind bind another conversation without a session.start.
+  // A refused load leaves the conversation as it was: reading it again changes nothing.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    await rebind($)
     return result
   })
 

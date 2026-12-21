@@ -24,29 +24,37 @@ const assistant = (...content: object[]): PiMessage => ({ role: "assistant", con
 const said = (text: string) => ({ type: "text", text });
 const entries = (...messages: PiMessage[]) => messages.map((message) => ({ type: "message", message }));
 
-// A screen of tool rows: each row asks the tracker as Pi's call renderer does, and counts its invalidations.
+// A screen of tool rows: each row has its own state object and asks the tracker as Pi's call renderer does.
+// It counts its invalidations. "secondary" is a render that the tracker does not own.
 function screen(tracker: Tracker) {
-  const rows = new Map<string, { tool: string; expanded: boolean; invalidations: number; draw: string }>();
-  const draw = (id: string) => {
-    const row = rows.get(id)!;
-    const result = tracker.row(id, row.tool, {}, row.expanded, () => {
+  const rows = new Map<string, { id: string; tool: string; state: object; expanded: boolean; invalidations: number; draw: string }>();
+  const draw = (name: string) => {
+    const row = rows.get(name)!;
+    const invalidate = () => {
       row.invalidations += 1;
-      draw(id);
-    });
+      draw(name);
+    };
+    if (!tracker.claim(row.state, row.id, invalidate)) {
+      row.draw = "secondary";
+      return;
+    }
+    const result = tracker.row(row.state, row.id, row.tool, {}, row.expanded, invalidate);
     row.draw = result.kind === "line" ? result.text : result.kind;
-    if (!tracker.showsResult(id, row.expanded) && result.kind === "stock") throw new Error("a stock row hides its result");
+    if (tracker.showsResult(row.id) !== (result.kind === "stock")) throw new Error("the result does not follow the call");
   };
   return {
-    add(id: string, tool: string) {
-      rows.set(id, { tool, expanded: false, invalidations: 0, draw: "" });
-      draw(id);
+    // A row of Pi for a call; name tells two rows of one call apart (a rebuild, an export).
+    add(id: string, tool: string, name = id) {
+      rows.set(name, { id, tool, state: {}, expanded: false, invalidations: 0, draw: "" });
+      draw(name);
     },
-    expand(id: string, expanded: boolean) {
-      rows.get(id)!.expanded = expanded;
-      draw(id);
+    expand(name: string, expanded: boolean) {
+      rows.get(name)!.expanded = expanded;
+      draw(name);
     },
-    draws: () => Object.fromEntries([...rows].map(([id, row]) => [id, row.draw])),
-    invalidations: (id: string) => rows.get(id)!.invalidations,
+    render: draw,
+    draws: (...names: string[]) => Object.fromEntries((names.length > 0 ? names : [...rows.keys()]).map((name) => [name, rows.get(name)!.draw])),
+    invalidations: (name: string) => rows.get(name)!.invalidations,
   };
 }
 
@@ -64,7 +72,7 @@ test("R4: with quiet on, the first row of a run draws the count line and the oth
   for (const [id, tool] of [["r1", "read"], ["e1", "edit"], ["b1", "bash"]]) rows.add(id!, tool!);
   assert.deepEqual(rows.draws(), { r1: "Read 1 file, edited 1 file, ran 1 command", e1: "none", b1: "none" });
   // A row that draws nothing hides its result too.
-  assert.equal(tracker.showsResult("b1", false), false);
+  assert.equal(tracker.showsResult("b1"), false);
 });
 
 test("R5: an expanded row (ctrl+o) draws as stock", () => {
@@ -99,7 +107,7 @@ test("R8: a failed call counts like any other and draws nothing", () => {
   rows.add("b2", "bash");
   tracker.messageEnd({ role: "toolResult", content: [{ type: "text", text: "Command exited with code 1" }] });
   assert.deepEqual(rows.draws(), { b1: "Ran 2 commands", b2: "none" });
-  assert.equal(tracker.showsResult("b2", false), false);
+  assert.equal(tracker.showsResult("b2"), false);
 });
 
 test("R9: while a run grows, the tracker invalidates the first row of the run", () => {
@@ -157,6 +165,76 @@ test("R11: a click on the count line unfolds its run, a second click folds it", 
   assert.equal(rows.invalidations("r2"), 1);
   rows.expand("r1", false);
   assert.deepEqual(rows.draws(), { r1: "Read 2 files", r2: "none" });
+});
+
+test("R11: the fold of the run wins over a click on a later row; ctrl+o still shows all", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("r1", "read", { path: "a" }), call("r2", "read", { path: "b" })), assistant(said("Done."))));
+  const rows = screen(tracker);
+  rows.add("r1", "read");
+  rows.add("r2", "read");
+  rows.expand("r1", true);
+  rows.expand("r2", true);
+  assert.deepEqual(rows.draws(), { r1: "stock", r2: "stock" });
+  rows.expand("r1", false);
+  assert.deepEqual(rows.draws(), { r1: "Read 2 files", r2: "none" });
+  // ctrl+o expands every row.
+  rows.expand("r1", true);
+  assert.deepEqual(rows.draws(), { r1: "stock", r2: "stock" });
+});
+
+test("A render with another state object for a known call is secondary and changes nothing (the HTML export)", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("g1", "grep"), call("b1", "bash"))));
+  const rows = screen(tracker);
+  rows.add("g1", "grep");
+  rows.add("b1", "bash");
+  // The export renders each call with a state object of its own, and the result with expanded: true.
+  rows.add("g1", "grep", "export g1");
+  rows.expand("export g1", true);
+  rows.add("b1", "bash", "export b1");
+  assert.deepEqual(rows.draws(), { g1: "Ran 1 command, searched 1 time", b1: "none", "export g1": "secondary", "export b1": "secondary" });
+  tracker.setQuiet(false);
+  assert.deepEqual(rows.draws("g1", "b1"), { g1: "stock", b1: "stock" });
+  tracker.setQuiet(true);
+  assert.deepEqual(rows.draws("g1", "b1"), { g1: "Ran 1 command, searched 1 time", b1: "none" });
+  assert.equal(rows.invalidations("export g1"), 0);
+});
+
+test("After /tree, rows of the old branch stop counting, also when one of them draws again", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go"), assistant(call("g1", "grep"), call("b1", "bash"))));
+  const rows = screen(tracker);
+  rows.add("g1", "grep");
+  rows.add("b1", "bash");
+  tracker.reset(entries(user("go"), assistant(call("r1", "read", { path: "a" }))));
+  assert.deepEqual([rows.invalidations("g1"), rows.invalidations("b1")], [0, 0]);
+  rows.add("r1", "read");
+  // A timer of an old row draws it again.
+  rows.render("b1");
+  assert.deepEqual(rows.draws("r1", "b1"), { r1: "Read 1 file", b1: "secondary" });
+  tracker.messageUpdate(assistant(call("r2", "read", { path: "a" })));
+  assert.deepEqual(rows.draws("r1"), { r1: "Read 1 file" });
+});
+
+test("A row that Pi rebuilt before the session event takes its call over at the event", () => {
+  const tracker = new Tracker(true);
+  const session = entries(user("go"), assistant(call("b1", "bash"), call("b2", "bash")));
+  tracker.reset(session);
+  const rows = screen(tracker);
+  rows.add("b1", "bash");
+  rows.add("b2", "bash");
+  rows.add("b1", "bash", "rebuilt b1");
+  rows.add("b2", "bash", "rebuilt b2");
+  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "secondary", "rebuilt b2": "secondary" });
+  tracker.reset(session);
+  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "Ran 2 commands", "rebuilt b2": "none" });
+  tracker.setQuiet(false);
+  assert.deepEqual(rows.draws("rebuilt b1", "rebuilt b2"), { "rebuilt b1": "stock", "rebuilt b2": "stock" });
+  // A row that Pi builds after the session event takes its call over too.
+  tracker.reset(session);
+  rows.add("b1", "bash", "new b1");
+  assert.deepEqual(rows.draws("new b1"), { "new b1": "stock" });
 });
 
 test("A question draws as stock and ends the run", () => {

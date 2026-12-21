@@ -224,3 +224,28 @@ test('A row that the transcript does not hold yet joins the end of the session',
   expect(await shown(await $.ui.mount(use('w1', 'Write', { input: { file_path: 'n.md' } })))).toBe('hidden')
   expect((await first.find({ type: 'Text' }))?.text).toBe('Edited 1 file, ran 1 command')
 })
+
+test('R2, R6: /resume binds another conversation, and its runs come from its own rows', async ($, on) => {
+  const seen = engine(on, R1)
+  // The kit cannot answer { id }: the stand-in refuses the load, and the hooks of the mod run after it all the same.
+  on('session.load', () => ({ skip: 'the test binds no conversation' }))
+  await quietOn($)
+  const old = await $.ui.mount(use('r1', 'Read'))
+  expect((await old.find({ type: 'Text' }))?.text).toBe('Read 2 files, edited 1 file, ran 2 commands')
+  // The resume replaces the rows on the screen.
+  await old.unmount()
+  seen.messages = [
+    said('user', 'Run them.'),
+    calls(['b1', 'Bash'], ['b2', 'Bash']),
+    said('assistant', 'Done.'),
+    said('user', 'Again.'),
+    calls(['b3', 'Bash']),
+    said('assistant', 'Now the last one.'),
+    calls(['b4', 'Bash']),
+  ]
+  await $.session.load({ id: 'other' })
+  const lines = []
+  for (const id of ['b1', 'b3', 'b4']) lines.push((await (await $.ui.mount(use(id, 'Bash'))).find({ type: 'Text' }))?.text)
+  expect(lines).toEqual(['Ran 2 commands', 'Ran 1 command', 'Ran 1 command'])
+  expect(await shown(await $.ui.mount(use('b2', 'Bash')))).toBe('hidden')
+})

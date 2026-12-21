@@ -2,20 +2,22 @@
 // Linked into ~/.pi/agent/extensions/quiet by scripts/setup.sh. The rules are in mods/quiet/hooks/rules.ts.
 //
 // Every tool row gets a self shell (renderShell "self"), because Pi fixes the shell of a row when it
-// creates the row. A row that draws as stock copies the default shell of Pi: a Box with the background of
-// the row state and the outputPad padding around the call and the result.
+// creates the row. A live row that draws as stock copies the shell of Pi 1.10.0
+// (modes/interactive/components/tool-execution.js): a Box with the background of the row state and the
+// outputPad padding around the call and the result, or for a tool without a definition one Text.
+// A secondary render (the HTML export, see Tracker) draws the stock renderers as they are.
 import type { ExtensionAPI, ToolRenderers, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
-import { Box, type Component, Container, Text } from "@earendil-works/pi-tui";
+import { Box, type Component, Container, getCapabilities, getImageDimensions, imageFallback, Text } from "@earendil-works/pi-tui";
 import { isQuestion } from "../../mods/quiet/hooks/rules.ts";
 import { readQuiet, Tracker, writeQuiet } from "./logic.ts";
 
 type Context = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 type Result = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
 
-// The components of the row that the stock renderers made, kept in the row state under this key.
+// The components of the live row, kept in the row state under this key.
 const KEY = "quiet";
-type Kept = { call?: Component; result?: Component; box?: Box };
+type Kept = { call?: Component; result?: Component; box?: Box; text?: Text; header?: string };
 
 const keptOf = (context: Context): Kept => {
   const state = context.state as Record<string, Kept>;
@@ -25,7 +27,39 @@ const keptOf = (context: Context): Kept => {
 const PREVIEW_LINES = 10;
 const COLLAPSED_ARGS_CHARS = 100;
 
-// Pi's call header for a tool without a call renderer (formatToolCallWithArgs of Pi 1.10.0).
+// Pi does not export these helpers of Pi 1.10.0; the copies match them.
+// stripAnsi of utils/ansi.js (derived from ansi-regex and strip-ansi, MIT, Sindre Sorhus).
+const ST = "(?:\\u0007|\\u001B\\u005C|\\u009C)";
+const OSC_START = "\\u001B\\]";
+const CSI_START = "(?:(?:\\u001B\\[|\\u009B)[<=>]|[\\u001B\\u009B][[\\]()#;?]*)(?:\\d{1,4}(?:[;:]\\d{0,4})*)?";
+const CSI_FINAL = "[\\dA-PR-TZcf-nq-uy=><~]";
+const ANSI = new RegExp(`(?:${OSC_START}[\\s\\S]*?${ST})|${CSI_START}${CSI_FINAL}`, "g");
+const stripAnsi = (value: string) => (value.includes("\u001B") || value.includes("\u009B") ? value.replace(ANSI, "") : value);
+// sanitizeBinaryOutput of utils/shell.js.
+// eslint-disable-next-line no-control-regex
+const sanitizeBinary = (value: string) => value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFF9-\uFFFB]/g, "");
+
+// getTextOutput of core/tools/render-utils.js: the text of a result, with a line for each image that does not draw.
+function textOutput(result: Result | undefined, showImages: boolean): string {
+  if (!result) return "";
+  let output = result.content
+    .flatMap((part) => (part.type === "text" ? [sanitizeBinary(stripAnsi(part.text || "")).replace(/\r/g, "")] : []))
+    .join("\n");
+  const images = result.content.flatMap((part) => (part.type === "image" ? [part] : []));
+  if (images.length > 0 && (!getCapabilities().images || !showImages)) {
+    const indicators = images
+      .map((image) => {
+        const mimeType = image.mimeType ?? "image/unknown";
+        const size = image.data && image.mimeType ? (getImageDimensions(image.data, image.mimeType) ?? undefined) : undefined;
+        return imageFallback(mimeType, size);
+      })
+      .join("\n");
+    output = output ? `${output}\n${indicators}` : indicators;
+  }
+  return output;
+}
+
+// formatToolCallWithArgs of core/tools/render-utils.js: the call header of a tool without a call renderer.
 function fallbackCall(toolName: string, args: unknown, theme: Theme, expanded: boolean): Component {
   const header = theme.fg("toolTitle", theme.bold(toolName));
   if (args == null) return new Text(header, 0, 0);
@@ -43,11 +77,9 @@ function fallbackCall(toolName: string, args: unknown, theme: Theme, expanded: b
   return new Text(`${header} ${theme.fg("muted", preview)}`, 0, 0);
 }
 
-// Pi's result for a tool without a result renderer: the text output, 10 lines while folded.
+// createResultFallback of tool-execution.js: the result of a tool without a result renderer, 10 lines while folded.
 function fallbackResult(result: Result, theme: Theme, context: Context): Component | undefined {
-  const output = result.content
-    .flatMap((part) => (part.type === "text" ? [part.text.replace(/\r/g, "")] : []))
-    .join("\n");
+  const output = textOutput(result, context.showImages);
   if (!output) return undefined;
   const lines = output.split("\n");
   const shown = context.expanded ? lines : lines.slice(0, PREVIEW_LINES);
@@ -64,17 +96,35 @@ function background(theme: Theme, context: Context): (text: string) => string {
   return (text) => theme.bg(color, text);
 }
 
+// A secondary render draws the stock renderers as they are. Without a stock renderer it throws, so Pi uses its own
+// fallback, as for a tool without that renderer.
+function missing(toolName: string, slot: string): never {
+  throw new Error(`${toolName} has no ${slot} renderer`);
+}
+
 function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers | undefined): ToolRenderers {
   const ownShell = stock?.renderShell === "self";
   return {
     renderShell: "self",
     renderCall(args, theme, context) {
-      const draw = tracker.row(context.toolCallId, toolName, args, context.expanded, context.invalidate);
+      if (!tracker.claim(context.state, context.toolCallId, context.invalidate)) {
+        return stock?.renderCall ? stock.renderCall(args, theme, context) : missing(toolName, "call");
+      }
+      const draw = tracker.row(context.state, context.toolCallId, toolName, args, context.expanded, context.invalidate);
       const kept = keptOf(context);
       kept.box = undefined;
+      kept.text = undefined;
       if (draw.kind === "line") return new Text(theme.fg("dim", draw.text), context.outputPad, 0);
       if (draw.kind === "none") return new Container();
-      const call = stock?.renderCall
+      if (stock === undefined) {
+        // formatToolExecution of tool-execution.js: a tool without a definition draws its name, its arguments
+        // as JSON and its output in one Text. The result renderer adds the output.
+        const json = JSON.stringify(args, null, 2);
+        kept.header = theme.fg("toolTitle", theme.bold(toolName)) + (json ? `\n\n${json}` : "");
+        kept.text = new Text(kept.header, context.outputPad, 1, background(theme, context));
+        return kept.text;
+      }
+      const call = stock.renderCall
         ? stock.renderCall(args, theme, { ...context, lastComponent: kept.call })
         : fallbackCall(toolName, args, theme, context.expanded);
       kept.call = call;
@@ -85,8 +135,22 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
       return kept.box;
     },
     renderResult(result, options: ToolRenderResultOptions, theme, context) {
-      if (!tracker.showsResult(context.toolCallId, context.expanded)) return new Container();
+      if (!tracker.owns(context.state, context.toolCallId)) {
+        return stock?.renderResult ? stock.renderResult(result, options, theme, context) : missing(toolName, "result");
+      }
       const kept = keptOf(context);
+      if (!tracker.showsResult(context.toolCallId)) {
+        // A stock renderer that drew this row before gets the final result too, so it stops its timer.
+        if (kept.result !== undefined && !options.isPartial && stock?.renderResult) {
+          kept.result = stock.renderResult(result, options, theme, { ...context, lastComponent: kept.result });
+        }
+        return new Container();
+      }
+      if (kept.text !== undefined) {
+        const output = textOutput(result, context.showImages);
+        kept.text.setText(output ? `${kept.header}\n${output}` : kept.header!);
+        return new Container();
+      }
       const component = stock?.renderResult
         ? stock.renderResult(result, options, theme, { ...context, lastComponent: kept.result })
         : fallbackResult(result, theme, context);
