@@ -100,21 +100,7 @@ test('each document of the selector has 3 lines, and its title and path stop aft
   await ui.unmount()
 })
 
-// A file that is not there, with the code that Claude Code gives: the error ends with "failed: ENOENT" (a live probe of
-// Claude Code 2.1.334 and 2.1.354). The shared stand-in refuses the read of a file that is not there with its own text.
-// The probe loads apart from this file, so it uses no name of this file.
-const MISSING = {
-  name: 'missing',
-  tier: 'prepend',
-  register: (on: On) => {
-    on('fs.read', async ($, e, next) => {
-      const result = await next(e)
-      return 'deny' in result ? { deny: 'ENOENT' } : result
-    })
-  },
-} as const
-
-test('a document whose file is not there leaves the list of the project when the selector opens', { plugins: [MISSING] }, async ($, on) => {
+test('a document whose file is not there leaves the list of the project when the selector opens', async ($, on) => {
   const files: Record<string, string> = { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' }
   const seen = engine(on, files)
   await show($, PLAN, 'Plan')
@@ -152,6 +138,27 @@ test('a document whose file is there but cannot be read stays in the list of the
   await $.command.run(command(200))
   const ui = await $.ui.mount(pane(100))
   expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Locked', 'Plan'])
+  expect((seen.store['documents -home-u-app']?.value as { path: string }[]).map(one => one.path)).toEqual([locked, PLAN])
+  await ui.unmount()
+})
+
+test('Enter on a row whose file is there but cannot be read opens no tab, keeps the row, and shows the error', { plugins: [LOCKED] }, async ($, on) => {
+  const locked = `${FOLDER}/locked.md`
+  const seen = engine(on, { [PLAN]: 'The plan.', [locked]: 'The locked file.' })
+  const toasts: unknown[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e)
+    return { value: undefined }
+  })
+  seen.store['documents -home-u-app'] = { value: [{ path: locked, title: 'Locked', shown: seen.now }, { path: PLAN, title: 'Plan', shown: seen.now - HOUR }], version: 4 }
+  await $.command.run(command(200))
+  const ui = await $.ui.mount(fullPane(116))
+  await ring($, 'keys-rows')
+  await stopKey(ui, 'return', 'keys-rows')
+  expect(await labelsOf(ui)).toEqual(['+'])
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Locked', 'Plan'])
+  // The error of the read, in the notice that Pi gives for it.
+  expect(toasts).toEqual([{ text: 'Sidecar: the list of closed documents failed: sidecar: $.fs.read: EACCES', place: 'bar', key: 'read', timeoutMs: 10000 }])
   expect((seen.store['documents -home-u-app']?.value as { path: string }[]).map(one => one.path)).toEqual([locked, PLAN])
   await ui.unmount()
 })

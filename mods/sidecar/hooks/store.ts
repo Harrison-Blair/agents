@@ -37,7 +37,7 @@ export async function remember($: EngineInterface, path: string, title: string) 
 // "failed: ENOENT" for a file that is not there, "failed: ENOTDIR" for a path below a file, and "failed: EACCES" for a file
 // with no read permission (a live probe of Claude Code 2.1.334 and 2.1.354). Each other error is no sign that the file is
 // gone, as in Pi.
-function isMissing(failure: unknown) {
+export function isMissing(failure: unknown) {
   return failure instanceof Error && /: (?:ENOENT|ENOTDIR)$/.test(failure.message)
 }
 
