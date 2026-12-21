@@ -5,19 +5,18 @@
 // A drawing shows the first 100,000 characters of its text.
 export const MAX_CHARACTERS = 100_000
 
-// The description of the tool `show` says what the tool does, and gives the document folder of the project and the
-// inputs. The skill `pane` gives the procedure and the rules of the tabs. The skill `tasks` gives the form of a task
-// list. `skill` is the name of the skill `pane` in the harness.
 // The facts of a harness in the descriptions of the tools. The other text of the descriptions is the same in each
 // harness.
 export type HarnessFacts = {
   // The display area of the documents, and what the tool `tabs` controls.
   area: string
   controls: string
-  // The sentences of the tabs, of `list`, of `close` and of `view` that are true only in that harness. Each starts with a space.
+  // The sentences of the tabs, of `list`, of `close`, of `rename` and of `view` that are true only in that harness. Each
+  // starts with a space.
   plus: string
   listScreen: string
   lastClose: string
+  renamed: string
   viewHeading: string
   // The lines of the pane actions.
   pane: string[]
@@ -29,6 +28,7 @@ export const CLAUDE_FACTS: HarnessFacts = {
   plus: ' The "+" tab opens the list of closed documents: it is not a tab of this tool.',
   listScreen: ' While the pane shows the documents, also the headings on the screen.',
   lastClose: ' The close of the last tab closes the pane.',
+  renamed: ' The list of closed documents shows it too.',
   viewHeading: ' In the band, `list` gives no headings: give a heading of the file.',
   pane: [
     '`move` and `view` do not open a closed pane.',
@@ -44,6 +44,7 @@ export const PI_FACTS: HarnessFacts = {
   plus: '',
   listScreen: ' After a draw of the band, also the headings on the screen.',
   lastClose: '',
+  renamed: '',
   viewHeading: '',
   pane: ['- `open_pane`, `close_pane`: this harness has no pane. The actions change nothing.'],
 }
@@ -70,7 +71,7 @@ export function tabsDescription(facts: HarnessFacts) {
     'Actions and their fields:',
     `- \`list\`: the open tabs in the order of the row, with path and title, the tab in view, and what the person sees of the pane or the band.${facts.listScreen}`,
     `- \`close\`, \`path\`: close the tab. The file stays on disk.${facts.lastClose}`,
-    '- `rename`, `path`, `title`: give the tab a new title. The list of closed documents shows it too.',
+    `- \`rename\`, \`path\`, \`title\`: give the tab a new title.${facts.renamed}`,
     '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
     `- \`view\`, \`path\`, and as an option one place, \`heading\` or \`line\`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as \`list\` or the error gives it.${facts.viewHeading}`,
     ...facts.pane,
