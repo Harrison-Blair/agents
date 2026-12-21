@@ -2,16 +2,20 @@
 // The band of the Pi extension pi/sidecar, through the registered extension: its events, its widget, its keys and its
 // command. Only the Pi packages are stubbed. The lists are real files in a temporary Pi agent folder.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type TestContext, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import { basename, join } from "node:path";
+import { test } from "node:test";
 
+// The key events of the tests: a key name, a key name with ":repeat" for a held key, and with ":release" for the release
+// that a terminal with the Kitty keyboard protocol reports.
 const modules = new Map([
   ["@earendil-works/pi-coding-agent", "export const getAgentDir = () => globalThis.piAgentDir;"],
-  ["@earendil-works/pi-tui", "export const matchesKey = (data, key) => data === key;"],
+  ["@earendil-works/pi-tui", `
+    export const matchesKey = (data, key) => data.replace(/:(repeat|release)$/, "") === key;
+    export const isKeyRelease = (data) => data.endsWith(":release");
+  `],
 ]);
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -182,19 +186,25 @@ const marked = {
   strikethrough: (text: string) => `<s>${text}</>`,
 };
 
-type Options = { rows?: number; columns?: number; files?: Record<string, string>; session?: boolean; mode?: string; theme?: typeof plain };
+type Options = {
+  rows?: number;
+  columns?: number;
+  files?: Record<string, string>;
+  session?: boolean;
+  mode?: string;
+  theme?: typeof plain;
+  cwd?: string;
+  id?: string;
+  // The rows of other widgets above the prompt.
+  others?: number[];
+};
 type Handler = (event: unknown, ctx: unknown) => unknown;
-const timed = new WeakSet<TestContext>();
+type Widget = { render(width: number): string[]; handleMouse(event: object): unknown };
 
-// A Pi session with the extension: its band folder holds `files`. The clock of the reads is a mock.
-async function start(t: TestContext, options: Options = {}) {
-  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain } = options;
-  if (!timed.has(t)) t.mock.timers.enable({ apis: ["setInterval"] });
-  timed.add(t);
-  const id = `session-${++sessions}`;
-  const folder = join(AGENT, "sidecar", "-home-u-app", id, "band");
-  mkdirSync(folder, { recursive: true });
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+// A Pi session with the extension. The test gets the band folder from the system prompt, as the agent does, and writes
+// `files` there. The test runs the read of each second itself: it awaits the callback of the interval.
+async function start(options: Options = {}) {
+  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [] } = options;
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { description: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
   register({
@@ -206,31 +216,63 @@ async function start(t: TestContext, options: Options = {}) {
     for (const handler of handlers.get(name) ?? []) results.push(await handler(event, ctx));
     return results;
   };
-  let factory: ((tui: unknown, theme: unknown) => { render(width: number): string[]; handleMouse(event: object): unknown }) | undefined;
+  let factory: ((tui: unknown, theme: unknown) => Widget) | undefined;
   let input: ((data: string) => unknown) | undefined;
+  let reader: (() => Promise<void>) | undefined;
+  const cleared: unknown[] = [];
   const notes: string[] = [];
   const editor = { getText: () => "" };
   let focus: object = editor;
-  const tui = { terminal: { rows }, renders: 0, requestRender() { this.renders++; }, getFocusedComponent: () => focus };
+  // Pi puts 1 spacer row before the widgets above the prompt.
+  const above = { children: [{ render: () => [""] }] as { render(width: number): string[] }[] };
+  const tui = {
+    terminal: { rows },
+    renders: 0,
+    requestRender() { this.renders++; },
+    getFocusedComponent: () => focus,
+    children: [{ children: [] }, { children: [] }, { children: [] }, above, { children: [editor] }, { children: [] }, { children: [] }],
+  };
   const ui = {
     setWidget(_key: string, value: typeof factory) { factory = value; },
     onTerminalInput(handler: typeof input) { input = handler; return () => { input = undefined; }; },
     notify(text: string) { notes.push(text); },
   };
-  const ctx = { mode, cwd: CWD, ui, sessionManager: { getSessionFile: () => (session ? join(AGENT, `${id}.jsonl`) : undefined), getSessionId: () => id } };
-  await emit("session_start", { reason: "startup" });
+  const ctx = { mode, cwd, ui, sessionManager: { getSessionFile: () => (session ? join(AGENT, `${id}.jsonl`) : undefined), getSessionId: () => id } };
+  const realSet = globalThis.setInterval;
+  globalThis.setInterval = ((callback: () => Promise<void>) => { reader = callback; return "timer"; }) as never;
+  try {
+    await emit("session_start", { reason: "startup" });
+  } finally {
+    globalThis.setInterval = realSet;
+  }
+  const prompt = { sections: {} as Record<string, string> };
+  await emit("before_agent_start", { systemPromptOptions: prompt });
+  const folder = /The band folder of this session: (.+?)\. Each/.exec(prompt.sections.sidecar ?? "")?.[1];
+  const write = (name: string, text: string) => {
+    assert.ok(folder, "no band folder");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), text);
+  };
+  for (const [name, text] of Object.entries(files)) write(name, text);
+  await reader?.();
   const widget = factory?.(tui, theme);
-  t.after(() => emit("session_shutdown", { reason: "quit" }));
+  if (widget) above.children.push(widget, ...others.map((count) => ({ render: () => Array(count).fill("other") })));
+  const stop = async (reason = "quit") => {
+    const realClear = globalThis.clearInterval;
+    globalThis.clearInterval = ((one: unknown) => cleared.push(one)) as never;
+    try {
+      await emit("session_shutdown", { reason });
+    } finally {
+      globalThis.clearInterval = realClear;
+    }
+  };
   return {
-    folder, notes, tui, emit, hasWidget: () => widget !== undefined, hasInput: () => input !== undefined,
+    folder, prompt, notes, tui, emit, cleared, stop, write,
+    hasWidget: () => widget !== undefined, hasInput: () => input !== undefined, hasReader: () => reader !== undefined,
     lines: () => widget?.render(columns) ?? [],
-    write: (name: string, text: string) => writeFileSync(join(folder, name), text),
-    remove: (name: string) => rmSync(join(folder, name)),
-    // The next read of the band folder, one second later.
-    async tick() {
-      t.mock.timers.tick(1000);
-      await delay(100);
-    },
+    remove: (name: string) => rmSync(join(folder as string, name)),
+    // The read of the band folder of the next second.
+    tick: async () => reader?.(),
     // A click on the top line at the first column of `text`. Pi sends the click only to the component that took the press.
     press(text: string) {
       const x = (widget?.render(columns)[0] ?? "").indexOf(text);
@@ -242,7 +284,7 @@ async function start(t: TestContext, options: Options = {}) {
     wheel: (delta: number, y = 2) => widget?.handleMouse({ type: "wheel", button: "none", x: 4, y, wheelDelta: delta }),
     key: (data: string) => input?.(data),
     dialog() { focus = {}; },
-    prompt() { focus = editor; },
+    prompt_() { focus = editor; },
     async command(args = "") {
       await commands.get("band")?.handler(args, ctx);
       return notes.at(-1);
@@ -258,7 +300,7 @@ test("the band draws the lists as the Claude Code band at 88 and 60 columns", as
   };
   for (const columns of [88, 60]) {
     for (const [name, [files, rows]] of Object.entries(fixtures)) {
-      const band = await start(t, { files, rows, columns });
+      const band = await start({ files, rows, columns });
       const expected = CLAUDE_FRAMES[`${name} ${columns}`]!;
       assert.deepEqual(band.lines(), expected.collapsed, `${name} ${columns}`);
       assert.deepEqual(band.press(SHOW), { handled: true, render: true });
@@ -268,13 +310,13 @@ test("the band draws the lists as the Claude Code band at 88 and 60 columns", as
 });
 
 test("the name in view is bold, the other names are dim; +1 puts list 3 in view, a second press list 2", async (t) => {
-  const styled = await start(t, { files: { "tasks.md": TASKS, "x-review.md": REVIEW }, columns: 57, theme: marked });
+  const styled = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, columns: 57, theme: marked });
   const top = styled.lines()[0]!;
   assert.match(top, /<b>Tasks 1\/3<\/>/);
   assert.match(top, /<dim>Review notes 0\/2<\/>/);
   assert.match(top, /<dim>▸ Show completed<\/>/);
   assert.match(styled.lines()[1]!, /<warning><b>●<\/><\/> <warning><b>Draw the task list<\/><\/>/);
-  const band = await start(t, { files: THREE, columns: 95 });
+  const band = await start({ files: THREE, columns: 95 });
   assert.equal(band.lines()[0], "╭─ Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1 ───── ▸ Show completed ─╮");
   band.press("+1");
   assert.equal(band.lines()[0], frameTop("Review notes for PR 1234 0/1 ── Answers from the builder 0/1 ── +1", SHOW, 95));
@@ -290,7 +332,7 @@ test("the name in view is bold, the other names are dim; +1 puts list 3 in view,
 test("a list file that names a plan draws the rows of the plan section; a change of the plan shows at the next read", async (t) => {
   const plan = join(AGENT, "plan-demo.md");
   writeFileSync(plan, PLAN_TEXT);
-  const band = await start(t, { files: { "tasks-demo.md": `# Band demo\nplan: ${plan}\n- [ ] Own row of the list file\n` }, columns: 60 });
+  const band = await start({ files: { "tasks-demo.md": `# Band demo\nplan: ${plan}\n- [ ] Own row of the list file\n` }, columns: 60 });
   assert.deepEqual(band.lines().slice(1, -1), [
     sideOf("● T2 Pane".padEnd(35) + "builder-pane opus-5-5", 60),
     sideOf("□ T3 Table".padEnd(35) + "builder-pane opus-5-5", 60),
@@ -315,7 +357,7 @@ test("a list file that names a plan draws the rows of the plan section; a change
 });
 
 test("/band hides the band and shows it again; with an argument or with no list it changes nothing", async (t) => {
-  const band = await start(t, { files: { "tasks.md": REVIEW }, columns: 60 });
+  const band = await start({ files: { "tasks.md": REVIEW }, columns: 60 });
   assert.equal(await band.command("now"), "sidecar: the command /band takes no argument.");
   assert.equal(band.lines().length, 4);
   assert.equal(await band.command(), "sidecar: the band is hidden. A new list, a new document, or /band shows it again.");
@@ -324,13 +366,13 @@ test("/band hides the band and shows it again; with an argument or with no list 
   assert.equal(band.key("shift+pageDown"), undefined);
   assert.equal(await band.command(), "sidecar: the band is shown.");
   assert.equal(band.lines().length, 4);
-  const empty = await start(t, { columns: 60 });
+  const empty = await start({ columns: 60 });
   assert.equal(await empty.command(), "sidecar: there is no task list.");
   assert.deepEqual(empty.lines(), []);
 });
 
 test("hidden, and a row of that list changes: the band stays hidden", async (t) => {
-  const band = await start(t, { files: { "tasks.md": REVIEW }, columns: 60 });
+  const band = await start({ files: { "tasks.md": REVIEW }, columns: 60 });
   await band.command();
   band.write("tasks.md", REVIEW.replace("- [ ] Check the names", "- [x] Check the names") + "- [ ] A new row\n");
   await band.tick();
@@ -338,7 +380,7 @@ test("hidden, and a row of that list changes: the band stays hidden", async (t) 
 });
 
 test("hidden, and a new list file appears: the band shows each list", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [ ] a\n" }, columns: 60 });
+  const band = await start({ files: { "a.md": "# A\n- [ ] a\n" }, columns: 60 });
   await band.command();
   await band.tick();
   assert.deepEqual(band.lines(), []);
@@ -348,7 +390,7 @@ test("hidden, and a new list file appears: the band shows each list", async (t) 
 });
 
 test("hidden, and a file with only its title gets its first task line: the band shows", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [ ] a\n", "b.md": "# B\n" }, columns: 60 });
+  const band = await start({ files: { "a.md": "# A\n- [ ] a\n", "b.md": "# B\n" }, columns: 60 });
   await band.command();
   await band.tick();
   assert.deepEqual(band.lines(), []);
@@ -358,7 +400,7 @@ test("hidden, and a file with only its title gets its first task line: the band 
 });
 
 test("the list in view closes when its last task is done, also with Show completed on, and the next list shows", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [x] a1\n- [ ] a2\n", "b.md": "# B\n- [ ] b1\n" }, columns: 40 });
+  const band = await start({ files: { "a.md": "# A\n- [x] a1\n- [ ] a2\n", "b.md": "# B\n- [ ] b1\n" }, columns: 40 });
   band.press(SHOW);
   band.write("a.md", "# A\n- [x] a1\n- [x] a2\n");
   await band.tick();
@@ -366,7 +408,7 @@ test("the list in view closes when its last task is done, also with Show complet
 });
 
 test("with the only list finished there is no band and no list for /band; an added open task shows the list again", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [x] a1\n" }, columns: 40 });
+  const band = await start({ files: { "a.md": "# A\n- [x] a1\n" }, columns: 40 });
   assert.deepEqual(band.lines(), []);
   assert.equal(await band.command(), "sidecar: there is no task list.");
   band.write("a.md", "# A\n- [x] a1\n- [ ] a2\n");
@@ -375,7 +417,7 @@ test("with the only list finished there is no band and no list for /band; an add
 });
 
 test("a removed list file leaves the band at the next read, and the list after it comes into view", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [ ] a1\n", "b.md": "# B\n- [ ] b1\n" }, columns: 40 });
+  const band = await start({ files: { "a.md": "# A\n- [ ] a1\n", "b.md": "# B\n- [ ] b1\n" }, columns: 40 });
   band.remove("a.md");
   await band.tick();
   assert.deepEqual(band.lines(), [frameTop("B 0/1", SHOW, 40), sideOf("□ b1", 40), bottomOf(40)]);
@@ -387,7 +429,7 @@ const PART_START = ["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", 
 const body = (texts: string[]) => texts.map((text) => sideOf(text, 60));
 
 test("the wheel over the band scrolls the band by its lines; the top line stays; the wheel stops at each end", async (t) => {
-  const band = await start(t, { files: OPEN_21, rows: 14, columns: 60 });
+  const band = await start({ files: OPEN_21, rows: 14, columns: 60 });
   const top = band.lines()[0];
   assert.deepEqual(band.lines().slice(1, -1), body(PART_START));
   assert.deepEqual(band.wheel(3), { handled: true, render: true });
@@ -401,29 +443,55 @@ test("the wheel over the band scrolls the band by its lines; the top line stays;
   band.wheel(-100);
   assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "↓ 17 more"]));
   // With no band, the wheel goes on to the transcript.
-  const empty = await start(t, { rows: 14, columns: 60 });
+  const empty = await start({ rows: 14, columns: 60 });
   assert.equal(empty.wheel(3), undefined);
 });
 
-test("shift+pageDown and shift+pageUp page the band, at the prompt and in a dialog; other keys go on", async (t) => {
-  // 21 rows: in a dialog the band has 7 rows (a body of 5 lines), at the prompt 10 rows (a body of 8 lines).
-  const band = await start(t, { files: OPEN_21, rows: 21, columns: 60 });
+test("shift+pageDown and shift+pageUp page the band, at the prompt and in a dialog; other keys go on", async () => {
+  // 24 rows: in a dialog the band has 8 rows (a body of 6 lines), at the prompt 12 rows (a body of 10 lines).
+  const band = await start({ files: OPEN_21, rows: 24, columns: 60 });
   band.dialog();
-  assert.deepEqual(band.lines().slice(1, -1), body(PART_START));
+  const first = body(["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "□ Task 14", "↓ 16 more"]);
+  assert.deepEqual(band.lines().slice(1, -1), first);
   assert.equal(band.key("x"), undefined);
   // One page keeps two rows of the page before it.
   assert.deepEqual(band.key("shift+pageDown"), { consume: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 3 more", "□ Task 13", "□ Task 14", "□ Task 15", "↓ 15 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 4 more", "□ Task 14", "□ Task 15", "□ Task 16", "□ Task 17", "↓ 13 more"]));
   assert.deepEqual(band.key("shift+pageUp"), { consume: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(PART_START));
-  band.prompt();
-  assert.equal(band.lines().length, 10);
+  assert.deepEqual(band.lines().slice(1, -1), first);
+  band.prompt_();
+  assert.equal(band.lines().length, 12);
   assert.deepEqual(band.key("shift+pageDown"), { consume: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 6 more", "□ Task 16", "□ Task 17", "□ Task 18", "□ Task 19", "□ Task 20", "□ Task 21", "↓ 9 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 8 more", ...[18, 19, 20, 21, 22, 23, 24, 25].map((n) => `□ Task ${n}`), "↓ 5 more"]));
 });
 
+test("a key release does nothing, and a repeat of a held key moves again", async () => {
+  const band = await start({ files: { ...OPEN_21, "x-review.md": REVIEW }, rows: 14, columns: 60 });
+  band.lines();
+  assert.deepEqual(band.key("shift+pageDown"), { consume: true });
+  assert.equal(band.key("shift+pageDown:release"), undefined);
+  assert.match(band.lines()[1]!, /↑ 3 more/);
+  assert.deepEqual(band.key("shift+pageDown:repeat"), { consume: true });
+  assert.match(band.lines()[1]!, /↑ 6 more/);
+  assert.deepEqual(band.key("alt+]"), { consume: true });
+  assert.equal(band.key("alt+]:release"), undefined);
+  assert.equal(band.key("alt+[:release"), undefined);
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Check the names", "□ Check the colors"]));
+});
+
+test("a page down and a page up before the next draw: the scroll stops at the end at each key", async () => {
+  const band = await start({ files: OPEN_21, rows: 14, columns: 60 });
+  band.wheel(100);
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 17 more", "□ Task 27", "□ Task 28", "□ Task 29", "□ Task 30"]));
+  band.key("shift+pageDown");
+  band.key("shift+pageUp");
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 14 more", "□ Task 24", "□ Task 25", "□ Task 26", "↓ 4 more"]));
+  band.wheel(-100);
+  band.wheel(2);
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 2 more", "□ Task 12", "□ Task 13", "□ Task 14", "↓ 16 more"]));
+});
 test("alt+] and alt+[ put the next and the list before in view, at the part around the task in focus", async (t) => {
-  const band = await start(t, { files: { ...OPEN_21, "x-review.md": REVIEW }, rows: 14, columns: 60 });
+  const band = await start({ files: { ...OPEN_21, "x-review.md": REVIEW }, rows: 14, columns: 60 });
   band.wheel(5);
   assert.deepEqual(band.key("alt+]"), { consume: true });
   assert.match(band.lines()[0]!, /Tasks 9\/30 ── .*Review notes 0\/2/);
@@ -435,7 +503,7 @@ test("alt+] and alt+[ put the next and the list before in view, at the part arou
 
 test("a tab switch after a scroll shows the part around the task in focus again", async (t) => {
   // Task 15 is in progress: the part starts 2 rows above it.
-  const band = await start(t, { files: { "tasks.md": thirty(9).replace("- [ ] Task 15", "- [~] Task 15"), "x-review.md": REVIEW }, rows: 14, columns: 60 });
+  const band = await start({ files: { "tasks.md": thirty(9).replace("- [ ] Task 15", "- [~] Task 15"), "x-review.md": REVIEW }, rows: 14, columns: 60 });
   const focus = body(["↑ 3 more", "□ Task 13", "□ Task 14", "● Task 15", "↓ 15 more"]);
   assert.deepEqual(band.lines().slice(1, -1), focus);
   band.wheel(-3);
@@ -455,52 +523,158 @@ test("a tab switch after a scroll shows the part around the task in focus again"
   assert.match(band.lines()[1]!, /□ Task 10/);
 });
 
-test("in a dialog the band takes at most a third of the terminal rows, at the prompt at most half", async (t) => {
-  const band = await start(t, { files: OPEN_21, rows: 30, columns: 60 });
+test("in a dialog the band takes at most a third of the terminal rows, and leaves rows for the dialog and other widgets", async () => {
+  const band = await start({ files: OPEN_21, rows: 30, columns: 60 });
   assert.equal(band.lines().length, 15);
   band.dialog();
   assert.equal(band.lines().length, 10);
-  band.prompt();
+  band.prompt_();
   assert.equal(band.lines().length, 15);
+  // Two widgets of 4 rows above the prompt: the dialog keeps 16 rows, so the band has 6.
+  const crowded = await start({ files: OPEN_21, rows: 30, columns: 60, others: [4, 4] });
+  assert.equal(crowded.lines().length, 15);
+  crowded.dialog();
+  assert.equal(crowded.lines().length, 6);
+  // 18 rows: the dialog takes the rows, and the band has no room.
+  const small = await start({ files: OPEN_21, rows: 18, columns: 60 });
+  assert.equal(small.lines().length, 9);
+  small.dialog();
+  assert.deepEqual(small.lines(), []);
 });
-
-test("the band folder is in the Pi agent folder, by project and session, and the system prompt names it", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [ ] a\n" } });
-  assert.equal(band.folder, join(AGENT, "sidecar", "-home-u-app", band.folder.split(/[\\/]/).at(-2)!, "band"));
+test("the band folder is in the Pi agent folder, by project and session, and the system prompt names it", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [ ] a\n" }, id: "named" });
+  const folder = band.folder as string;
+  assert.equal(join(folder, "..", ".."), join(AGENT, "sidecar", basename(join(folder, "..", ".."))));
+  assert.equal(basename(join(folder, "..")), "named");
+  assert.equal(basename(folder), "band");
+  assert.match(basename(join(folder, "..", "..")), /^app-[0-9a-f]{16}$/);
   assert.equal(band.lines().length, 3);
-  const options = { sections: {} as Record<string, string> };
-  await band.emit("before_agent_start", { systemPromptOptions: options });
-  assert.ok(options.sections.sidecar?.includes(band.folder), options.sections.sidecar);
 });
 
-test("with no session file (pi --no-session) or no terminal there is no band folder, no band and no prompt line", async (t) => {
-  for (const options of [{ session: false }, { mode: "print" }]) {
-    const band = await start(t, { files: { "a.md": "# A\n- [ ] a\n" }, ...options });
-    assert.equal(band.hasWidget(), false);
-    assert.equal(band.hasInput(), false);
-    const prompt = { sections: {} as Record<string, string> };
-    await band.emit("before_agent_start", { systemPromptOptions: prompt });
-    assert.equal("sidecar" in prompt.sections, options.mode === "print");
-  }
+test("two projects with one session id have two band folders; a long or non-Latin working directory has a short key", async () => {
+  const dotted = await start({ cwd: "/x/repo.app", id: "release", files: { "only.md": "# Only for repo.app\n- [ ] a\n" } });
+  const dashed = await start({ cwd: "/x/repo-app", id: "release" });
+  assert.notEqual(dashed.folder, dotted.folder);
+  assert.match(dotted.lines()[0]!, /Only for repo\.app/);
+  assert.deepEqual(dashed.lines(), []);
+  const one = await start({ cwd: "C:\\开发\\仓库", id: "release" });
+  const two = await start({ cwd: "C:\\开发\\测试", id: "release" });
+  assert.notEqual(one.folder, two.folder);
+  // A working directory of 300 characters in one name: the key is one folder name of at most 57 characters.
+  const long = await start({ cwd: `/x/${"a".repeat(300)}`, id: "release", files: { "a.md": "# A\n- [ ] a\n" } });
+  const key = basename(join(long.folder as string, "..", ".."));
+  assert.ok(key.length <= 57, key);
+  assert.equal(long.lines().length, 3);
 });
-
-test("the end of the session stops the reads and the keys", async (t) => {
-  const band = await start(t, { files: { "a.md": "# A\n- [ ] a\n" }, columns: 40 });
-  await band.emit("session_shutdown", { reason: "quit" });
+test("with no session file (pi --no-session) there is no band folder, no band and no prompt line; in print mode there is no band", async () => {
+  const none = await start({ session: false });
+  assert.equal(none.folder, undefined);
+  assert.equal(none.hasWidget(), false);
+  assert.equal(none.hasInput(), false);
+  assert.equal(none.hasReader(), false);
+  const print = await start({ mode: "print", files: { "a.md": "# A\n- [ ] a\n" } });
+  assert.ok(print.folder);
+  assert.equal(print.hasWidget(), false);
+  assert.equal(print.hasInput(), false);
+  assert.equal(print.hasReader(), false);
+});
+test("the end of the session stops the reads and the keys", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [ ] a\n" }, columns: 40 });
+  assert.equal(band.hasInput(), true);
+  await band.stop();
+  assert.deepEqual(band.cleared, ["timer"]);
   assert.equal(band.hasInput(), false);
-  band.write("b.md", "# B\n- [ ] b\n");
-  await band.tick();
-  assert.equal(band.lines()[0], frameTop("A 0/1", SHOW, 40));
 });
-
 test("Pi gets the skill tasks from the one copy in the mod", async (t) => {
-  const band = await start(t);
+  const band = await start();
   const [found] = (await band.emit("resources_discover", { cwd: CWD, reason: "startup" })) as { skillPaths: string[] }[];
   assert.equal(found?.skillPaths.length, 1);
   const skill = join(found!.skillPaths[0]!, "SKILL.md");
   assert.equal(skill, join(import.meta.dirname, "..", "mods", "sidecar", "skills", "tasks", "SKILL.md"));
-  const text = readFileSync(skill, "utf8");
+  // A checkout with CRLF line ends gives the same text.
+  const text = readFileSync(skill, "utf8").replace(/\r\n/g, "\n");
   assert.match(text, /^---\nname: tasks\n/);
   assert.match(text, /\n## Pi\n/);
-  assert.ok(existsSync(skill));
+});
+
+// A list of 30 tasks; `doing` are the tasks in progress.
+const inProgress = (doing: number[]) => ["# Tasks", ...Array.from({ length: 30 }, (_, at) => `- [${doing.includes(at + 1) ? "~" : " "}] Task ${at + 1}`)].join("\n");
+const cells = (line: string) => [...line].length;
+
+test("in a band of 24 and of 18 columns each line keeps its borders, as in the Claude Code band (C30)", async () => {
+  const wide = await start({ files: { "list.md": inProgress([1, 30]) }, rows: 10, columns: 24 });
+  wide.press("▸");
+  assert.deepEqual(wide.lines(), [
+    frameTop("Tasks 0/30", "▾", 24),
+    `│ ● Task 1${" ".repeat(12)} │`,
+    `│ □ Task 2${" ".repeat(12)} │`,
+    "│ ↓ 28 more, 1 in pro… │",
+    bottomOf(24),
+  ]);
+  const narrow = await start({ files: { "list.md": inProgress([30]) }, rows: 10, columns: 18 });
+  narrow.press("▸");
+  assert.deepEqual(narrow.lines(), ["╭─ T… 0/30 ── ▾ ─╮", "│ ↑ 28 more      │", "│ □ Task 29      │", "│ ● Task 30      │", bottomOf(18)]);
+});
+
+test("at 18 columns a second list and a deep row keep each line in the terminal width, also at a redraw", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [ ] Alpha\n" }, columns: 18 });
+  assert.ok(band.lines().every((line) => cells(line) <= 18));
+  band.write("b.md", `# B\n- [ ] Beta\n${"  ".repeat(12)}- [~] Deep row :: agent (model)\n`);
+  await band.tick();
+  for (const line of band.lines()) assert.ok(cells(line) <= 18, line);
+  assert.match(band.lines()[0]!, /^╭─ .*─╮$/);
+  band.key("alt+]");
+  const lines = band.lines();
+  assert.equal(lines.length, 4);
+  for (const line of lines) assert.ok(cells(line) <= 18, line);
+  for (const width of [1, 3, 5]) {
+    const tiny = await start({ files: { "a.md": "# A\n- [ ] Alpha\n" }, columns: width });
+    for (const line of tiny.lines()) assert.ok(cells(line) <= width, `${width}: ${line}`);
+  }
+});
+
+test("a click keeps the list of its press: a list removed or added before the click does not change it", async () => {
+  const three = { "a.md": "# a\n- [ ] task a\n", "b.md": "# b\n- [ ] task b\n", "c.md": "# c\n- [ ] task c\n" };
+  const removed = await start({ files: three });
+  const x = removed.lines()[0]!.indexOf("c 0/1");
+  assert.deepEqual(removed.mouse({ type: "press", button: "left", x, y: 0 }), { handled: true, render: false });
+  removed.remove("a.md");
+  await removed.tick();
+  removed.lines();
+  assert.deepEqual(removed.mouse({ type: "click", button: "left", x, y: 0 }), { handled: true, render: true });
+  assert.match(removed.lines()[1]!, /task c/);
+  const added = await start({ files: { "a.md": three["a.md"], "c.md": three["c.md"] } });
+  const at = added.lines()[0]!.indexOf("c 0/1");
+  added.mouse({ type: "press", button: "left", x: at, y: 0 });
+  added.write("b.md", three["b.md"]);
+  await added.tick();
+  added.lines();
+  added.mouse({ type: "click", button: "left", x: at, y: 0 });
+  assert.match(added.lines()[1]!, /task c/);
+  // A list that goes away between the press and the click: the click changes nothing.
+  const gone = await start({ files: three });
+  const cx = gone.lines()[0]!.indexOf("c 0/1");
+  gone.mouse({ type: "press", button: "left", x: cx, y: 0 });
+  gone.remove("c.md");
+  await gone.tick();
+  assert.deepEqual(gone.mouse({ type: "click", button: "left", x: cx, y: 0 }), { handled: true, render: true });
+  assert.match(gone.lines()[1]!, /task a/);
+});
+
+test("/reload keeps the list in view, Show completed and the hide of the same session", async () => {
+  const files = { "a.md": "# A\n- [x] a1\n- [ ] a2\n", "b.md": "# B\n- [x] b1\n- [ ] b2\n" };
+  const first = await start({ files, id: "reloaded", columns: 40 });
+  first.press("B 1/2");
+  first.press("▸ Show");
+  await first.stop("reload");
+  const second = await start({ id: "reloaded", columns: 40 });
+  assert.deepEqual(second.lines(), [frameTop("A 1/2 ── B 1/2", HIDE, 40), sideOf("✔ b1", 40), sideOf("□ b2", 40), bottomOf(40)]);
+  await second.command();
+  await second.stop("reload");
+  const third = await start({ id: "reloaded", columns: 40 });
+  assert.deepEqual(third.lines(), []);
+  assert.equal(await third.command(), "sidecar: the band is shown.");
+  // Another session starts with the first list and Show completed off.
+  const other = await start({ files, columns: 40 });
+  assert.deepEqual(other.lines().slice(0, 2), [frameTop("A 1/2 ── B 1/2", SHOW, 40), sideOf("□ a2", 40)]);
 });
