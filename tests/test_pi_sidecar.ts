@@ -1662,6 +1662,44 @@ test("the full window: the top line has \"+\" before the tabs; the keys select, 
   assert.notDeepEqual(band.lines(), []);
 });
 
+test("the full window scrolls the document with the keys and the wheel, and a click on the top line selects a name or \"+\"", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ rows: 20 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  await band.command("", "sidecar");
+  band.window.key("left");
+  const body = () => band.window.lines().slice(1, -2);
+  const first = body();
+  band.window.key("down");
+  assert.deepEqual(body().slice(0, -1), first.slice(1));
+  band.window.key("up");
+  assert.deepEqual(body(), first);
+  band.window.key("pageDown");
+  const paged = body();
+  assert.notDeepEqual(paged, first);
+  band.window.key("pageUp");
+  assert.deepEqual(body(), first);
+  band.window.mouse({ type: "wheel", wheelDelta: 1, x: 5, y: 5 });
+  assert.deepEqual(body().slice(0, -1), first.slice(1));
+  const top = band.window.lines()[0] ?? "";
+  const press = (name: string) => {
+    const x = top.indexOf(name);
+    band.window.mouse({ type: "press", x, y: 0 });
+    band.window.mouse({ type: "click", x, y: 0 });
+  };
+  press("Plan");
+  assert.equal(band.kept()?.shown, PLAN_DOC);
+  assert.match(band.window.lines()[0] ?? "", /── Plan ✕ ─/);
+  press("+");
+  assert.match(band.window.lines().at(-1) ?? "", /^Type to search/);
+  // A click on a name while the list of closed documents is in view puts that document in view.
+  press("Notes");
+  assert.equal(band.kept()?.shown, NOTES_DOC);
+  assert.deepEqual(body(), first);
+  assert.match(band.window.lines().at(-1) ?? "", /^←→ tab/);
+});
+
 test("open_pane opens the full window and close_pane closes it; while it is open, the replies are the replies of the pane", async () => {
   piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
   const band = await start({ rows: 30 });
