@@ -119,7 +119,7 @@ This module imports nothing. `register.tsx` keeps the glue to Claude Code.
 The Pi extension `pi/mermaid-render` gives the features of `mermaid-render` in Pi. `mods/mermaid-render/PARITY.md` lists each feature in the two harnesses, with its test.
 `pi/mermaid-render/document.ts` draws a document for a width with `model.ts`. It imports no Pi package.
 `pi/mermaid-render/index.ts` gives it the measure, the Markdown, and the colors of Pi (`drawDocument`).
-In the chat, Pi draws its own diagrams. `pi/mermaid-render/render.py` draws only a `classDiagram` or a `gitGraph` that Pi cannot fit.
+In the chat, Pi draws its own diagrams. `pi/mermaid-render/render.py` draws a closed `classDiagram` or `gitGraph` fence that Pi leaves as source.
 `tests/test_pi_mermaid_render.ts` tests the extension.
 Change the two harnesses in one pull request, or record the difference and its reason in `mods/mermaid-render/PARITY.md`.
 The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.

@@ -9,7 +9,7 @@ export function documentFolderOf(transcriptPath: string) {
 }
 
 // A heading of the drawing: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line. A closing run of `#` after
-// a space is not text of the heading. This is the heading rule of mermaid-render (`heading` in its hooks/register.tsx).
+// a space is not text of the heading. This is the heading rule of mermaid-render (`heading` in its hooks/model.ts).
 const HEADING = /^ {0,3}(#{1,6})(?: (.*))?$/
 // A quote. The drawing has an empty row between a quote and a heading below it.
 const QUOTE = /^ {0,3}>/
