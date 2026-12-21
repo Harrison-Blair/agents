@@ -1,8 +1,8 @@
-// Pi quiet mode: the run tracker and the stored choice, free of Pi imports so CI tests them with Node alone.
+// Pi quiet mode: the run tracker, the stored choice and the command /quiet, free of Pi imports so CI tests them with Node alone.
 // index.ts connects the tracker to the session events and to the tool rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.ts";
+import { callIds, COMMAND_DESCRIPTION, type Draw, type Item, keyOf, Runs, toggleNotice } from "../../mods/quiet/hooks/rules.ts";
 
 
 // The parts of Pi's messages and entries that the tracker reads.
@@ -13,7 +13,7 @@ export type ToolStart = { toolCallId: string; toolName: string; args: unknown; p
 export type ToolEnd = { toolCallId: string; parentToolCallId?: string };
 
 /** The rows of one message in the order of the screen: Pi draws the text of an assistant message above its tool rows. */
-export function itemsOfMessage(message: PiMessage): Item[] {
+function itemsOfMessage(message: PiMessage): Item[] {
   switch (message.role) {
     case "assistant": {
       const content = Array.isArray(message.content) ? message.content : [];
@@ -41,10 +41,10 @@ export function itemsOfMessage(message: PiMessage): Item[] {
  * The calls that a message ends: the call of a tool result, and each call of an assistant message that stopped
  * with an abort or an error (Pi then draws an error result for each of its calls).
  */
-export function endedOfMessage(message: PiMessage): string[] {
+function endedOfMessage(message: PiMessage): string[] {
   if (message.role === "toolResult") return message.toolCallId === undefined ? [] : [message.toolCallId];
   if (message.role !== "assistant" || (message.stopReason !== "aborted" && message.stopReason !== "error")) return [];
-  return itemsOfMessage(message).flatMap((item) => (item.kind === "call" ? [item.id] : []));
+  return [...callIds(itemsOfMessage(message))];
 }
 
 /**
@@ -109,7 +109,7 @@ export class Tracker {
     this.streaming = [];
     this.runs.clearPending();
     for (const item of this.committed) if (item.kind === "call") this.runs.end(item.id);
-    const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
+    const ids = callIds(this.committed);
     for (const [id, state] of [...this.owners]) {
       if (!ids.has(id)) this.retire(id, state);
     }
@@ -133,9 +133,7 @@ export class Tracker {
   /** A tool starts. A call that another tool made (a codemode script) has no row of its own. */
   toolStart(event: ToolStart): void {
     if (event.parentToolCallId !== undefined) return;
-    if (this.runs.draw(event.toolCallId) !== undefined) return;
-    this.runs.add({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
-    this.update();
+    if (this.runs.addCall({ id: event.toolCallId, tool: event.toolName, input: event.args })) this.update();
   }
 
   /** A tool ends (a result, an error, a block or an abort): its call leaves the running line. */
@@ -184,8 +182,7 @@ export class Tracker {
     const row = this.rows.get(state);
     const clicked = row !== undefined && row.expanded !== expanded;
     this.rows.set(state, { id, invalidate, expanded, shown: row?.shown });
-    if (this.runs.draw(id) === undefined) {
-      this.runs.add({ kind: "call", id, tool, input: args });
+    if (this.runs.addCall({ id, tool, input: args })) {
       this.update(state);
     } else if (clicked && this.runs.first(id) === id) {
       // A click on the count line unfolds the run, a second click folds it.
@@ -240,7 +237,7 @@ export function lineText(draw: Extract<Draw, { kind: "line" }>, fg: (color: "dim
 }
 
 /** The file of the choice in the Pi agent folder (getAgentDir()). */
-export const quietPath = (agentDir: string) => join(agentDir, "quiet.json");
+const quietPath = (agentDir: string) => join(agentDir, "quiet.json");
 
 /** The stored choice: off when the file is missing. A file of another form is an error. */
 export function readQuiet(agentDir: string): boolean {
@@ -257,4 +254,20 @@ export function writeQuiet(agentDir: string, quiet: boolean): void {
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify({ quiet })}\n`);
   renameSync(temp, path);
+}
+
+/**
+ * The options of the command /quiet of Pi: the toggle stores the choice, redraws the rows and shows a notice.
+ * `agentDir` gives the Pi agent folder (getAgentDir()).
+ */
+export function quietCommand(tracker: Tracker, agentDir: () => string) {
+  return {
+    description: COMMAND_DESCRIPTION,
+    handler: async (_args: string, ctx: { ui: { notify(message: string, type: "info"): void } }) => {
+      const quiet = !tracker.quiet;
+      writeQuiet(agentDir(), quiet);
+      tracker.setQuiet(quiet);
+      ctx.ui.notify(toggleNotice(quiet), "info");
+    },
+  };
 }

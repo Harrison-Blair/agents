@@ -72,8 +72,14 @@ export function holdsRunningScript(harness: Harness, calls: ReadonlyArray<{ tool
   return isActive && last !== undefined && NO_ROW[harness].has(last.tool);
 }
 
+/** The description of the command /quiet in both harnesses. */
+export const COMMAND_DESCRIPTION = "Fold each run of tool rows into one count line (toggle; ctrl+o shows all)";
+
+/** The notice of the command /quiet after a toggle: the new state of quiet mode. */
+export const toggleNotice = (quiet: boolean) => (quiet ? "Quiet on" : "Quiet off");
+
 /** The question tool has this name in both harnesses (Pi: pi/ask-user-question). */
-export const QUESTION_TOOL = "AskUserQuestion";
+const QUESTION_TOOL = "AskUserQuestion";
 
 const ORDER: readonly Category[] = ["read", "edit", "command", "search", "agent", "other"];
 
@@ -97,7 +103,7 @@ const RUNNING_WORDS: Words = {
   other: ["using", "tool", "tools"],
 };
 
-export function categoryOf(harness: Harness, tool: string): Category {
+function categoryOf(harness: Harness, tool: string): Category {
   return CATEGORIES[harness][tool] ?? "other";
 }
 
@@ -107,7 +113,7 @@ export function isQuestion(tool: string): boolean {
 }
 
 /** The file path of a read or an edit, or undefined when the input has none. */
-export function pathOf(harness: Harness, tool: string, input: unknown): string | undefined {
+function pathOf(harness: Harness, tool: string, input: unknown): string | undefined {
   const key = PATH_KEYS[harness][tool];
   if (key === undefined || typeof input !== "object" || input === null) return undefined;
   const value = (input as Record<string, unknown>)[key];
@@ -121,12 +127,12 @@ type Call = { id: string; tool: string; input?: unknown };
  * Reads and edits count distinct paths (a call without a path counts once);
  * the other categories count calls.
  */
-export function countLine(harness: Harness, calls: readonly Call[]): string {
+function countLine(harness: Harness, calls: readonly Call[]): string {
   return phrase(harness, calls, WORDS);
 }
 
 /** The running line of the open calls of a run, counted as the count line counts: "Reading 1 file, running 2 commands". */
-export function runningLine(harness: Harness, calls: readonly Call[]): string {
+function runningLine(harness: Harness, calls: readonly Call[]): string {
   return phrase(harness, calls, RUNNING_WORDS);
 }
 
@@ -154,7 +160,8 @@ function phrase(harness: Harness, calls: readonly Call[], words: Words): string 
 export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.count ?? ""}\n${draw.running ?? ""}` : draw.kind);
 // A call without a row of its own (NO_ROW) is not in a run.
 const hasRow = (harness: Harness, item: Item) => item.kind !== "call" || !NO_ROW[harness].has(item.tool);
-const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
+/** The ids of the calls of the items. */
+export const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
 
 /**
  * The rows of one conversation in the order of the screen, and what each call draws.
@@ -181,6 +188,16 @@ export class Runs {
   /** A row that the transcript does not hold yet: it joins the end. A call that the transcript holds later counts once. */
   add(item: Item): void {
     this.pending.push(item);
+  }
+
+  /**
+   * A call that has no drawing yet joins the end (see add). Returns true when it joined; the caller then recomputes.
+   * A call that has a drawing does not join again.
+   */
+  addCall(call: Call): boolean {
+    if (this.draw(call.id) !== undefined) return false;
+    this.add({ kind: "call", ...call });
+    return true;
   }
 
   /**
@@ -236,7 +253,7 @@ export class Runs {
 }
 
 /** The ids of the calls of each run, in order. A visible row or a question ends a run. */
-export function runsOf(items: readonly Item[]): string[][] {
+function runsOf(items: readonly Item[]): string[][] {
   const runs: string[][] = [];
   let open: string[] | undefined;
   for (const item of items) {

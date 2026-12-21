@@ -23,7 +23,8 @@ const running = (text: string) => ({ kind: "line", running: text }) as const;
 const text = { kind: "visible" } as const;
 
 /**
- * One step of a Runs case: set the stored rows, clear the pending rows, add pending rows, end the calls in `ended`
+ * One step of a Runs case: set the stored rows, clear the pending rows, add pending rows, add the calls in `calls`
+ * with addCall (`joined` is what each answers), end the calls in `ended`
  * (a call is open until it ends), then recompute with the
  * calls in `visible` as visible rows. `changed` is the sorted ids that recompute answers; `draws` every drawing;
  * `firsts` the first call of the run of each call that is in a run.
@@ -32,6 +33,8 @@ export type RunsStep = {
   stored?: CaseItem[];
   clear?: true;
   add?: CaseItem[];
+  calls?: { id: string; tool: string; input?: unknown }[];
+  joined?: boolean[];
   ended?: string[];
   visible?: string[];
   changed: string[];
@@ -334,6 +337,15 @@ export const RUNS_CASES: RunsCase[] = [
         draws: { b1: running("Running 2 commands, using 1 tool"), t1: none, b2: none },
       },
       { ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command", "Running 1 command, using 1 tool"), t1: none, b2: none } },
+    ],
+  },
+  {
+    name: "addCall: a call without a drawing joins the end; a call with a drawing does not join again",
+    harness: "claude",
+    steps: [
+      { stored: [text, bash("b1")], ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command") } },
+      { calls: [{ id: "b1", tool: "Bash" }, { id: "b2", tool: "Bash" }], joined: [false, true], changed: ["b1", "b2"], draws: { b1: line("Ran 1 command", "Running 1 command"), b2: none } },
+      { calls: [{ id: "b2", tool: "Bash" }], joined: [false], changed: [], draws: { b1: line("Ran 1 command", "Running 1 command"), b2: none } },
     ],
   },
 ];

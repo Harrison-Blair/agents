@@ -11,7 +11,7 @@ import type { ExtensionAPI, ToolRenderers, ToolRenderResultOptions } from "@eare
 import { getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { Box, type Component, Container, getCapabilities, getImageDimensions, imageFallback, Text } from "@earendil-works/pi-tui";
 import { isQuestion } from "../../mods/quiet/hooks/rules.ts";
-import { compactedEntries, lineText, readQuiet, Tracker, writeQuiet } from "./logic.ts";
+import { compactedEntries, lineText, quietCommand, readQuiet, Tracker } from "./logic.ts";
 
 type Context = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 type Result = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
@@ -211,15 +211,7 @@ export default function (pi: ExtensionAPI) {
     return quietRenderers(tracker, toolName, next());
   });
 
-  pi.registerCommand("quiet", {
-    description: "Fold each run of tool rows into one count line (toggle; ctrl+o shows all)",
-    handler: async (_args, ctx) => {
-      const quiet = !tracker.quiet;
-      writeQuiet(getAgentDir(), quiet);
-      tracker.setQuiet(quiet);
-      ctx.ui.notify(quiet ? "Quiet on" : "Quiet off", "info");
-    },
-  });
+  pi.registerCommand("quiet", quietCommand(tracker, getAgentDir));
 
   type Ctx = { sessionManager: { buildContextEntries(): unknown[] } };
   const entriesOf = (ctx: Ctx) => ctx.sessionManager.buildContextEntries() as Parameters<Tracker["reset"]>[0];
