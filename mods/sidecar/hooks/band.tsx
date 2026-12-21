@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
-import { BAND_COMMAND, bandCommandOf, bandViewOf, byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, hideAfterRead, hideLineOf, listInViewOf, parse, partOf, planOf, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
+import { BAND_COMMAND, bandCommandOf, bandViewOf, columnsOf, dialogOf, labelOf, MARKS, moreTexts, hideAfterRead, hideLineOf, listInViewOf, partOf, readLists, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
 import type { List, Row } from './list'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
@@ -55,25 +55,14 @@ async function isCovered($: EngineInterface) {
   return !isForgotten && (await read($, covered))
 }
 
-// Read each list file of the band folder. A file that cannot be read is skipped.
-// A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
-// A finished list is left out: the view, the names, and the hide use the lists that stay.
-async function readLists($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
-  const entries = await $.fs.list(folder).catch(() => [])
-  const found = await Promise.all(
-    entries
-      .filter(entry => entry.kind === 'file' && isListFile(entry.name))
-      .map(async entry => {
-        const path = `${folder}${separator}${entry.name}`
-        const text = await $.fs.read(path).catch(() => undefined)
-        if (text === undefined) return undefined
-        const plan = planOf(text)
-        if (plan === undefined) return parse(path, entry.name, text)
-        const planText = await $.fs.read(plan).catch(() => undefined)
-        return planText === undefined ? undefined : parse(path, entry.name, text, planText)
-      }),
+// The lists of the band folder (`readLists` of list.ts), read with the file access of Claude Code.
+function listsIn($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
+  return readLists(
+    folder,
+    separator,
+    one => $.fs.list(one).then(entries => entries.map(entry => ({ name: entry.name, isFile: entry.kind === 'file' }))).catch(() => []),
+    path => $.fs.read(path).catch(() => undefined),
   )
-  return byFile(found.filter((one): one is List => one !== undefined && !isFinished(one)))
 }
 
 // Read the lists and keep the view. The first list comes in view. When the list in view goes away,
@@ -89,7 +78,7 @@ async function readBand($: EngineInterface) {
     // A different folder turns "Show completed" off. After a reload of the mod, the first read finds the same folder.
     await update($, completedIn, now => (now === folder ? now : ''))
   }
-  const found = await readLists($, { folder, separator })
+  const found = await listsIn($, { folder, separator })
   // With no task list, the band shows a document: it stays in view when a list comes.
   // After the pane took the documents, the band forgets the press on a task list.
   if ((found.length === 0 || isForgotten) && (await read($, covered))) await update($, covered, () => false)

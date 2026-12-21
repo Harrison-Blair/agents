@@ -1,6 +1,6 @@
 # Parity of sidecar in Claude Code and Pi
 
-The mod `mods/sidecar` runs in Claude Code. The Pi extension `pi/sidecar` will give the same features in Pi.
+The mod `mods/sidecar` runs in Claude Code. The Pi extension `pi/sidecar` gives the same features in Pi.
 This table lists each feature with its form in Claude Code, its form in Pi, and its test.
 A row with a difference gives the reason for the difference.
 
@@ -17,22 +17,23 @@ PR 2 of the stack adds the Pi extension. "Planned in PR n" names the pull reques
 
 | Part | Claude Code | Pi | Test |
 | --- | --- | --- | --- |
-| Rules, checks, reply texts, tab state, scroll and target math, layout | `helpers.ts`, `replies.ts`, `list.ts` | Planned in PR 2: imports the same modules | The mod tests |
+| Rules, checks, reply texts, tab state, scroll and target math, layout | `helpers.ts`, `replies.ts`, `list.ts` | `pi/sidecar` imports the same modules by a relative path | The mod tests, `tests/test_pi_sidecar.ts` |
 | Cases of the tools `show` and `tabs` | `tests/cases.test.tsx` runs `tests/cases.ts` | Planned in PR 4: the Node suite runs `tests/cases.ts` | `tests/cases.test.tsx` |
-| Skills `tasks` and `pane` | `skills/tasks`, `skills/pane` | Planned in PR 2 (`tasks`) and PR 4 (`pane`): Pi loads the same files | Live check |
+| Skills `tasks` and `pane` | `skills/tasks`, `skills/pane` | Pi loads the same file `skills/tasks` through `resources_discover`. Its section "Pi" gives the rules for Pi. Planned in PR 4: `pane`. | `tests/test_pi_sidecar.ts`, live check |
 
 ## Band of task lists
 
 | Feature | Claude Code | Pi | Test |
 | --- | --- | --- | --- |
-| Task lists of the band folder, read each second | The band above the prompt | Planned in PR 2: a widget above the prompt | `band.test.tsx` |
-| A list file with a `plan:` line shows the task rows of that plan, and each read reads the plan again | Yes | Planned in PR 2 | `band.test.tsx` |
-| Band folder | `band` in the scratchpad directory of the session | Planned in PR 2: `<Pi agent folder>/sidecar/<project key>/<session id>/band`. Difference: Pi has no scratchpad directory. | `band.test.tsx` |
-| Top line: names with counts, the name in view in bold, `+n` | `topCellsOf` of `list.ts` | Planned in PR 2 | `band.test.tsx` |
-| "Show completed" | A press on the control | Planned in PR 2 | `band.test.tsx` |
-| `/band` hides and shows the band | Yes | Planned in PR 2 | `band.test.tsx` |
+| Task lists of the band folder, read each second | The band above the prompt | A widget above the prompt. It reads the band folder each second, also while `/band` hides it. | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
+| A list file with a `plan:` line shows the task rows of that plan, and each read reads the plan again | Yes | Yes | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
+| Band folder | `band` in the scratchpad directory of the session | `<Pi agent folder>/sidecar/<project key>/<session id>/band`. The project key is the last name of the working directory and a hash of the whole working directory. The system prompt gives the band folder. A session with no session file (`pi --no-session`) has no band folder. Difference: Pi has no scratchpad directory. | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
+| Top line: names with counts, the name in view in bold, `+n` | `topCellsOf` of `list.ts` | The same cells. A click on a name or on `+n` puts that list in view. The test compares the frames with the frames of the Claude Code band at 88 and 60 columns. | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
+| "Show completed" | A press on the control | A click on the control in fullscreen mode. Difference: regular mode has no mouse. Planned in PR 5: a key in the window of `/sidecar`. | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
+| `/band` hides and shows the band | Yes | Yes, with the same lines. Pi shows the line as a notice. | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
+| The list in view, the hide and "Show completed" stay over a reload | Claude Code keeps the values of the mod over a reload of the mod | Pi keeps them for the band folder over `/reload` in the same process | `band.test.tsx`, `tests/test_pi_sidecar.ts` |
 | Collapse key | Ctrl+X Ctrl+A of Claude Code | Difference: Pi has no collapse key. | None |
-| Band above a question dialog | Claude Code hides the band. The mod draws a frame with one task list above the dialog. | Planned in PR 2. Difference: Pi keeps the whole band above the dialog, with fewer rows, so that each row of the dialog shows. | `band.test.tsx` |
+| Band above a question dialog | Claude Code hides the band. The mod draws a frame with one task list above the dialog. | Difference: Pi keeps the whole band above the dialog. The band then takes at most a third of the terminal rows. It takes fewer rows when the dialog and the other widgets need them. In a short terminal it has no rows, and its keys go to the dialog. The dialog of `pi/ask-user-question` counts the rows of the band, so that each row of the dialog shows. | `band.test.tsx`, `tests/test_pi_sidecar.ts`, `tests/test_ask_user_question.ts`, live check |
 
 ## Documents
 
@@ -53,10 +54,11 @@ PR 2 of the stack adds the Pi extension. "Planned in PR n" names the pull reques
 
 | Feature | Claude Code | Pi | Test |
 | --- | --- | --- | --- |
+| Scroll of a long task list | The band shows the part around the task in focus, with the lines `↑ n more` and `↓ n more`. | The same part. Difference: Pi draws the band and gets the wheel, so the wheel and the keys move that part (`partFrom` of `list.ts`). | `tests/test_pi_sidecar.ts` |
 | Scroll of a document in the band | Claude Code scrolls the whole band. The top line scrolls away. | Planned in PR 2 and PR 4. Difference: Pi draws the widget, so the top line stays and the document scrolls below it. | `inband.test.tsx` |
-| Mouse wheel over the band | Claude Code scrolls the band | Planned in PR 2: the wheel over the band scrolls it in fullscreen mode. Difference: in regular mode, the terminal keeps the mouse, so only the keys scroll the band. | `inband.test.tsx` |
-| Keys of the band | The scroll keys of Claude Code | Planned in PR 2: `shift+pageUp` and `shift+pageDown` scroll, `alt+[` and `alt+]` select a tab | None yet |
-| A change of the tab goes to the top | Yes | Planned in PR 2 | `inband.test.tsx` |
+| Mouse wheel over the band | Claude Code scrolls the band | The wheel over the band scrolls it in fullscreen mode, also during a question dialog. The transcript stays. Difference: in regular mode, the terminal keeps the mouse, so only the keys scroll the band. | `inband.test.tsx`, `tests/test_pi_sidecar.ts`, live check |
+| Keys of the band | The scroll keys of Claude Code | `shift+pageUp` and `shift+pageDown` scroll one page, `alt+[` and `alt+]` select a tab. The keys work at the prompt and during a question dialog. | `tests/test_pi_sidecar.ts`, live check |
+| A change of the tab goes to the top | Yes | Yes. A task list shows the part around the task in focus again. | `inband.test.tsx`, `tests/test_pi_sidecar.ts` |
 
 ## Full window
 

@@ -240,13 +240,14 @@ export function cellsOf(text: string) {
   return count
 }
 
-// The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits.
-export function cutTo(text: string, width: number) {
-  if (cellsOf(text) <= width) return text
+// The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits. `widthOf` measures
+// a text: a harness that draws the text itself gives its own measure.
+export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+  if (widthOf(text) <= width) return text
   const chars = [...text]
   let count = 0
-  while (count < chars.length && cellsOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
-  return count === 0 && cellsOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
+  while (count < chars.length && widthOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
+  return count === 0 && widthOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
 }
 
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
@@ -357,6 +358,25 @@ export function partOf(marks: Mark[], lines: number, costs: number[] = []): Part
     return part(start, count, true)
   }
   return best
+}
+
+// The part of the rows from the row `start` that a body of `lines` lines shows, after a scroll by the person. Each row
+// uses 1 line, and the lines `↑ n more` and `↓ n more` use 1 line each. A start after the last start that fills the body
+// moves back to it.
+export function partFrom(marks: Mark[], lines: number, start: number): Part {
+  const count = marks.length
+  // A body of less than 3 lines has no room for the lines of the hidden rows: it shows only the rows from `start`.
+  if (lines < 3) {
+    const first = Math.max(0, Math.min(start, count - lines))
+    return { start: first, end: Math.min(count, first + lines), up: 0, down: 0, doing: 0 }
+  }
+  const part = (from: number, end: number): Part => ({ start: from, end, up: from, down: count - end, doing: doingIn(marks, end, count) })
+  if (count <= lines) return part(0, count)
+  // The last start: the last rows and the line `↑ n more` fill the body.
+  const from = Math.max(0, Math.min(start, count - (lines - 1)))
+  const up = from > 0 ? 1 : 0
+  if (count - from <= lines - up) return part(from, count)
+  return part(from, from + lines - up - 1)
 }
 
 // The texts of the lines `↑ n more` and `↓ n more, m in progress` of a part: '' for a line that the part does not have.
@@ -516,6 +536,32 @@ export function bandViewOf(tabs: { path: string }[], view: string, lists: List[]
 // The rows of a task list in the band: with "Show completed" on, each row, else the rows that are not done.
 export function rowsInBand(list: List, isExpanded: boolean) {
   return isExpanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
+}
+
+// An entry of a folder: its name, and whether it is a file.
+export type FolderEntry = { name: string; isFile: boolean }
+
+// Read each list file of the band folder. A file that cannot be read is skipped.
+// A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
+// A finished list is left out: the view, the names, and the hide use the lists that stay.
+// The harness gives the entries of a folder (`entriesOf`: none for a folder that it cannot read) and the text of a file
+// (`textOf`: undefined for a file that it cannot read). `separator` joins the folder and a file name.
+export async function readLists(folder: string, separator: string, entriesOf: (folder: string) => Promise<FolderEntry[]>, textOf: (path: string) => Promise<string | undefined>) {
+  const entries = await entriesOf(folder)
+  const found = await Promise.all(
+    entries
+      .filter(entry => entry.isFile && isListFile(entry.name))
+      .map(async entry => {
+        const path = `${folder}${separator}${entry.name}`
+        const text = await textOf(path)
+        if (text === undefined) return undefined
+        const plan = planOf(text)
+        if (plan === undefined) return parse(path, entry.name, text)
+        const planText = await textOf(plan)
+        return planText === undefined ? undefined : parse(path, entry.name, text, planText)
+      }),
+  )
+  return byFile(found.filter((one): one is List => one !== undefined && !isFinished(one)))
 }
 
 // The answer of the command /band: a line of `BAND_LINES` that changes nothing, or `toggle`. With an argument, with no

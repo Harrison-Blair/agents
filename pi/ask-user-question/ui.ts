@@ -2,6 +2,7 @@
 import { getSelectListTheme, type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
 import {
   type Component,
+  type Container,
   CURSOR_MARKER,
   decodePrintableKey,
   Editor,
@@ -269,7 +270,7 @@ export function createQuestionUI(
   }
 
   function render(width: number): string[] {
-    const rows = tui.terminal.rows;
+    const rows = tui.terminal.rows - rowsAbove(width);
     if (cached?.width === width && cached.rows === rows) return cached.lines;
     const w = Math.max(1, width);
     const border = (line = "") => theme.fg("accent", line.padEnd(w, "─"));
@@ -331,7 +332,18 @@ export function createQuestionUI(
     return lines;
   }
 
-  return {
+  // The rows of the widgets above the dialog, such as the band of task lists of sidecar. Both Pi renderers mount the
+  // transcript first, then the sections of the input dock. The widgets are in the section before the section of the
+  // dialog, after 1 spacer row that HOST_ROWS counts.
+  function rowsAbove(width: number) {
+    const dock = tui.children.slice(1) as Container[];
+    const at = dock.findIndex((section) => section.children.includes(component));
+    if (at < 1) return 0;
+    const lines = (dock[at - 1] as Container).children.reduce((sum, child) => sum + child.render(width).length, 0);
+    return Math.max(0, lines - 1);
+  }
+
+  const component = {
     render,
     handleInput,
     get focused() { return focused; },
@@ -344,4 +356,5 @@ export function createQuestionUI(
       cached = undefined;
     },
   };
+  return component;
 }
