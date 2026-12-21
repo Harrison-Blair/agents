@@ -44,9 +44,11 @@ const FS = (name: string, sync: boolean) => `
   }
   export async function readdir(path, ...rest) {
     fail("readdir", path);
+    // A test can hold a read: globalThis.piHold(operation, path), at the call, gives a promise. The read gives its names
+    // after the promise.
+    const hold = globalThis.piHold?.("readdir", String(path));
     const names = await real.readdir(path, ...rest);
-    // A test can hold a read after it has the names: globalThis.piHold(operation, path) gives a promise.
-    await globalThis.piHold?.("readdir", String(path));
+    await hold;
     return names;
   }`}
 `;
@@ -380,7 +382,7 @@ async function start(options: Options = {}) {
     }
   };
   return {
-    folder, prompt, notes, tui, emit, cleared, stop, write, interval,
+    folder, prompt, notes, tui, emit, cleared, stop, write, interval, cwd,
     hasWidget: () => widget !== undefined, hasInput: () => input !== undefined, hasReader: () => reader !== undefined,
     lines: () => widget?.render(columns) ?? [],
     remove: (name: string) => rmSync(join(folder as string, name)),
@@ -1551,14 +1553,56 @@ async function menu() {
   for (const path of [S.third, S.plan, S.win, S.notes]) await band.call("sidecar_tabs", { action: "close", path });
   await band.command("", "sidecar");
   assert.equal(band.window.isOpen(), true);
+  const read = await storeRead(band);
   band.window.key("left");
-  await until(() => titlesIn(band).length === 4);
-  await read();
+  await read.landed();
+  assert.equal(titlesIn(band).length, 4);
   return band;
 }
 
-// The first read of the store of a visit to "+" lands: the local disk answers in a few milliseconds.
-const read = () => new Promise((resolve) => setTimeout(resolve, 50));
+// The next read of the store of the project of `band`. A different project can still read its own store. `landed` resolves at the first draw after its readdir gave the names: the
+// read draws when its entries are in the list. With `isHeld`, the readdir gives its names after `release`.
+async function storeRead(band: Awaited<ReturnType<typeof start>>, isHeld = false) {
+  const { folder } = await storeOf(band.cwd);
+  let release: () => void = () => {};
+  const gate = isHeld ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve();
+  let renders: number | undefined;
+  let isUsed = false;
+  (globalThis as Record<string, unknown>).piHold = (op: string, path: string) => {
+    if (op !== "readdir" || path !== folder || isUsed) return undefined;
+    isUsed = true;
+    return gate.then(() => { renders = band.tui.renders; });
+  };
+  const landed = async () => {
+    try {
+      await until(() => renders !== undefined && band.tui.renders > renders);
+    } finally {
+      delete (globalThis as Record<string, unknown>).piHold;
+    }
+  };
+  return { release, landed };
+}
+
+// The calls of the file system from now, in the store folder of the project of `band`. An open of a row reads the store record of its path at once, before its first
+// wait. A read of the store reads each record once, after its readdir.
+async function watchFiles(band: Awaited<ReturnType<typeof start>>) {
+  const { entryFileOf } = await import("../pi/sidecar/store.ts");
+  const { folder } = await storeOf(band.cwd);
+  const calls: [string, string][] = [];
+  (globalThis as Record<string, unknown>).piFail = (op: string, path: string) => {
+    if (String(path).startsWith(folder)) calls.push([op, String(path)]);
+  };
+  const count = (check: (op: string, path: string) => boolean) => calls.filter(([op, path]) => check(op, path)).length;
+  return {
+    calls,
+    // The reads of each store record.
+    records: () => calls.filter(([op, path]) => op === "readFile" && /[\\/]store[\\/][^\\/]+\.json$/.test(path)).map(([, path]) => path),
+    // The opens of the row of `path`: the reads of its record that no read of the store made.
+    opensOf: (path: string) =>
+      count((op, one) => op === "readFile" && one.endsWith(entryFileOf(path))) - count((op, one) => op === "readdir" && one === folder),
+    stop: () => { delete (globalThis as Record<string, unknown>).piFail; },
+  };
+}
 
 function typeIn(band: Awaited<ReturnType<typeof start>>, text: string) {
   for (let at = 0; at < 40; at++) band.window.key("backspace");
@@ -1644,9 +1688,9 @@ test("selector: Enter on a row whose file is gone opens no tab, removes the row 
     await band.call("sidecar_tabs", { action: "close", path: S.plan });
     await band.call("sidecar_tabs", { action: "close", path: S.notes });
     await band.command("", "sidecar");
+    const read = await storeRead(band);
     band.window.key("left");
-    await until(() => titlesIn(band).length === 2);
-    await read();
+    await read.landed();
     assert.deepEqual(titlesIn(band), ["Notes", "Plan"]);
     const { [S.plan]: _gone, ...rest } = piFiles;
     piFiles = rest;
@@ -2279,9 +2323,9 @@ test("S8: a closed document that the system does not let Pi check stays in the l
   const stop = failOn("access", "/locked/");
   try {
     await band.command("", "sidecar");
+    const read = await storeRead(band);
     band.window.key("left");
-    await until(() => band.window.lines().some((line) => line.startsWith("Locked")));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await read.landed();
     assert.ok(band.window.lines().some((line) => line.startsWith("Locked")));
     assert.deepEqual((await (await storeOf(cwd)).read()).map((one) => one.title).sort(), ["Locked", "Notes"]);
   } finally {
@@ -2369,8 +2413,11 @@ test("S3: /sidecar with a document in view reads the store only at the visit to 
   const { "/d/gone.md": _gone, ...rest } = piFiles;
   piFiles = rest;
   const store = await storeOf(cwd);
+  const files = await watchFiles(band);
   await band.command("", "sidecar");
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  files.stop();
+  // A read of the store starts with its readdir, at once.
+  assert.deepEqual(files.calls.filter(([op]) => op === "readdir"), []);
   assert.ok(await store.get("/d/gone.md"), "the store keeps the entry until a visit to +");
   band.window.key("left");
   await until(() => band.window.lines().some((line) => line.startsWith("Notes")) === false && band.window.lines().some((line) => line.includes("No documents")));
@@ -2385,8 +2432,10 @@ test("S5: only a left press and release on the same drawn row opens it: not the 
     await showAt(band, paths.map((path, at) => [path, `Doc ${at}`, dayAt(1, 1, at)] as [string, string, number]));
     for (const path of paths.slice(1)) await band.call("sidecar_tabs", { action: "close", path });
     await band.command("", "sidecar");
+    const read = await storeRead(band);
     band.window.key("left");
-    await until(() => titlesIn(band).length > 0);
+    await read.landed();
+    const files = await watchFiles(band);
     const click = (y: number, button = "left") => {
       band.window.mouse({ type: "press", button, x: 5, y });
       band.window.mouse({ type: "click", button, x: 5, y });
@@ -2396,8 +2445,7 @@ test("S5: only a left press and release on the same drawn row opens it: not the 
     click(28);
     click(29);
     click(4, "right");
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    assert.deepEqual(band.kept()?.tabs.map((one) => one.path), [paths[0]]);
+    assert.deepEqual(files.records(), []);
     assert.match(lines[4] ?? "", /^Doc 14/);
     // The press is on Doc 14. A new search text puts Doc 5 on that line before the release.
     band.window.mouse({ type: "press", button: "left", x: 5, y: 4 });
@@ -2405,7 +2453,8 @@ test("S5: only a left press and release on the same drawn row opens it: not the 
     assert.match(band.window.lines()[4] ?? "", /^Doc 5 /);
     band.window.lines();
     band.window.mouse({ type: "click", button: "left", x: 5, y: 4 });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    files.stop();
+    assert.deepEqual(files.records(), []);
     assert.deepEqual(band.kept()?.tabs.map((one) => one.path), [paths[0]]);
   });
 });
@@ -2435,22 +2484,6 @@ test("S9: U+007F and the C1 controls of a path show as escapes", async () => {
 
 // The fixes of the third review of PR 5.
 
-// Hold the first readdir of `folder` until the test lets it go: the read has the names of that moment.
-function holdRead(folder: string) {
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  let isUsed = false;
-  (globalThis as Record<string, unknown>).piHold = (op: string, path: string) => {
-    if (op !== "readdir" || path !== folder || isUsed) return undefined;
-    isUsed = true;
-    return gate;
-  };
-  return () => {
-    delete (globalThis as Record<string, unknown>).piHold;
-    release();
-  };
-}
-
 test("S3: an old read held through a show does not undo the show, and x and Enter with no draw open the new document", async () => {
   piFiles = { ...DOCS, "/d/a.md": "A.", "/d/b.md": "B.", "/d/current.md": "Current." };
   const cwd = `/home/u/project-${++projects}`;
@@ -2458,11 +2491,11 @@ test("S3: an old read held through a show does not undo the show, and x and Ente
   await store.remember("/d/a.md", "Review A", 1);
   await store.remember("/d/b.md", "Review B", 2);
   const band = await start({ cwd });
-  const release = holdRead(store.folder);
+  const read = await storeRead(band, true);
   await band.command("", "sidecar");
   await band.call("sidecar_show", { path: "/d/current.md", title: "Current" });
-  release();
-  await read();
+  read.release();
+  await read.landed();
   band.window.key("x");
   band.window.key("enter");
   await until(() => (band.kept()?.tabs.length ?? 0) > 0);
@@ -2505,8 +2538,10 @@ test("S5: after the terminal gets smaller, a click on a line opens no row of an 
     await showAt(band, paths.map((path, at) => [path, `Doc ${at}`, dayAt(1, 1, at)] as [string, string, number]));
     for (const path of paths.slice(1)) await band.call("sidecar_tabs", { action: "close", path });
     await band.command("", "sidecar");
+    const read = await storeRead(band);
     band.window.key("left");
-    await read();
+    await read.landed();
+    const files = await watchFiles(band);
     band.window.mouse({ type: "wheel", wheelDelta: 3, x: 5, y: 5 });
     assert.match(band.window.lines()[1] ?? "", /^Doc 14/);
     // 3 rows: the top line, the bottom line and the keys, with no body. 4 rows: 1 body line, which shows a row.
@@ -2518,7 +2553,8 @@ test("S5: after the terminal gets smaller, a click on a line opens no row of an 
         band.window.mouse({ type: "click", button: "left", x: 5, y });
       }
     }
-    await read();
+    files.stop();
+    assert.deepEqual(files.records(), []);
     assert.deepEqual(band.kept()?.tabs.map((one) => one.path), [paths[0]]);
   });
 });
