@@ -1,6 +1,8 @@
 // The tool contract of the sidecar part: the descriptions and the input schemas of the tools, the check of each input,
-// and the text of each reply and notice. This module imports nothing, so code of another harness and the Node tests can
-// use it. The caller gives the facts (the tabs, the headings of a document, the state of the band or of the pane).
+// and the text of each reply and notice. It imports only the library module helpers.ts, so code of another harness and
+// the Node tests can use it. The caller gives the state (the tabs, the text of a document, the state of the band or of
+// the pane).
+import { documentFactsOf, type Place } from './helpers.ts'
 
 // A drawing shows the first 100,000 characters of its text.
 export const MAX_CHARACTERS = 100_000
@@ -11,12 +13,11 @@ export type HarnessFacts = {
   // The display area of the documents, and what the tool `tabs` controls.
   area: string
   controls: string
-  // The sentences of the tabs, of `list`, of `close`, of `rename` and of `view` that are true only in that harness. Each
-  // starts with a space.
+  // The sentences of the tabs, of `list`, of `close` and of `view` that are true only in that harness. Each starts with
+  // a space.
   plus: string
   listScreen: string
   lastClose: string
-  renamed: string
   viewHeading: string
   // The lines of the pane actions.
   pane: string[]
@@ -28,7 +29,6 @@ export const CLAUDE_FACTS: HarnessFacts = {
   plus: ' The "+" tab opens the list of closed documents: it is not a tab of this tool.',
   listScreen: ' While the pane shows the documents, also the headings on the screen.',
   lastClose: ' The close of the last tab closes the pane.',
-  renamed: ' The list of closed documents shows it too.',
   viewHeading: ' In the band, `list` gives no headings: give a heading of the file.',
   pane: [
     '`move` and `view` do not open a closed pane.',
@@ -45,7 +45,6 @@ export const PI_FACTS: HarnessFacts = {
   plus: ' The "+" name of the full window opens the list of closed documents: it is not a tab of this tool.',
   listScreen: ' After a draw, also the headings on the screen.',
   lastClose: '',
-  renamed: ' The list of closed documents shows it too.',
   viewHeading: '',
   pane: [
     '- `open_pane`: open the full window of `/sidecar`. It shows the tabs and the list of closed documents.',
@@ -75,7 +74,7 @@ export function tabsDescription(facts: HarnessFacts) {
     'Actions and their fields:',
     `- \`list\`: the open tabs in the order of the row, with path and title, the tab in view, and what the person sees of the pane or the band.${facts.listScreen}`,
     `- \`close\`, \`path\`: close the tab. The file stays on disk.${facts.lastClose}`,
-    `- \`rename\`, \`path\`, \`title\`: give the tab a new title.${facts.renamed}`,
+    '- `rename`, `path`, `title`: give the tab a new title. The list of closed documents shows it too.',
     '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
     `- \`view\`, \`path\`, and as an option one place, \`heading\` or \`line\`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as \`list\` or the error gives it.${facts.viewHeading}`,
     ...facts.pane,
@@ -132,17 +131,22 @@ export const TABS_SCHEMA = {
 export type Input = { action: string; path: string; title: string; position: number; heading?: string; line?: number }
 
 // The place of a call: `heading` or `line`, or none.
-export function placeIn(input: { heading?: unknown; line?: unknown }) {
+export function placeIn(input: { heading?: unknown; line?: unknown }): Place | undefined {
   if (input.heading !== undefined) return { heading: input.heading as string }
   if (input.line !== undefined) return { line: input.line as number }
   return undefined
+}
+
+// The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
+export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
+  return placeErrorOf(input, () => documentFactsOf(text))
 }
 
 // The reason that the place of a call is wrong for a document, or '' when the document has the place. `documentOf` gives
 // the count of the lines of the document and its headings (one for each section, undefined for the lines above the first
 // heading). The check calls it only after the check of `heading` with `line`: a tab can have no text yet.
 // The input comes from a model: say what is wrong and what to send.
-export function placeErrorOf(input: { heading?: unknown; line?: unknown }, documentOf: () => { lineCount: number; headings: (string | undefined)[] }) {
+function placeErrorOf(input: { heading?: unknown; line?: unknown }, documentOf: () => { lineCount: number; headings: (string | undefined)[] }) {
   const { heading, line } = input
   if (heading !== undefined && line !== undefined) return 'give `heading` or `line`, not the two.'
   const { lineCount, headings } = documentOf()
@@ -177,10 +181,19 @@ export function showInputError(path: unknown, title: unknown, isOneLine: (title:
 
 // The reason that `show` refuses the text of the file `path`, or '' when it shows the file. `text` is undefined when the
 // file cannot be read.
-export function showTextError(path: string, text: string | undefined) {
+function showTextError(path: string, text: string | undefined) {
   if (text === undefined) return toolError(`cannot read ${path}.`)
   if (text.length > MAX_CHARACTERS) return toolError(`${path} has ${text.length} characters. The display area shows a maximum of ${MAX_CHARACTERS}.`)
   return ''
+}
+
+// The reason that `show` refuses the file `path` with the text `text` (undefined when the file cannot be read), or ''
+// when it shows the file: the check of the text, then the check of the place of the call.
+export function showFileError(path: string, text: string | undefined, input: { heading?: unknown; line?: unknown }) {
+  const wrongText = showTextError(path, text)
+  if (wrongText) return wrongText
+  const wrongPlace = placeError(text as string, input)
+  return wrongPlace ? toolError(wrongPlace) : ''
 }
 
 // The reason that the fields of the input of the tool `tabs` are wrong, before a look at the tabs, or ''.

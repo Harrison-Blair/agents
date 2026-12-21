@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Entry } from '../types/index.d.ts'
-import { closedOf, documentFolderOf, isTabShape } from './helpers'
+import { closedOf, documentFolderOf, isEntryShape } from './helpers'
 import { readDocs, updateChoices } from './state'
 
 // The list of the documents of the project in the store of the mod: its key, its entries, and the choices of the selector.
@@ -16,7 +16,7 @@ async function storeKey($: EngineInterface) {
 function entriesOf(value: unknown): Entry[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new Error('sidecar: the store has no list of documents')
-  return value.filter(one => isTabShape(one) && typeof one.shown === 'number')
+  return value.filter(one => isEntryShape(one))
 }
 
 export async function changeList($: EngineInterface, change: (list: Entry[]) => Entry[]) {

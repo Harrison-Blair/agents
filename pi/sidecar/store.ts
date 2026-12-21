@@ -3,7 +3,7 @@
 // files, so a write cannot drop the entry of the other session. It imports no Pi package.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { hashOf, isTabShape } from "../../mods/sidecar/hooks/helpers.ts";
+import { hashOf, isEntryShape } from "../../mods/sidecar/hooks/helpers.ts";
 
 // An entry: the path of the document, its title, and the time of its last show.
 export type Entry = { path: string; title: string; shown: number };
@@ -65,7 +65,7 @@ export class Store {
       if (text === undefined) return undefined;
       try {
         const one = JSON.parse(text) as Entry;
-        return isTabShape(one) && typeof one.shown === "number" && entryFileOf(one.path) === name ? one : undefined;
+        return isEntryShape(one) && entryFileOf(one.path) === name ? one : undefined;
       } catch {
         return undefined;
       }
@@ -99,7 +99,7 @@ export class Store {
     if (text === undefined) return undefined;
     try {
       const one = JSON.parse(text) as Entry;
-      return isTabShape(one) && typeof one.shown === "number" && one.path === path ? one : undefined;
+      return isEntryShape(one) && one.path === path ? one : undefined;
     } catch {
       return undefined;
     }

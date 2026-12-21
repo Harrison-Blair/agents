@@ -11,7 +11,7 @@ import { access, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closedOf, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
-import { BAND_COMMAND, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
+import { BAND_COMMAND, graphemesOf, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
 import {
   bandNote,
   closeReply,
@@ -28,14 +28,15 @@ import {
   windowClosedReply,
   windowNote,
   windowViewReply,
+  placeError,
   placeIn,
   renameReply,
   screenNote,
   SHOW_SCHEMA,
   showDescription,
   showInputError,
+  showFileError,
   showReply,
-  showTextError,
   TABS_SCHEMA,
   tabsDescription,
   tabsErrorOf,
@@ -47,7 +48,7 @@ import {
 } from "../../mods/sidecar/hooks/replies.ts";
 import { drawDocument } from "../mermaid-render/index.ts";
 import { Band, bandFolderOf, bandRowsOf, type Kept, projectKeyOf } from "./band.ts";
-import { type KeptDocs, type Place, placeError } from "./documents.ts";
+import type { KeptDocs } from "./documents.ts";
 import type { Homes } from "./picker.ts";
 import { eachLimited, type Entry, isMissing, READS, Store } from "./store.ts";
 
@@ -105,11 +106,10 @@ function styleOf(theme: Theme) {
 
 // A key that types text in the search field: a printable key of the keyboard protocol of the terminal, or one character
 // that the person sees, with no control character.
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function typedOf(data: string) {
   const decoded = decodePrintableKey(data);
   if (decoded !== undefined) return decoded;
-  return [...graphemes.segment(data)].length === 1 && !/\p{Cc}/u.test(data) ? data : undefined;
+  return graphemesOf(data).length === 1 && !/\p{Cc}/u.test(data) ? data : undefined;
 }
 
 // The kept tabs of the active branch of the session: the last entry of the extension on the branch.
@@ -205,27 +205,22 @@ export default function (pi: ExtensionAPI) {
       const wrong = showInputError(input.path, input.title, isOneLine, isDocument);
       if (wrong) fail(wrong);
       const path = input.path as string;
-      const text = textOf(path);
-      const wrongText = showTextError(path, text);
-      if (wrongText) fail(wrongText);
-      const wrongPlace = placeError(text as string, input);
-      if (wrongPlace) fail(toolError(wrongPlace));
+      const wrongFile = showFileError(path, textOf(path), input);
+      if (wrongFile) fail(wrongFile);
       return args as never;
     },
     async execute(_id, params) {
       const input = params as unknown as { path: string; title: string; heading?: string; line?: number };
       const text = await readFile(input.path, "utf8").catch(() => undefined);
-      const wrongText = showTextError(input.path, text);
-      if (wrongText) fail(wrongText);
+      const wrongFile = showFileError(input.path, text, input);
+      if (wrongFile) fail(wrongFile);
       const shownText = text as string;
-      const wrongPlace = placeError(shownText, input);
-      if (wrongPlace) fail(toolError(wrongPlace));
       // The entry of the store first: a failed write changes no tab.
       const shown = Date.now();
       await saved(store.remember(input.path, input.title, shown));
       band.picker.upsert({ path: input.path, title: input.title, shown });
       const wasPicking = band.isPicking;
-      const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input) as Place | undefined);
+      const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input));
       band.showDocument();
       band.isPicking = false;
       keepDocs();
@@ -293,7 +288,7 @@ export default function (pi: ExtensionAPI) {
           const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
           // The person can close the tab during the read.
           if (!docs.has(input.path)) return reply(viewGoneReply(input.path));
-          const place = placeIn(input) as Place | undefined;
+          const place = placeIn(input);
           const wrong = place ? placeError(text, input) : "";
           docs.texts[input.path] = text;
           // The tab comes into view before the check of the place, as in Claude Code: also when the place is wrong.

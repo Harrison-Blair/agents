@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
-import { documentFactsOf, isOneLine, lastTopOf, placeTargetOf, renamedIn, screenOf } from './helpers'
+import { isOneLine, lastTopOf, placeTargetOf, renamedIn, screenOf } from './helpers'
+import type { Place } from './helpers'
 import {
-  bandNote, CLOSE_PANE_REPLY, closeReply, moveReply, openPaneReply, paneNoteOf, placeErrorOf, placeIn, placeWords, renameReply,
+  bandNote, CLOSE_PANE_REPLY, closeReply, moveReply, openPaneReply, paneNoteOf, placeError, placeIn, placeWords, renameReply,
   screenNote, SHOW_SCHEMA, showDescription, TABS_DESCRIPTION, TABS_SCHEMA, TABS_SEARCH_HINT, tabsError, viewChangedError, viewGoneReply,
   viewReply, listReply,
 } from './replies'
@@ -10,7 +11,6 @@ import { changeTarget, drawn, keys, PANE, partRows, readDocs, readPicking, readS
 import { changeList } from './store'
 import { close, isInBand, moveTab, openPane, putInView, select } from './actions'
 import { placeNow } from './focus'
-import { codeLinesOf } from './list'
 
 // The tools of the sidecar part: the glue between Claude Code and the tool contract of `replies.ts`, and the actions of
 // the tool `tabs`.
@@ -37,21 +37,16 @@ async function placeNote($: EngineInterface, band: BandState) {
 // The keys of the call that Claude Code puts beside the input of the tool.
 export const RESERVED = ['tool', 'tool_use_id', 'agentId', 'requestMeta']
 
-// The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
-export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
-  return placeErrorOf(input, () => documentFactsOf(text, codeLinesOf))
-}
-
 // Keep the target of the place of a call for the tab `path` with the text `text`, and give the words of the reply for the
 // place. With no place, the kept target ends, also the target of a different tab, and the reply has no words for it.
 // Each call with a place is a new request, also for the same target: `call` counts them.
-export function keepTarget(path: string, text: string, place: { heading: string } | { line: number } | undefined) {
+export function keepTarget(path: string, text: string, place: Place | undefined) {
   if (!place) {
     changeTarget({ kind: 'end' })
     return ''
   }
   // The check of the place gives '' only for a place that the text has.
-  const { event, section } = placeTargetOf(path, text, place, codeLinesOf)
+  const { event, section } = placeTargetOf(path, text, place)
   changeTarget(event)
   return placeWords(section)
 }

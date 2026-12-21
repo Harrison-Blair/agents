@@ -1,4 +1,5 @@
-// The pure functions of the sidecar part. This module imports nothing, so code of another harness can use it.
+// The pure functions of the sidecar part, and the first module of the shared library (helpers.ts, list.ts, replies.ts).
+// It imports no module, so code of another harness can use it.
 
 // Claude Code keeps one transcript folder for each project path. The
 // documents of a project go in the folder of that name below `sidecar`.
@@ -6,6 +7,26 @@ export function documentFolderOf(transcriptPath: string) {
   const folder = transcriptPath.replace(/^(.*[\\/])projects([\\/][^\\/]+)[\\/].*$/, '$1sidecar$2')
   if (folder === transcriptPath) throw new Error(`sidecar: no project folder in ${transcriptPath}`)
   return folder
+}
+
+// A fence: 3 or more backticks or tildes after blank characters of any count, so that a fence in a list item stays a
+// fence. A fence closes only at a fence of the same character that is at least as long, with nothing after it but
+// blank characters. This is the fence rule of mermaid-render (`fence` and the close check in its hooks/model.ts).
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/s
+
+// For each line, whether it is a fence or a line in a code block. A code block with no closing fence goes to the end.
+export function codeLinesOf(lines: string[]) {
+  let open: { char: string; length: number } | undefined
+  return lines.map(line => {
+    const fence = FENCE.exec(line)
+    if (open === undefined) {
+      if (fence) open = { char: (fence[1] as string)[0] as string, length: (fence[1] as string).length }
+      return fence !== null
+    }
+    const run = fence?.[1] as string | undefined
+    if (run !== undefined && run[0] === open.char && run.length >= open.length && /^\s*$/.test(fence?.[2] as string)) open = undefined
+    return true
+  })
 }
 
 // A heading of the drawing: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line. A closing run of `#` after
@@ -46,26 +67,28 @@ export function sectionsOf(lines: string[], isCode: boolean[]) {
   return sections
 }
 
+// A place of a call of the tools `show` and `view`: a heading or a line.
+export type Place = { heading: string } | { line: number }
+
 // The section of a place: the first section with the heading `heading`, or the section that has the line `line`
 // (from 1). -1 when no section has that heading.
-export function targetOf(sections: Section[], place: { heading: string } | { line: number }) {
+export function targetOf(sections: Section[], place: Place) {
   if ('heading' in place) return sections.findIndex(one => one.heading === place.heading)
   return sections.findLastIndex(one => one.start <= place.line - 1)
 }
 
-// The place procedure of the tools `show` and `view`, the same in each harness. `isCodeOf` is the fence rule of list.ts
-// (`codeLinesOf`): the caller gives it, because this module imports nothing.
-// The facts of a document for the check of a place (`placeErrorOf` of replies.ts): its line count and its headings.
-export function documentFactsOf(text: string, isCodeOf: (lines: string[]) => boolean[]) {
+// The place procedure of the tools `show` and `view`, the same in each harness.
+// The facts of a document for the check of a place (`placeError` of replies.ts): its line count and its headings.
+export function documentFactsOf(text: string) {
   const lines = text.split(/\r?\n/)
-  const sections = sectionsOf(lines, isCodeOf(lines))
+  const sections = sectionsOf(lines, codeLinesOf(lines))
   return { lineCount: lines.length, headings: sections.map(one => one.heading), sections }
 }
 
 // The kept target of a place that the text has (its check gave ''), and the section of the place for the words of the
 // reply (`placeWords` of replies.ts). The caller writes the target.
-export function placeTargetOf(path: string, text: string, place: { heading: string } | { line: number }, isCodeOf: (lines: string[]) => boolean[]) {
-  const { sections } = documentFactsOf(text, isCodeOf)
+export function placeTargetOf(path: string, text: string, place: Place) {
+  const { sections } = documentFactsOf(text)
   const section = sections[targetOf(sections, place)] as Section
   const event: TargetEvent = { kind: 'place', path, line: section.start, text }
   return { event, section }
@@ -125,6 +148,11 @@ export function isDocument(path: string) {
 // A value from a file that a person can edit (the store, the transcript) has the form of a tab: the path of a document and a title.
 export function isTabShape(one: { path?: unknown; title?: unknown } | null | undefined) {
   return typeof one?.path === 'string' && typeof one.title === 'string' && isDocument(one.path)
+}
+
+// A value from the store of a harness has the form of an entry: the form of a tab, and the time of its last show.
+export function isEntryShape(one: { path?: unknown; title?: unknown; shown?: unknown } | null | undefined) {
+  return isTabShape(one) && typeof one?.shown === 'number'
 }
 
 // The Path column: `~` for the home folder, else the complete path. The path keeps its separators.

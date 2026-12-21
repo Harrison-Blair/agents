@@ -2,11 +2,11 @@ import type { Register } from 'claude-code'
 import { bandState, drawBand, loadBand, registerBand, showDocument, startBand } from './band'
 import { isPlan, planTasks } from './list'
 import { documentFolderOf, firstOf, isDocument, isOneLine, scrollStep, shownIn, tabRowsOf } from './helpers'
-import { SIDECAR_COMMAND, showInputError, showReply, showTextError, tasksNote, toolError } from './replies'
+import { showFileError, SIDECAR_COMMAND, showInputError, showReply, tasksNote, toolError } from './replies'
 import { band, drawn, keys, moveView, PANE, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
 import { isInBand, openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
-import { bandNote, isOnScreen, keepTarget, paneNote, placeError, placeIn, registerTools, RESERVED, runAction, wrongInput } from './tool'
+import { bandNote, isOnScreen, keepTarget, paneNote, placeIn, registerTools, RESERVED, runAction, wrongInput } from './tool'
 import type { Input } from './tool'
 import { drawPane, message } from './pane'
 import { bandDocuments, endBandDraw, endBandTarget, startBandDraw } from './inband'
@@ -53,12 +53,10 @@ export const register: Register = on => {
     // The check gives '' only for a path and a title that are text.
     const { path, title } = input as { path: string; title: string }
     const text = await $.fs.read(path).catch(() => undefined)
-    const wrongText = showTextError(path, text)
-    if (wrongText !== '') return { deny: wrongText }
+    const wrongFile = showFileError(path, text, e as { heading?: unknown; line?: unknown })
+    if (wrongFile !== '') return { deny: wrongFile }
     // The check gives '' only with the text of the file.
     const shownText = text as string
-    const wrongPlace = placeError(shownText, e as { heading?: unknown; line?: unknown })
-    if (wrongPlace !== '') return { deny: toolError(wrongPlace) }
     const doc = { path, title }
     // A new tab starts at its top.
     if (!(await readDocs($)).some(one => one.path === path)) tops.delete(path)

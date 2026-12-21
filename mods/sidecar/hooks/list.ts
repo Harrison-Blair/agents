@@ -1,6 +1,8 @@
 // The task-line rules of the band, the plan that a list file names, the `## Tasks` section of a plan, the columns
-// of the band, and the count of the tasks of a plan. This module has no Claude Code part.
+// of the band, and the count of the tasks of a plan. This module has no Claude Code part. It imports only the library
+// module helpers.ts (the fence rule and the heading rule), so code of another harness can use it.
 // The module of the show handler of the sidecar part imports the count.
+import { codeLinesOf, sectionsOf } from './helpers.ts'
 
 export type Mark = 'open' | 'doing' | 'done'
 // `note` is the whole note. `agent` and `model` are the note split for the columns of the band.
@@ -36,10 +38,6 @@ const MARKDOWN = /\.md$/i
 // The first line of the task section of a plan, and a heading of level 1 or 2 that ends the section.
 const TASKS_HEADING = '## Tasks'
 const SECTION_END = /^ {0,3}#{1,2}(?:[ \t]|$)/
-// A fence: 3 or more backticks or tildes after blank characters of any count, so that a fence in a list item stays a
-// fence. A fence closes only at a fence of the same character that is at least as long, with nothing after it but
-// blank characters. This is the fence rule of mermaid-render (`fence` and the close check in its hooks/model.ts).
-const FENCE = /^\s*(`{3,}|~{3,})(.*)$/s
 
 // Each control character draws as one space. A tab is a control character.
 function clean(text: string) {
@@ -81,21 +79,6 @@ function rowOf(line: string): Row | undefined {
     note,
     ...splitNote(note),
   }
-}
-
-// For each line, whether it is a fence or a line in a code block. A code block with no closing fence goes to the end.
-export function codeLinesOf(lines: string[]) {
-  let open: { char: string; length: number } | undefined
-  return lines.map(line => {
-    const fence = FENCE.exec(line)
-    if (open === undefined) {
-      if (fence) open = { char: (fence[1] as string)[0] as string, length: (fence[1] as string).length }
-      return fence !== null
-    }
-    const run = fence?.[1] as string | undefined
-    if (run !== undefined && run[0] === open.char && run.length >= open.length && /^\s*$/.test(fence?.[2] as string)) open = undefined
-    return true
-  })
 }
 
 // The path of the plan that a list file names: the first line "plan: <path>" with an absolute path that ends with .md.
@@ -212,13 +195,15 @@ export function labelOf(list: List) {
 // The gap between names, including the count of hidden names.
 const BETWEEN = 4
 
+// The segmenter of the characters as the person sees them (graphemes, the clusters below). Each harness uses this one.
+export const GRAPHEMES = new Intl.Segmenter()
+
 // The cells of a text as Claude Code counts them above a dialog. Each value comes from a probe of the test kit
 // of Claude Code 2.1.334 and 2.1.337. A count that is too high only cuts a text early.
 // An emoji sequence is 2 cells. In another cluster, each character counts: 2 for a wide character, else 0 for a
 // control or an invisible character, else 1. After the first character of a cluster, a mark that does not take
 // space (as the accent in a decomposed é or the voicing mark in a decomposed が) and a Hangul vowel or final
 // consonant count 0.
-const CLUSTERS = new Intl.Segmenter()
 const EMOJI = /^\p{RGI_Emoji}$/v
 const WIDE =
   /[\u1100-\u115F\u17A4\u17D8\u2329\u232A\u2630-\u2637\u268A-\u268F\u2E3A\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{1B2FF}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{1F93B}\u{1F946}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}\p{Emoji_Modifier_Base}\p{Regional_Indicator}]/u
@@ -226,7 +211,7 @@ const INVISIBLE = /[[\p{Cc}\p{Default_Ignorable_Code_Point}]--[\uFFA0\uFFF0-\uFF
 const JOINED = /[[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Mn}\p{Me}\u1160-\u11FF\uD7B0-\uD7FF]--[\u115F\u20E3\u3164\uFFA0\uFFF0-\uFFF8\u{E0080}-\u{E00FF}\u{E01F0}-\u{E0FFF}]]/v
 export function cellsOf(text: string) {
   let count = 0
-  for (const { segment } of CLUSTERS.segment(text)) {
+  for (const { segment } of GRAPHEMES.segment(text)) {
     if (EMOJI.test(segment)) {
       count += 2
       continue
@@ -250,14 +235,22 @@ export function cutTo(text: string, width: number, widthOf: (text: string) => nu
   return count === 0 && widthOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
 }
 
+// The text with spaces after it up to `width`, by the measure `widthOf`. A text that is as wide or wider stays.
+export function padTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+  return text + ' '.repeat(Math.max(0, width - widthOf(text)))
+}
+
+// The characters of a text as the person sees them (graphemes).
+export function graphemesOf(text: string) {
+  return [...GRAPHEMES.segment(text)].map(one => one.segment)
+}
+
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
 // The names show from the first while they fit, then `+n`. The name in view takes the place of the last name that shows.
 // When the name in view with its count and `+n` is wider than the top line, the name in view is cut more. It ends with `…`.
 // The first `plain` labels are the titles of documents: they have no count, and a cut can take each character.
 export function namesOf(labels: string[], view: number, columns: number, plain = 0) {
-  const width = (shown: number[], hidden: number) =>
-    shown.reduce((sum, index) => sum + cellsOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
-    (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0)
+  const width = (shown: number[], hidden: number) => namesCells({ shown, hidden, labels })
   const all = labels.map((_, index) => index)
   if (width(all, 0) <= columns) return { shown: all, hidden: 0, labels }
   for (let count = labels.length - 1; count > 1; count--) {
@@ -596,13 +589,10 @@ export type DocumentPart =
   | { kind: 'text'; text: string; gap: number; line: number; heading?: string }
   | { kind: 'table'; rows: Row[]; gap: number }
 
-// The heading rule of the sections (`sectionsOf` of `helpers.ts`). The caller gives it: this module imports nothing.
-type SectionsOf = (lines: string[], isCode: boolean[]) => { start: number; heading?: string; isTight: boolean }[]
-
 // The sections of `lines` as parts. `lineOf` gives the line of the source of a line of `lines`. The first part has `above`
 // empty rows above it. The drawing has one empty row between two parts, and none above a tight heading. A section of blank
 // lines draws nothing, so it is no part.
-function sectionParts(lines: string[], lineOf: (at: number) => number, above: number, sectionsOf: SectionsOf) {
+function sectionParts(lines: string[], lineOf: (at: number) => number, above: number) {
   const parts: DocumentPart[] = []
   sectionsOf(lines, codeLinesOf(lines)).forEach((one, at, all) => {
     const text = lines.slice(one.start, all[at + 1]?.start ?? lines.length).join('\n')
@@ -617,13 +607,13 @@ function sectionParts(lines: string[], lineOf: (at: number) => number, above: nu
 // section `## Tasks` draws that section as a table: the text up to the heading `## Tasks`, the table, the other lines of
 // the section, then the text after the section, with one empty row between these four. Each heading in the other lines of
 // the section is a part, so that a place goes to it.
-export function documentParts(title: string, text: string, sectionsOf: SectionsOf): DocumentPart[] {
+export function documentParts(title: string, text: string): DocumentPart[] {
   const parts = isPlan(title) ? planParts(text) : undefined
-  if (!parts) return sectionParts(text.split(/\r?\n/), at => at, 0, sectionsOf)
+  if (!parts) return sectionParts(text.split(/\r?\n/), at => at, 0)
   return [
-    ...sectionParts(parts.before.split('\n'), at => at, 0, sectionsOf),
+    ...sectionParts(parts.before.split('\n'), at => at, 0),
     { kind: 'table', rows: parts.rows, gap: 1 },
-    ...sectionParts(parts.rest.split('\n'), at => parts.restLines[at] as number, 1, sectionsOf),
-    ...sectionParts(parts.after.split('\n'), at => parts.end + at, 1, sectionsOf),
+    ...sectionParts(parts.rest.split('\n'), at => parts.restLines[at] as number, 1),
+    ...sectionParts(parts.after.split('\n'), at => parts.end + at, 1),
   ]
 }

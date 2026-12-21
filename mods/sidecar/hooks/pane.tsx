@@ -1,6 +1,6 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowTopOf, sectionsOf, SELECTOR_COLUMNS, slidFirst, tabRowsOf } from './helpers'
+import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowTopOf, SELECTOR_COLUMNS, slidFirst, tabRowsOf } from './helpers'
 import {
   band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, changeTarget, tops,
 } from './state'
@@ -282,7 +282,7 @@ export type Piece = { draw: (id: string) => Promise<RenderElement> | RenderEleme
 export function piecesOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
   const draw = (part: string, id: string) =>
     $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width, id } })
-  return documentParts(title, text, sectionsOf).map((part): Piece =>
+  return documentParts(title, text).map((part): Piece =>
     part.kind === 'table'
       ? { draw: () => tableOf(els, part.rows, width), gap: part.gap }
       : { draw: id => draw(part.text, id), gap: part.gap, line: part.line, ...(part.heading === undefined ? {} : { heading: part.heading }) },

@@ -4,39 +4,30 @@
 import { readFile } from "node:fs/promises";
 import {
   closedIn,
-  documentFactsOf,
   isTabShape,
   isTargetOf,
   lastTopOf,
   movedIn,
   movedTop,
+  type Place,
   placeTargetOf,
   renamedIn,
   restoredIn,
   screenOf,
-  sectionsOf,
   shownIn,
   startsOf,
   type Target,
   type TargetEvent,
   targetAfter,
 } from "../../mods/sidecar/hooks/helpers.ts";
-import { codeLinesOf, documentParts, type Row } from "../../mods/sidecar/hooks/list.ts";
-import { placeErrorOf, placeWords } from "../../mods/sidecar/hooks/replies.ts";
+import { documentParts, type Row } from "../../mods/sidecar/hooks/list.ts";
+import { placeWords } from "../../mods/sidecar/hooks/replies.ts";
 
 // A tab: the path of its file and its title.
 export type Doc = { path: string; title: string };
 
 // The state of the documents that the session keeps (index.ts writes it as an entry of the session).
 export type KeptDocs = { tabs: Doc[]; shown: string };
-
-// A place of a call: a heading or a line.
-export type Place = { heading: string } | { line: number };
-
-// The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
-export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
-  return placeErrorOf(input, () => documentFactsOf(text, codeLinesOf));
-}
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
 type Drawer = {
@@ -110,7 +101,7 @@ export class Docs {
       this.change({ kind: "end" });
       return "";
     }
-    const { event, section } = placeTargetOf(path, text, place, codeLinesOf);
+    const { event, section } = placeTargetOf(path, text, place);
     this.change(event);
     return placeWords(section);
   }
@@ -226,7 +217,7 @@ export class Docs {
     // two columns: the document takes each column.
     const margin = width >= 3 ? " " : "";
     const inner = width - 2 * margin.length;
-    const parts = documentParts(doc.title, text, sectionsOf);
+    const parts = documentParts(doc.title, text);
     const drawn = parts.map((part) => (part.kind === "table" ? drawer.table(part.rows, inner) : drawer.text(part.text, inner)));
     const gaps = parts.map((part) => part.gap);
     const starts = startsOf(gaps, drawn.map((one) => one.length)) as number[];

@@ -132,11 +132,11 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings.
   It also holds the tab state and the scroll and target math. Each tab-state function takes the state and gives the state after one change.
   It also holds the changes of the kept target of a place (`targetAfter`) and the rows of the list of closed documents.
-  It also holds the place procedure of the tools `show` and `view` (`placeTargetOf`).
+  It also holds the place procedure of the tools `show` and `view` (`placeTargetOf`) and the fence rule of a code block (`codeLinesOf`).
   This module imports nothing.
 - `replies.ts`: the tool contract. It holds the descriptions and the schemas of the tools, the check of each input, and the text of each reply and notice.
   The descriptions share their text. The facts of each harness in them are in `CLAUDE_FACTS` and `PI_FACTS`.
-  This module imports nothing.
+  This module imports only `helpers.ts`.
 - `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
   It also holds the search text of the selector, the rows of each part of a document, and the kept target of a place.
   It also holds the state of the documents in the band (`band`) and the layout of the terminal (`screen`).
@@ -152,13 +152,14 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
 
 A module imports only the modules that are before it in this sequence:
-`helpers.ts`, `replies.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `inband.tsx`, `register.tsx`.
-`tool.ts` and `pane.tsx` do not import each other. `inband.tsx` does not import `tool.ts`. `pane.tsx` also imports `./list`.
-`tool.ts` also imports `codeLinesOf` from `./list`: a place uses the fence rule of `list.ts`.
+`helpers.ts`, `list.ts`, `replies.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `inband.tsx`, `register.tsx`.
+`tool.ts` and `pane.tsx` do not import each other. `inband.tsx` does not import `tool.ts`.
 Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
 `helpers.ts`, `replies.ts`, and `list.ts` are the shared library of `sidecar`.
 Put each rule, check, reply text, tab-state change, scroll or target math, and layout that needs no harness API in the library.
-A module of the library imports nothing, so Node imports it without Claude Code. The other modules keep only the glue to Claude Code.
+A module of the library imports only the library modules before it in that sequence. It imports no harness package, so Node imports it without Claude Code.
+An import between two modules of the library gives the file name with `.ts`, because Node needs the extension.
+The other modules keep only the glue to Claude Code.
 The shared cases of the tools `show` and `tabs` are in `mods/sidecar/tests/cases.ts`. This module imports nothing.
 `mods/sidecar/tests/cases.test.tsx` runs them in `claude plugin test`. Change a check or a reply text and its cases together.
 The Pi extension `pi/sidecar` gives the features of `sidecar` in Pi. `mods/sidecar/PARITY.md` lists each feature in the two harnesses, with its test.
@@ -179,7 +180,7 @@ It also contains the parts of a document (`documentParts`): the sections, and th
 It also contains the lines and the description of the command /band.
 The band, the plan table of the pane, and the count of the tool `show` use the one task-line rule of `list.ts`.
 They also use the one section rule of `list.ts`.
-`list.ts` imports nothing. `band.tsx` imports only `claude-code` and `./list`.
+`list.ts` imports only `helpers.ts`. `band.tsx` imports only `claude-code` and `./list`.
 Only `register.tsx` imports `band.tsx`.
 `register.tsx` gives the documents of `inband.tsx` to the band draw of `band.tsx`. So `band.tsx` does not import a module of the document pane.
 `band.tsx` declares the atom `covered`: it is true while a press on a task list covers the document in view of the band.

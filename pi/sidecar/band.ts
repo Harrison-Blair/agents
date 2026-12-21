@@ -12,12 +12,14 @@ import {
   bandViewOf,
   columnsOf,
   cutTo,
+  GRAPHEMES,
   hideAfterRead,
   hideLineOf,
   labelOf,
   type List,
   listInViewOf,
   moreTexts,
+  padTo,
   partFrom,
   partOf,
   planTableOf,
@@ -89,7 +91,6 @@ function listsIn(folder: string) {
 // A piece of a line: its text, its style, and the work of a press on it.
 type Piece = [text: string, paint: (text: string) => string, work?: () => void];
 const asIs = (text: string) => text;
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 // The pieces cut to `width` columns of `widthOf`: the first characters that fit. A cut piece keeps its style and its work.
 function fit(pieces: Piece[], width: number, widthOf: (text: string) => number) {
@@ -161,7 +162,7 @@ export function finishedLine(line: string, width: number, style: { widthOf(text:
   const aligned = alignedToGraphemes(line);
   if (style.fits(aligned, width)) return aligned;
   const plain = cutTo(plainOf(aligned), width, style.widthOf);
-  return plain + " ".repeat(Math.max(0, width - style.widthOf(plain)));
+  return padTo(plain, width, style.widthOf);
 }
 
 // The band. `folder` is the band folder, or '' when the session has no band folder (no session file).
@@ -346,7 +347,7 @@ export class Band {
   // The `body` lines of the document or of the task list in view.
   private bodyOf(width: number, body: number, style: Style) {
     if (this.shownView().isDocument) {
-      const fill = (line: string, columns: number) => line + " ".repeat(Math.max(0, columns - style.widthOf(line)));
+      const fill = (line: string, columns: number) => padTo(line, columns, style.widthOf);
       const drawer = { text: (text: string, columns: number) => style.document(text, columns), table: (rows: Row[], columns: number) => tableLines(rows, columns, style) };
       return this.docs.lines(width, body, drawer, fill);
     }
