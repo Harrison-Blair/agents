@@ -240,13 +240,14 @@ export function cellsOf(text: string) {
   return count
 }
 
-// The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits.
-export function cutTo(text: string, width: number) {
-  if (cellsOf(text) <= width) return text
+// The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits. `widthOf` measures
+// a text: a harness that draws the text itself gives its own measure.
+export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+  if (widthOf(text) <= width) return text
   const chars = [...text]
   let count = 0
-  while (count < chars.length && cellsOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
-  return count === 0 && cellsOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
+  while (count < chars.length && widthOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
+  return count === 0 && widthOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
 }
 
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
