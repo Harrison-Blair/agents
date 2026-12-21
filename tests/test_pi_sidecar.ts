@@ -2,6 +2,7 @@
 // The band of the Pi extension pi/sidecar, through the registered extension: its events, its widget, its keys and its
 // command. Only the Pi packages are stubbed. The lists are real files in a temporary Pi agent folder.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
@@ -1435,4 +1436,43 @@ test("a rename or a new text of a tab that is not in view keeps the headings on 
   piFiles = { ...piFiles, [PLAN_DOC]: `${DOCS[PLAN_DOC]}\n\nA new line.` };
   await band.tick();
   assert.equal(await screen(), before);
+});
+
+// The store of the documents of a project in Pi.
+
+test("the store keeps one file for each document: two processes that show documents at the same time both keep their entries", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
+  const store = join(import.meta.dirname, "..", "pi", "sidecar", "store.ts");
+  const writer = (name: string) => new Promise<number | null>((resolve) => {
+    const script = `import { Store } from ${JSON.stringify(pathToFileURL(store).href)};
+const store = new Store(${JSON.stringify(folder)});
+for (let at = 0; at < 40; at++) await store.remember("/p/${name}-" + at + ".md", "${name} " + at, Date.now());`;
+    spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "inherit" }).on("exit", resolve);
+  });
+  assert.deepEqual(await Promise.all([writer("one"), writer("two")]), [0, 0]);
+  const { Store } = await import("../pi/sidecar/store.ts");
+  const read = await new Store(folder).read();
+  assert.equal(read.length, 80);
+  for (const name of ["one", "two"]) for (let at = 0; at < 40; at++) assert.ok(read.some((one) => one.path === `/p/${name}-${at}.md` && one.title === `${name} ${at}`), `${name} ${at}`);
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test("the store keeps odd titles and paths, keeps the time at a rename, and skips a file that it cannot read", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
+  const { Store } = await import("../pi/sidecar/store.ts");
+  const store = new Store(folder);
+  const odd = [
+    { path: "/p/a b/ö ❤️.md", title: '"quoted" \\ back ❤️ မြန်မာ 日本 {"json": 1}', shown: 3 },
+    { path: "C:\\Users\\x\\a:b*?.md", title: "<tag> & | ; $(cmd)", shown: 2 },
+    { path: "/p/plain.md", title: "Plain", shown: 1 },
+  ];
+  for (const one of odd) await store.remember(one.path, one.title, one.shown);
+  writeFileSync(join(folder, "broken.json"), '{"path": "/p/broken.md", "ti');
+  writeFileSync(join(folder, "0000000000000000.json"), JSON.stringify({ path: "/p/other.md", title: "Other", shown: 9 }));
+  assert.deepEqual(await store.read(), odd);
+  await store.rename("/p/plain.md", "Renamed");
+  assert.deepEqual((await store.read()).at(-1), { path: "/p/plain.md", title: "Renamed", shown: 1 });
+  await store.remove("/p/plain.md");
+  assert.deepEqual((await store.read()).map((one) => one.path), [odd[0]?.path, odd[1]?.path]);
+  rmSync(folder, { recursive: true, force: true });
 });
