@@ -164,7 +164,9 @@ The shared cases of the tools `show` and `tabs` are in `mods/sidecar/tests/cases
 The Pi extension `pi/sidecar` gives the features of `sidecar` in Pi. `mods/sidecar/PARITY.md` lists each feature in the two harnesses, with its test.
 `pi/sidecar/band.ts` holds the band of task lists and documents in Pi. It imports the library of `sidecar` by a relative path. It imports no Pi package, because CI installs no Pi package.
 `pi/sidecar/documents.ts` holds the documents of the band in Pi: the tabs, the kept target, the scroll, and the lines of the document in view. It imports the library of `sidecar` by a relative path. It imports no Pi package.
-`pi/sidecar/index.ts` connects `band.ts` to Pi. It gives Pi the tools `sidecar_show` and `sidecar_tabs`, and the skills `tasks` and `pane` from `mods/sidecar/skills`. `tests/test_pi_sidecar.ts` tests the extension.
+`pi/sidecar/picker.ts` holds the list of closed documents of the full window of `/sidecar` in Pi: the search text, the chosen row, and the lines. It imports the library of `sidecar` by a relative path. It imports no Pi package.
+`pi/sidecar/store.ts` holds the documents of a project for that list: one JSON file for each document. It imports no Pi package.
+`pi/sidecar/index.ts` connects `band.ts` to Pi. It gives Pi the tools `sidecar_show` and `sidecar_tabs`, the command `/sidecar`, and the skills `tasks` and `pane` from `mods/sidecar/skills`. `tests/test_pi_sidecar.ts` tests the extension.
 Change the two harnesses in one pull request.
 If a feature cannot have the same form in a harness, record the difference and its reason in `mods/sidecar/PARITY.md`.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.

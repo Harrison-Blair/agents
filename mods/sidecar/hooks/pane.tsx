@@ -1,6 +1,6 @@
 import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowTopOf, sectionsOf, slidFirst, tabRowsOf } from './helpers'
+import { lastTopOf, pageOf, ROW_LINES, rowInViewOf, rowOf, rowTopOf, sectionsOf, SELECTOR_COLUMNS, slidFirst, tabRowsOf } from './helpers'
 import {
   band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, changeTarget, tops,
 } from './state'
@@ -123,25 +123,25 @@ async function selectorOf($: EngineInterface, { Box, Client, Input, Text }: Elem
   return (
     <Box flexDirection="column">
       {field}
-      <Box columnGap={2}>
-        <Box width="30%" flexShrink={0}><Text dimColor>{LABELS.columns[0]}</Text></Box>
+      <Box columnGap={SELECTOR_COLUMNS.gap}>
+        <Box width={`${SELECTOR_COLUMNS.titleShare}%`} flexShrink={0}><Text dimColor>{LABELS.columns[0]}</Text></Box>
         <Box flexGrow={1} flexShrink={1}><Text dimColor>{LABELS.columns[1]}</Text></Box>
-        <Box width={16} flexShrink={0}><Text dimColor>{LABELS.columns[2]}</Text></Box>
+        <Box width={SELECTOR_COLUMNS.date} flexShrink={0}><Text dimColor>{LABELS.columns[2]}</Text></Box>
       </Box>
       <Text dimColor>{'─'.repeat(width - 1)}</Text>
       {rows.map((one, index) => (
         <Box
           key={one.path}
           height={ROW_LINES}
-          columnGap={2}
+          columnGap={SELECTOR_COLUMNS.gap}
           backgroundColor={place === 'rows' && index === keys.row ? HIGHLIGHT : index % 2 === 1 ? TINT : undefined}
           hover={{ backgroundColor: HIGHLIGHT }}
         >
-          <Box width="30%" flexShrink={0}><Text maxLines={ROW_LINES}>{one.cells[0]}</Text></Box>
+          <Box width={`${SELECTOR_COLUMNS.titleShare}%`} flexShrink={0}><Text maxLines={ROW_LINES}>{one.cells[0]}</Text></Box>
           <Box flexGrow={1} flexShrink={1}>
             <Text maxLines={ROW_LINES}>{one.cells[1]}</Text>
           </Box>
-          <Box width={16} flexShrink={0}><Text>{one.cells[2]}</Text></Box>
+          <Box width={SELECTOR_COLUMNS.date} flexShrink={0}><Text>{one.cells[2]}</Text></Box>
           <Box position="absolute" top={0} bottom={0} left={0} right={0}>
             <Client key={`pick ${one.path}`} module="./pick.tsx" width="100%" height="100%" />
           </Box>

@@ -63,6 +63,16 @@ export class Docs {
   // or of its row makes the measure old until the next draw. A scroll still uses the bounds of the old measure.
   private isMeasured = false;
 
+  // The full window opens or closes: the next draw measures a different surface.
+  unmeasure() {
+    this.isMeasured = false;
+  }
+
+  // A visit to the list of closed documents ends the kept target of a place.
+  endTarget() {
+    this.target = targetAfter(this.target, { kind: "end" });
+  }
+
   keep(): KeptDocs {
     return { tabs: this.tabs, shown: this.shown };
   }

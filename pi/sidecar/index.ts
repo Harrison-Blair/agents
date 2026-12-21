@@ -3,14 +3,14 @@
 // `sidecar_show` and `sidecar_tabs`, and the skills `tasks` and `pane` of that mod.
 // Linked into ~/.pi/agent/extensions/sidecar by scripts/setup.sh. Pi loads it from its real path, so the relative paths
 // below reach the mod in the clone. The band itself is in band.ts.
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { type Component, type Container, isKeyRelease, matchesKey, type TUI, type TuiAltScreen, type TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, compositeTuiLine, type Container, decodePrintableKey, isKeyRelease, matchesKey, type TUI, type TuiAltScreen, type TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { readFileSync, realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
+import { closedOf, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
 import { BAND_COMMAND, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
 import {
   bandNote,
@@ -19,7 +19,15 @@ import {
   type Input,
   listReply,
   moveReply,
-  NO_PANE_REPLY,
+  goneNotice,
+  openPaneReply,
+  openWindowReply,
+  SIDECAR_COMMAND,
+  storeError,
+  storeNotice,
+  windowClosedReply,
+  windowNote,
+  windowViewReply,
   placeIn,
   renameReply,
   screenNote,
@@ -40,6 +48,8 @@ import {
 import { drawDocument } from "../mermaid-render/index.ts";
 import { Band, bandFolderOf, bandRowsOf, type Kept, projectKeyOf } from "./band.ts";
 import { type KeptDocs, type Place, placeError } from "./documents.ts";
+import type { Homes } from "./picker.ts";
+import { eachLimited, type Entry, isMissing, READS, Store } from "./store.ts";
 
 const here = realpathSync(dirname(fileURLToPath(import.meta.url)));
 // The one copy of the skill `tasks`, in the Claude Code mod.
@@ -73,6 +83,35 @@ function textOf(path: string) {
   }
 }
 
+// The home folders for the Path column of the list of closed documents, as in Claude Code.
+const homesOf = (): Homes => ({ unix: process.env.HOME, windows: process.env.USERPROFILE });
+
+// The styles of the band and of the full window, from the theme of Pi.
+function styleOf(theme: Theme) {
+  return {
+    frame: (text: string) => theme.fg("borderMuted", text),
+    dim: (text: string) => theme.fg("dim", text),
+    bold: (text: string) => theme.bold(text),
+    strikethrough: (text: string) => theme.strikethrough(text),
+    color: (name: "success" | "warning", text: string) => theme.fg(name, text),
+    chosen: (text: string) => theme.bg("selectedBg", text),
+    widthOf: visibleWidth,
+    // Pi exits when a line is wider than the terminal. An overlay goes over the screen with `compositeTuiLine`, which
+    // measures each run between two codes: the line fits when that measure and `visibleWidth` agree.
+    fits: (line: string, width: number) => visibleWidth(line) <= width && visibleWidth(compositeTuiLine(" ".repeat(width), line, 0, width, width)) === width,
+    document: (text: string, width: number) => drawDocument(text, width, theme),
+  };
+}
+
+// A key that types text in the search field: a printable key of the keyboard protocol of the terminal, or one character
+// that the person sees, with no control character.
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+function typedOf(data: string) {
+  const decoded = decodePrintableKey(data);
+  if (decoded !== undefined) return decoded;
+  return [...graphemes.segment(data)].length === 1 && !/\p{Cc}/u.test(data) ? data : undefined;
+}
+
 // The kept tabs of the active branch of the session: the last entry of the extension on the branch.
 function keptDocsOf(ctx: ExtensionContext) {
   const entries = ctx.sessionManager.getBranch();
@@ -100,6 +139,38 @@ export default function (pi: ExtensionAPI) {
     if (now !== kept) pi.appendEntry(ENTRY, band.docs.keep());
     kept = now;
     redraw();
+  };
+  // The documents of the project for the list of closed documents.
+  let store = new Store("");
+  // While the full window of /sidecar is open: the work that closes it, and its terminal.
+  let closeWindow: (() => void) | undefined;
+  let windowTerminal: { rows: number } | undefined;
+  // The context of the last /sidecar or `open_pane`, for the notices of the full window.
+  let uiContext: ExtensionContext | undefined;
+  // The state of the full window for the replies: the rows of the terminal decide whether a body fits.
+  const windowState = () => band.windowState((windowTerminal ?? tui?.terminal)?.rows ?? Number.MAX_SAFE_INTEGER);
+  // A failure of the store during a work of the person: the full window and the chat show it, and Pi stays.
+  const report = (error: unknown) => {
+    band.notice = storeNotice(error instanceof Error ? error.message : String(error));
+    uiContext?.ui.notify(band.notice, "error");
+    redraw();
+  };
+  const inUi = (work: Promise<unknown>) => {
+    work.catch(report);
+  };
+  // After each change: a new visit to "+" starts the list again. While "+" is in view, a change of the tabs reads the list
+  // again (`isListChanged`).
+  const settle = (wasPicking: boolean, isListChanged: boolean) => {
+    const isNewVisit = band.settle(wasPicking);
+    if (band.isInWindow && band.isPicking && (isNewVisit || isListChanged)) inUi(readChoices());
+  };
+  // The state of the store fails a call: the call changes nothing.
+  const saved = async (work: Promise<unknown>) => {
+    try {
+      await work;
+    } catch (error) {
+      fail(toolError(storeError(error instanceof Error ? error.message : String(error))));
+    }
   };
   // The state of the band for the replies of the tools. Pi has no collapse and no survey: the band stays above a dialog.
   const bandState = () => ({
@@ -149,11 +220,20 @@ export default function (pi: ExtensionAPI) {
       const shownText = text as string;
       const wrongPlace = placeError(shownText, input);
       if (wrongPlace) fail(toolError(wrongPlace));
+      // The entry of the store first: a failed write changes no tab.
+      const shown = Date.now();
+      await saved(store.remember(input.path, input.title, shown));
+      band.picker.upsert({ path: input.path, title: input.title, shown });
+      const wasPicking = band.isPicking;
       const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input) as Place | undefined);
       band.showDocument();
+      band.isPicking = false;
       keepDocs();
+      settle(wasPicking, true);
       const plan = isPlan(input.title) ? tasksNote(planTasks(shownText), "tasks") : "";
-      return { content: [{ type: "text", text: showReply(input.title, at, true, bandNote(bandState()), plan) }], details: {} };
+      // The full window takes the place of the pane: the display area shows the document.
+      const said = band.isInWindow ? showReply(input.title, at, false, windowNote(windowState()), plan) : showReply(input.title, at, true, bandNote(bandState()), plan);
+      return { content: [{ type: "text", text: said }], details: {} };
     },
   });
 
@@ -174,16 +254,18 @@ export default function (pi: ExtensionAPI) {
       checkTabs(input, (path) => placeError(textOf(path) ?? band.docs.texts[path] ?? "", input));
       return args as never;
     },
-    async execute(_id, params) {
+    async execute(_id, params, _signal, _onUpdate, ctx) {
       const input = params as unknown as Input;
       // The person can close or move a tab between the check and the run: the check of the tabs runs again on the tabs of
       // now. The place is not checked again here: `view` reads the file, and a change of the file gives its own reply.
       checkTabs(input as unknown as Record<string, unknown>, () => "");
       const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
       const { docs } = band;
+      const wasPicking = band.isPicking;
       switch (input.action) {
         case "list": {
           const state = bandState();
+          if (band.isInWindow) return reply(listReply(docs.tabs, docs.shown, { where: "window", window: windowState(), screen: screenNote(docs.screen(), "full window") }));
           if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
           // The person sees no document with no screen, with a hidden band, or with no room for the band.
           const isSeen = state.isInteractive && !state.isHidden && !state.isTooShort;
@@ -192,15 +274,20 @@ export default function (pi: ExtensionAPI) {
         case "close":
           docs.close(input.path);
           keepDocs();
+          settle(wasPicking, true);
           return reply(closeReply(input.path));
         case "rename":
+          // The entry of the store first: a failed write changes no tab.
+          await saved(store.rename(input.path, input.title));
+          band.picker.retitle(input.path, input.title);
           docs.rename(input.path, input.title);
           keepDocs();
+          settle(wasPicking, true);
           return reply(renameReply(input.path, input.title));
         case "move":
           docs.move(input.path, input.position);
           keepDocs();
-          return reply(moveReply(input.path, input.position, bandNote(bandState())));
+          return reply(moveReply(input.path, input.position, band.isInWindow ? windowNote(windowState()) : bandNote(bandState())));
         case "view": {
           // The file can change between the check of the place and this read.
           const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
@@ -209,6 +296,8 @@ export default function (pi: ExtensionAPI) {
           const place = placeIn(input) as Place | undefined;
           const wrong = place ? placeError(text, input) : "";
           docs.texts[input.path] = text;
+          // The tab comes into view before the check of the place, as in Claude Code: also when the place is wrong.
+          band.isPicking = false;
           if (wrong) {
             docs.view(input.path, undefined);
             keepDocs();
@@ -216,13 +305,192 @@ export default function (pi: ExtensionAPI) {
           }
           const at = docs.view(input.path, place);
           keepDocs();
-          return reply(viewReply(input.path, at, bandState(), ""));
+          settle(wasPicking, true);
+          return reply(band.isInWindow ? windowViewReply(input.path, at, windowState()) : viewReply(input.path, at, bandState(), ""));
         }
+        case "open_pane":
+          // With no screen, no person sees the full window.
+          if (!isInteractive) return reply(openPaneReply(bandNote(bandState())));
+          openWindow(ctx);
+          return reply(openWindowReply(windowState()));
         default:
-          return reply(NO_PANE_REPLY);
+          closeWindow?.();
+          return reply(windowClosedReply(bandNote(bandState()), docs.tabs.length > 0));
       }
     },
   });
+
+  // A file is gone only when the system says that it is not there. Each other error (no permission, too many open files)
+  // keeps the row.
+  const isGone = async (path: string) => {
+    try {
+      await access(path);
+      return false;
+    } catch (error) {
+      return isMissing(error);
+    }
+  };
+
+  // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
+  // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
+  // replaces an older one that ends later.
+  // The visit to "+" of an Enter on a list with no row yet, before the first read of the visit. The read opens its chosen
+  // row only in that visit. A later key (also a change of the search text) or a failed read cancels the Enter. A return
+  // to "+" is a new visit.
+  let heldEnter: number | undefined;
+  let reads = 0;
+  const readChoices = async () => {
+    const at = ++reads;
+    const since = band.picker.beginRead();
+    try {
+      const entries = await store.read();
+      const closed = closedOf(entries, band.docs.tabs);
+      const gone = (await eachLimited(closed, READS, async (one) => ((await isGone(one.path)) ? one.path : ""))).filter((one) => one !== "");
+      if (at !== reads) return;
+      for (const path of gone) await store.remove(path);
+      band.picker.landed(entries.filter((one) => !gone.includes(one.path)), since);
+      redraw();
+      const held = heldEnter;
+      heldEnter = undefined;
+      if (held !== band.picker.visit || !band.isInWindow || !band.isPicking) return;
+      const entry = band.picker.chosen(band.docs.tabs, homesOf());
+      if (entry) await openChosen(entry);
+    } catch (error) {
+      heldEnter = undefined;
+      throw error;
+    } finally {
+      band.picker.endRead();
+    }
+  };
+
+  // Enter or a click on a row: the document of the row at the key or the press comes into view as a tab, with the title
+  // that the store has now. A row whose file is gone opens nothing, also when a read changed the list since: the row
+  // leaves the list and the store, and a notice names it. A different error of the file or of the store opens nothing
+  // and shows the error.
+  const openChosen = async (shown: Entry) => {
+    const entry = (await store.get(shown.path)) ?? shown;
+    let text: string;
+    try {
+      text = await readFile(entry.path, "utf8");
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+      await store.remove(entry.path);
+      band.picker.entries = band.picker.entries.filter((one) => one.path !== entry.path);
+      // The full window covers the notices of Pi: it shows the notice too.
+      band.notice = goneNotice(entry.title);
+      uiContext?.ui.notify(band.notice, "warning");
+      redraw();
+      return;
+    }
+    // The entry of the store first: a failed write opens no tab.
+    const now = Date.now();
+    await store.remember(entry.path, entry.title, now);
+    band.picker.upsert({ path: entry.path, title: entry.title, shown: now });
+    band.openChosen({ path: entry.path, title: entry.title }, text);
+    keepDocs();
+  };
+
+  // The keys of the full window. With the list of closed documents in view, a character types in the search field.
+  const windowKey = (data: string, rows: number) => {
+    if (isKeyRelease(data)) return;
+    heldEnter = undefined;
+    band.notice = "";
+    const wasPicking = band.isPicking;
+    const typed = typedOf(data);
+    if (matchesKey(data, "escape")) return closeWindow?.();
+    if (matchesKey(data, "shift+left") || matchesKey(data, "shift+right")) band.moveInView(matchesKey(data, "shift+left") ? -1 : 1);
+    else if (matchesKey(data, "left") || matchesKey(data, "right")) band.windowStep(matchesKey(data, "left") ? -1 : 1);
+    else if (matchesKey(data, "pageUp") || matchesKey(data, "pageDown")) band.windowScroll(matchesKey(data, "pageUp") ? -1 : 1, true, homesOf(), rows);
+    else if (band.isPicking) {
+      const count = band.picker.rows(band.docs.tabs, homesOf()).length;
+      if (matchesKey(data, "up") || matchesKey(data, "down")) band.picker.choose(matchesKey(data, "up") ? -1 : 1, count);
+      else if (matchesKey(data, "enter")) {
+        const entry = band.picker.chosen(band.docs.tabs, homesOf());
+        if (entry) inUi(openChosen(entry));
+        else if (!band.picker.isLoaded) heldEnter = band.picker.visit;
+      }
+      else if (matchesKey(data, "backspace")) band.picker.erase();
+      else if (typed !== undefined) band.picker.type(typed);
+    } else if (matchesKey(data, "up") || matchesKey(data, "down")) band.windowScroll(matchesKey(data, "up") ? -1 : 1, false, homesOf(), rows);
+    else if (typed === "x") band.closeInView();
+    else if (typed === "c") band.toggleCompleted();
+    keepDocs();
+    settle(wasPicking, false);
+  };
+
+  // /sidecar and `open_pane`: the full window of /sidecar over the screen. It shows the band at full height, with a "+"
+  // name for the list of closed documents. Escape closes it.
+  // The window opens or closes: the next draw measures a different surface.
+  const endWindow = () => {
+    band.isInWindow = false;
+    band.isPicking = false;
+    band.docs.unmeasure();
+    closeWindow = undefined;
+    windowTerminal = undefined;
+    redraw();
+  };
+  const openWindow = (ctx: ExtensionContext) => {
+    if (closeWindow) return;
+    uiContext = ctx;
+    band.isInWindow = true;
+    band.docs.unmeasure();
+    // With no tab and no task list, "+" is in view: the first visit reads the list. A document in view reads nothing.
+    settle(false, false);
+    // Pi calls the factory before `custom` returns, so `closeWindow` is set for the next event.
+    void ctx.ui
+      .custom<void>(
+        (windowTui, theme, _keys, done) => {
+          windowTerminal = windowTui.terminal;
+          // The band draws again at once, before Pi removes the overlay.
+          closeWindow = () => {
+            endWindow();
+            done();
+          };
+          const style = styleOf(theme);
+          const rows = () => windowTui.terminal.rows;
+          // The path of the row under the left button, on a line of the list that the last draw showed. The list starts at
+          // the second line of the window, and has the rows of the body of now: a smaller terminal (also with no body)
+          // leaves no row of an older draw under a line.
+          const pathAt = (event: { button: string; y: number }) =>
+            event.button === "left" && band.isPicking && event.y >= 1 && event.y <= Band.windowBodyOf(rows()) ? band.picker.pathAt(event.y - 1) : undefined;
+          let pressedPath: string | undefined;
+          return {
+            render: (width: number) => band.windowLines(width, rows(), style, homesOf()),
+            invalidate() {},
+            handleInput(data: string) {
+              windowKey(data, rows());
+              windowTui.requestRender();
+            },
+            // In fullscreen mode, the wheel scrolls the document or the list, a click on the top line presses a name or a
+            // close mark, and a click on a row of the list opens its document. Pi sends the click after the release only to
+            // the component that took the press.
+            handleMouse(event) {
+              const wasPicking = band.isPicking;
+              if (event.type === "wheel") band.windowScroll(event.wheelDelta ?? 0, false, homesOf(), rows());
+              else if (event.type === "press" && event.y === 0 && band.down(event.x)) return { handled: true, render: false };
+              else if (event.type === "press" && pathAt(event) !== undefined) {
+                pressedPath = pathAt(event);
+                return { handled: true, render: false };
+              } else if (event.type === "click" && pathAt(event) !== undefined) {
+                // The release opens the row of the press, when the line at the release still shows that row.
+                const path = pathAt(event);
+                const isSame = path === pressedPath;
+                pressedPath = undefined;
+                const entry = closedOf(band.picker.entries, band.docs.tabs).find((one) => one.path === path);
+                if (!isSame || !entry) return undefined;
+                inUi(openChosen(entry));
+              } else if (!(event.type === "click" && band.click(event.x))) return undefined;
+              band.notice = "";
+              keepDocs();
+              settle(wasPicking, false);
+              return { handled: true, render: true };
+            },
+          };
+        },
+        { overlay: true, overlayOptions: { width: "100%", maxHeight: "100%", anchor: "top-left", row: 0, col: 0 } },
+      )
+      .then(endWindow);
+  };
 
   // A resume and /tree: the tabs of the active branch come back with the text of their files.
   const loadDocs = async (ctx: ExtensionContext) => {
@@ -234,11 +502,17 @@ export default function (pi: ExtensionAPI) {
 
   // A write or an edit of a file by the agent changes its document at once.
   pi.on("tool_result", async (event) => {
-    if ((event.toolName === "write" || event.toolName === "edit") && (await band.read())) redraw();
+    if (event.toolName !== "write" && event.toolName !== "edit") return;
+    const wasPicking = band.isPicking;
+    if (!(await band.read())) return;
+    settle(wasPicking, false);
+    redraw();
   });
 
   pi.on("session_start", async (_event, ctx) => {
     documentFolder = join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "documents");
+    // The entries of the list of closed documents are beside the documents, in their own folder.
+    store = new Store(join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "store"));
     const sessionFile = ctx.sessionManager.getSessionFile();
     band = new Band(sessionFile ? bandFolderOf(getAgentDir(), ctx.cwd, ctx.sessionManager.getSessionId()) : "");
     const kept = keptBands.get(band.folder);
@@ -252,7 +526,11 @@ export default function (pi: ExtensionAPI) {
       if (isReading) return;
       isReading = true;
       try {
-        if (await band.read()) redraw();
+        const wasPicking = band.isPicking;
+        if (await band.read()) {
+          settle(wasPicking, false);
+          redraw();
+        }
       } finally {
         isReading = false;
       }
@@ -260,15 +538,7 @@ export default function (pi: ExtensionAPI) {
     ctx.ui.setWidget("sidecar", (widgetTui, theme) => {
       tui = widgetTui;
       const screen = widgetTui as TuiMainScreen | TuiAltScreen;
-      const style = {
-        frame: (text: string) => theme.fg("borderMuted", text),
-        dim: (text: string) => theme.fg("dim", text),
-        bold: (text: string) => theme.bold(text),
-        strikethrough: (text: string) => theme.strikethrough(text),
-        color: (name: "success" | "warning", text: string) => theme.fg(name, text),
-        widthOf: visibleWidth,
-        document: (text: string, width: number) => drawDocument(text, width, theme),
-      };
+      const style = styleOf(theme);
       const component: Component = {
         render(width: number) {
           // A dialog in the place of the prompt has the keyboard. The prompt editor has `getText`.
@@ -298,7 +568,8 @@ export default function (pi: ExtensionAPI) {
     // alt+[ and alt+] put the document or the list before or after the one in view in view. Other keys go on. A terminal with the Kitty
     // keyboard protocol also reports the release of a key: the release does nothing, and a repeat moves again.
     stopInput = ctx.ui.onTerminalInput((data) => {
-      if (isKeyRelease(data)) return undefined;
+      // The full window takes each key while it is open.
+      if (isKeyRelease(data) || band.isInWindow) return undefined;
       const page = matchesKey(data, "shift+pageUp") ? -1 : matchesKey(data, "shift+pageDown") ? 1 : 0;
       const step = matchesKey(data, "alt+[") ? -1 : matchesKey(data, "alt+]") ? 1 : 0;
       const isUsed = page !== 0 ? band.page(page) : step !== 0 ? band.step(step) : false;
@@ -322,6 +593,12 @@ export default function (pi: ExtensionAPI) {
     const documents = `The document folder of this project: ${documentFolder}. Put a new document for the tool \`sidecar_show\` in it.`;
     const lists = `The band folder of this session: ${band.folder}. Each Markdown file in it is a task list that the band above the prompt shows. The skill \`tasks\` gives the form of a list.`;
     event.systemPromptOptions.sections.sidecar = band.folder === "" ? documents : `${documents} ${lists}`;
+  });
+
+  // /sidecar opens the full window.
+  pi.registerCommand("sidecar", {
+    description: SIDECAR_COMMAND,
+    handler: async (_args, ctx) => openWindow(ctx),
   });
 
   // /band hides the band, or shows it again. Only the person sees the line.

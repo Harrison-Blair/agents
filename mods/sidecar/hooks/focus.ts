@@ -1,4 +1,5 @@
 import type { EngineInterface } from 'claude-code'
+import { rowAfter } from './helpers'
 import { drawn, FIELD_MS, keys, PANE, readChoices, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
 import { choose, close, isSelectorInView, moveTab, openDocked, pick, putInView, select, shownRows } from './actions'
 
@@ -110,7 +111,7 @@ async function useKey($: EngineInterface, name: string): Promise<boolean | 'fiel
   if (name === 'left' || name === 'right') return true
   if (name === 'up' && keys.row === 0) return 'field'
   if (name === 'up' || name === 'down') {
-    keys.row = Math.max(0, Math.min(rows.length - 1, keys.row + (name === 'up' ? -1 : 1)))
+    keys.row = rowAfter(keys.row, name === 'up' ? -1 : 1, rows.length)
     keys.isRowWanted = true
     return true
   }
