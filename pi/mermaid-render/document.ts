@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { errorLine, headingLook, headingTextOf, linesOf, partsOf, ruleOf, runsOf } from "../../mods/mermaid-render/hooks/model.ts";
+import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf } from "../../mods/mermaid-render/hooks/model.ts";
 import type { Drawing, Look, Part } from "../../mods/mermaid-render/hooks/model.ts";
 
 const SCRIPT = join(realpathSync(dirname(fileURLToPath(import.meta.url))), "..", "..", "mods", "mermaid-render", "scripts", "display.py");
@@ -16,8 +16,12 @@ const SCRIPT = join(realpathSync(dirname(fileURLToPath(import.meta.url))), "..",
 export type Kit = {
   // The columns of a text on the terminal, with no count for its styles.
   widthOf(text: string): number;
-  // The first columns of a styled text, at most `width`.
+  // The first columns of a styled text, at most `width`. Pi can measure the result wider than `width`: the drawer checks it.
   cut(text: string, width: number): string;
+  // The text with no styles and no links.
+  plain(text: string): string;
+  // The text that ends each style and each link that a line of Markdown leaves open.
+  close: string;
   // The lines of a plain text broken at the spaces, each at most `width` columns.
   wrap(text: string, width: number): string[];
   // The lines of Markdown drawn for `width` columns.
@@ -27,7 +31,7 @@ export type Kit = {
 };
 
 // The Pi theme color of each theme color of Claude Code that the shared model uses.
-export const THEME_COLORS: Record<string, string> = {
+const THEME_COLORS: Record<string, string> = {
   suggestion: "accent",
   claude: "syntaxString",
   subtle: "dim",
@@ -60,15 +64,23 @@ export function styleOf(look: Look) {
   };
 }
 
+// The time of one draw of the script, for all interpreters together. Pi waits for the script before it draws.
+const BUDGET_MS = 10_000;
+
 // The drawing of `source` in `columns` columns from the script of the mod, or why it cannot be drawn. Python 3 can be
-// `python3` or `python`. The reason is the error of the first interpreter that failed.
+// `python3` or `python`. The reason is the error of the first interpreter that failed. A run that takes the rest of
+// the time stops the draw: the next interpreter does not start.
 function run(source: string, columns: number): Drawing {
   const input = JSON.stringify({ source, columns });
+  const end = Date.now() + BUDGET_MS;
   let error: string | undefined;
   for (const python of ["python3", "python"]) {
-    const done = spawnSync(python, ["-I", "-B", SCRIPT], { input, encoding: "utf8", timeout: 10_000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const timeout = end - Date.now();
+    if (timeout <= 0) break;
+    const done = spawnSync(python, ["-I", "-B", SCRIPT], { input, encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     if (done.error) {
       error ??= errorLine(`${python}: ${done.error.message}`);
+      if ((done.error as NodeJS.ErrnoException).code === "ETIMEDOUT") break;
       continue;
     }
     if (done.status === 0) return JSON.parse(done.stdout) as Drawing;
@@ -80,7 +92,7 @@ function run(source: string, columns: number): Drawing {
 // Each source and width is drawn once: Pi draws a widget again at each change of the screen.
 const drawings = new Map<string, Drawing>();
 
-export function drawingOf(source: string, columns: number) {
+function drawingOf(source: string, columns: number) {
   const key = JSON.stringify([columns, source]);
   let drawing = drawings.get(key);
   if (drawing === undefined) {
@@ -91,11 +103,25 @@ export function drawingOf(source: string, columns: number) {
   return drawing;
 }
 
-// A line with no text that shows: only spaces and styles.
-const isBlank = (line: string) => line.replace(/\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, "").trim() === "";
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// A line at most `width` columns of `kit.widthOf`. When the cut of the styled line is still wider, as for an emoji
+// whose two code points have a style change between them, the line loses its styles and keeps the whole characters
+// that fit.
+function boundTo(line: string, width: number, kit: Kit) {
+  const cut = kit.cut(line, width);
+  if (kit.widthOf(cut) <= width) return cut;
+  let plain = "";
+  for (const { segment } of GRAPHEMES.segment(kit.plain(line))) {
+    if (kit.widthOf(plain + segment) > width) break;
+    plain += segment;
+  }
+  return plain;
+}
 
 // The lines of a part with no empty lines at their start and end.
-function trimmed(lines: string[]) {
+function trimmed(lines: string[], kit: Kit) {
+  const isBlank = (line: string) => kit.plain(line).trim() === "";
   const start = lines.findIndex((line) => !isBlank(line));
   if (start < 0) return [];
   return lines.slice(start, lines.findLastIndex((line) => !isBlank(line)) + 1);
@@ -104,30 +130,24 @@ function trimmed(lines: string[]) {
 // The lines of `text` drawn for `width` columns. The parts are those of `partsOf` of the shared model, with one empty
 // line between them, and none above a tight heading. Each line is at most `width` columns of `kit.widthOf`.
 export function documentLines(text: string, width: number, kit: Kit) {
-  // A text cut and then filled with spaces to `width` columns.
+  // A styled text cut, closed, and then filled with spaces to `width` columns.
   const fill = (line: string, width: number) => {
-    const cut = kit.cut(line, width);
-    return cut + " ".repeat(Math.max(0, width - kit.widthOf(cut)));
+    const cut = boundTo(line, width, kit);
+    return cut + kit.close + " ".repeat(Math.max(0, width - kit.widthOf(cut)));
   };
-  // Each border is a `│` between the cells, on each line of the tallest cell of the row.
-  const table = ({ names, rows, widths }: Extract<Part, { names: string[] }>) => {
-    const row = (cells: string[], isHead: boolean) => {
-      const columns = widths.map((width, at) => {
-        const shown = linesOf(cells[at] ?? "", width).join("\n");
-        const lines = shown.trim() ? kit.markdown(isHead ? `**${shown}**` : shown, width) : [];
+  // The Markdown of Pi draws each cell for the width of its column. It can break a line again, so the height of a row
+  // is the count of the lines of its tallest drawn cell. Each border is a `│` on each of those lines.
+  const table = (part: Extract<Part, { names: string[] }>) =>
+    tableLinesOf(part).flatMap((line) => {
+      if ("rule" in line) return [line.rule];
+      const columns = line.cells.map((cell, at) => {
+        const lines = cell.trim() ? kit.markdown(cell, part.widths[at] as number) : [];
         return lines.length > 0 ? lines : [""];
       });
       const height = Math.max(...columns.map((lines) => lines.length));
-      return Array.from({ length: height }, (_, line) =>
-        `│${columns.map((lines, at) => ` ${fill(lines[line] ?? "", widths[at] as number)} `).join("│")}│`);
-    };
-    return [
-      ruleOf(widths, "┌─┬┐"),
-      ...row(names, true),
-      rows.length ? ruleOf(widths, "╞═╪╡") : ruleOf(widths, "└─┴┘"),
-      ...rows.flatMap((cells, nth) => [...row(cells, false), ruleOf(widths, nth < rows.length - 1 ? "├─┼┤" : "└─┴┘")]),
-    ];
-  };
+      return Array.from({ length: height }, (_, row) =>
+        `│${columns.map((lines, at) => ` ${fill(lines[row] ?? "", part.widths[at] as number)} `).join("│")}│`);
+    });
   const blocks = partsOf(text, width).map((part) => {
     if ("level" in part) {
       const look = headingLook(part.level);
@@ -135,20 +155,23 @@ export function documentLines(text: string, width: number, kit: Kit) {
       return { lines: lines.length > 0 ? lines : [""], isTight: part.isTight };
     }
     if ("source" in part) {
+      const fence = () => ({ lines: trimmed(kit.markdown(part.fenced, width), kit), isTight: false });
       const drawing = drawingOf(part.source, width - part.indent);
-      if ("reason" in drawing) return { lines: trimmed(kit.markdown(part.fenced, width)), isTight: false };
+      if ("reason" in drawing) return fence();
       const indent = " ".repeat(part.indent);
       const lines = drawing.lines.map((line) =>
         indent + line.flatMap((chunk) => runsOf(chunk, drawing.styles)).map(([text, look]) => kit.paint(text, look)).join(""));
-      return { lines, isTight: false };
+      // The script and Pi can measure a character differently, for example a Burmese letter. A drawing that Pi
+      // measures wider than the width shows its fence.
+      return lines.some((line) => kit.widthOf(line) > width) ? fence() : { lines, isTight: false };
     }
     if ("names" in part) return { lines: table(part), isTight: false };
-    return { lines: trimmed(kit.markdown(part.text, width)), isTight: false };
+    return { lines: trimmed(kit.markdown(part.text, width), kit), isTight: false };
   });
   const out: string[] = [];
   for (const [at, { lines, isTight }] of blocks.entries()) {
     if (at > 0 && !isTight) out.push("");
     out.push(...lines);
   }
-  return out.map((line) => kit.cut(line, width));
+  return out.map((line) => boundTo(line, width, kit));
 }

@@ -17,6 +17,7 @@ const modules = new Map([
   ["@earendil-works/pi-tui", `
     export const visibleWidth = (text) => [...text].length;
     export const truncateToWidth = (text, width) => [...text].slice(0, width).join("");
+    export const stripTerminalSequences = (text) => text;
     export const wrapTextWithAnsi = (text) => [text];
     export class Markdown {
       constructor(text) { this.text = text; }
@@ -84,6 +85,8 @@ function kit() {
   const own: Kit = {
     widthOf: (text) => [...text].length,
     cut: (text, width) => [...text].slice(0, Math.max(0, width)).join(""),
+    plain: (text) => text,
+    close: "",
     wrap: (text) => [text],
     markdown: (text) => {
       markdowns.push(text);
@@ -141,6 +144,8 @@ test("drawer: a table whose cells fit has columns as wide as their longest cells
     "└────────────┴─────────────────────────────────────┘",
   ]);
   assert.deepEqual(markdowns.slice(0, 2), ["**Setting**", "**What it changes**"]);
+  // A table with no body row ends with the bottom rule after its head.
+  assert.deepEqual(documentLines("| A |\n| - |", 60, kit().own), ["┌─────┐", "│ A   │", "└─────┘"]);
 });
 
 test("drawer: a table fits from its least widths, and a cell has the lines of the mod", () => {
@@ -211,11 +216,26 @@ test("drawer: an indented diagram keeps its indent, and each line is at most the
   for (const line of lines) assert.ok([...line].length <= 20, line);
 });
 
-test("drawer: a diagram that the script measures narrower than Pi does is cut to the width", () => {
-  // The script counts မြန်မာ as 5 columns. Pi and the width of the kit count 6, so the top line of the box needs 22 columns.
-  const lines = documentLines("```mermaid\nflowchart TD\n A[မြန်မာ မြန်မာ မြန်မာ] --> B[မြန်မာ]\n```", 20, kit().own);
-  assert.ok(lines.some((line) => line.includes("မြန်မာ မြန်မာ")), lines.join("\n"));
-  for (const line of lines) assert.ok([...line].length <= 20, line);
+test("drawer: a diagram that the script fits but Pi measures wider shows its whole fence, and draws at a wider width", () => {
+  // The script counts each Burmese word 1 column narrower than Pi and the width of the kit do. The drawing fits 56
+  // columns for the script, and its label row needs 59 for Pi.
+  const fenced = "```mermaid\nflowchart LR\n A[မြန်မာနိုင်ငံ] --> B[မြန်မာစာ] --> C[စာရင်း] --> D[Archive] --> E[Done]\n```";
+  const narrow = kit();
+  const shown = documentLines(fenced, 56, narrow.own);
+  assert.deepEqual(narrow.markdowns, [fenced]);
+  assert.equal(shown[0], "```mermaid");
+  assert.ok(shown.every((line) => !line.includes("┌")), shown.join("\n"));
+  const wide = kit();
+  const lines = documentLines(fenced, 80, wide.own);
+  assert.deepEqual(wide.markdowns, []);
+  assert.ok(lines.some((line) => /│ +Done +│/.test(line)), lines.join("\n"));
+});
+
+test("drawer: a line that the cut of a styled text leaves too wide loses its styles and keeps the whole characters that fit", () => {
+  // A cut that measures each run of a style alone, as truncateToWidth of Pi does, keeps the two halves of a styled emoji.
+  const own: Kit = { ...kit().own, cut: (text) => text, plain: (text) => text.replace(/<\/?b>/g, ""), widthOf: (text) => [...text.replace(/<\/?b>/g, "").replace(/\uFE0F/g, "")].length + (text.includes("\uFE0F") ? 1 : 0) };
+  const lines = documentLines("x".repeat(9) + "<b>❤</b>\uFE0F", 10, own);
+  assert.deepEqual(lines, ["x".repeat(9)]);
 });
 
 test("drawDocument draws with the Markdown, the measure and the theme of Pi", () => {
@@ -223,6 +243,59 @@ test("drawDocument draws with the Markdown, the measure and the theme of Pi", ()
   const theme = { style: (text: string, style: unknown) => (styles.push(style), text) };
   assert.deepEqual(drawDocument("# Title\nBody **text**.", 40, theme as never), ["Title", "", "Body **text**."]);
   assert.deepEqual(styles, [{ fg: "accent", bold: true, underline: true }]);
+});
+
+// The document drawer with a stub of spawnSync: each call gives the next answer of `answers`, and `calls` records it.
+type Answer = { status: number | null; stdout?: string; stderr?: string; error?: Error & { code?: string }; delay?: number };
+const spawn = { calls: [] as { python: string; timeout: number }[], answers: [] as Answer[] };
+(globalThis as Record<string, unknown>).spawnStub = (python: string, _args: string[], options: { timeout: number }) => {
+  spawn.calls.push({ python, timeout: options.timeout });
+  const answer = spawn.answers.shift();
+  // A run that takes time: the stub waits that long.
+  if (answer?.delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, answer.delay);
+  return { stdout: "", stderr: "", ...(answer ?? { status: 0, stdout: JSON.stringify({ lines: [[{ text: "[A]", style: "node" }]], styles: {} }) }) };
+};
+const spawning = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "node:child_process") return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent("export const spawnSync = (...args) => globalThis.spawnStub(...args);")}` };
+    return next(specifier, context);
+  },
+});
+const { documentLines: withStub } = await import("../pi/mermaid-render/document.ts?spawn-stub");
+spawning.deregister();
+const fence = (source: string) => `\`\`\`mermaid\n${source}\n\`\`\``;
+const timedOut = () => Object.assign(new Error("spawnSync python3 ETIMEDOUT"), { code: "ETIMEDOUT" });
+const missing = () => Object.assign(new Error("spawnSync python3 ENOENT"), { code: "ENOENT" });
+
+test("drawer: a run that takes the time of the draw stops it: no second interpreter, and the fence shows", () => {
+  spawn.calls = [];
+  spawn.answers = [{ status: null, error: timedOut() }];
+  const { own, markdowns } = kit();
+  withStub(fence("flowchart TD\n slow"), 40, own);
+  assert.deepEqual(spawn.calls.map(({ python }) => python), ["python3"]);
+  assert.ok(spawn.calls[0]!.timeout > 9_000 && spawn.calls[0]!.timeout <= 10_000);
+  assert.deepEqual(markdowns, [fence("flowchart TD\n slow")]);
+});
+
+test("drawer: without python3 the drawer runs python, in the rest of the same time", () => {
+  spawn.calls = [];
+  spawn.answers = [{ status: null, error: missing(), delay: 300 }];
+  const lines = withStub(fence("flowchart TD\n other"), 40, kit().own);
+  assert.deepEqual(spawn.calls.map(({ python }) => python), ["python3", "python"]);
+  assert.ok(spawn.calls[1]!.timeout <= spawn.calls[0]!.timeout - 300, JSON.stringify(spawn.calls));
+  assert.deepEqual(lines, ["[A]"]);
+});
+
+test("drawer: the drawer keeps the last 128 drawings: a kept drawing runs no script, the oldest runs it again", () => {
+  spawn.answers = [];
+  const draw = (nth: number) => withStub(fence(`flowchart TD\n kept${nth}`), 40, kit().own);
+  for (let nth = 0; nth <= 128; nth++) draw(nth);
+  spawn.calls = [];
+  draw(128);
+  draw(1);
+  assert.equal(spawn.calls.length, 0);
+  draw(0);
+  assert.equal(spawn.calls.length, 1);
 });
 
 // The pi-tui and the pi-coding-agent of the installed Pi, when this machine has one: the release that the Pi launcher
@@ -243,10 +316,27 @@ test("with the installed Pi, each line of a document with Burmese text, a table 
   });
   const { drawDocument: withPi } = await import("../pi/mermaid-render/index.ts?installed-pi");
   const { initTheme } = await import(url("pi-coding-agent"));
-  const { visibleWidth } = await import(url("pi-tui"));
+  const { theme } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme", "theme.js")).href);
+  const { getOsc8LinkAtColumn, resetCapabilitiesCache, setCapabilities, stripTerminalSequences, visibleWidth } = await import(url("pi-tui"));
   real.deregister();
   initTheme("dark");
-  const theme = { style: (text: string) => `\x1b[1m${text}\x1b[22m` };
+  setCapabilities({ images: null, trueColor: true, hyperlinks: true });
+  // An emoji whose inline code mark is between its two code points ends a line of 88 columns.
+  for (const line of withPi("x".repeat(87) + "`❤`\uFE0F", 88, theme)) assert.ok(visibleWidth(line) <= 88, line);
+  // A link that breaks in a cell ends in that cell: the next cell has no link and no style of the link.
+  const linked = "| Reference | Status |\n|-|-|\n| [Import and export instructions](https://example.com/docs) | Pending |";
+  for (const columns of [40, 60]) {
+    const row = withPi(linked, columns, theme).find((line: string) => stripTerminalSequences(line).includes("Pending")) as string;
+    const at = stripTerminalSequences(row).indexOf("Pending");
+    assert.equal(getOsc8LinkAtColumn(row, at), undefined, `${columns}: ${JSON.stringify(row)}`);
+    assert.ok(getOsc8LinkAtColumn(row, 3), `${columns}`);
+  }
+  // The Markdown of Pi breaks the fence of a diagram that Pi measures wider than the width: the last label shows.
+  const burmese = "```mermaid\nflowchart LR\n A[မြန်မာနိုင်ငံ] --> B[မြန်မာစာ] --> C[စာရင်း] --> D[Archive] --> E[Done]\n```";
+  const fenceLines = withPi(burmese, 56, theme).map((line: string) => stripTerminalSequences(line).trim());
+  assert.ok(fenceLines.join("").includes("E[Done]"), fenceLines.join("\n"));
+  assert.ok(withPi(burmese, 80, theme).some((line: string) => /│ +Done +│/.test(stripTerminalSequences(line))));
+  resetCapabilitiesCache();
   const text = [
     "# မြန်မာ စာရင်း and a long heading that needs more than one line",
     "မြန်မာ language support and testing for labels in the plan table and dialog. 한국어 텍스트.",

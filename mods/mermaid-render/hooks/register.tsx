@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, Register } from 'claude-code'
-import { errorLine, headingLook, headingTextOf, linesOf, partsOf, ruleOf, runsOf } from './model'
-import type { Chunk, Drawing, Part, Styles } from './model'
+import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf } from './model'
+import type { Chunk, Drawing, Part, Styles, TableLine } from './model'
 
 // The drawing of `source` in `columns` columns, from the bundled renderer. Undefined when no Python 3.9 or later
 // runs the script, or the script fails: the source then shows.
@@ -126,12 +126,10 @@ export const register: Register = on => {
     const { Box, Markdown, Text } = $.ui.resolve(e)
     const { text, columns, id = '' } = e.props
     if (e.surface !== 'terminal') return <Markdown text={text} />
-    const table = ({ names, rows, widths }: Extract<Part, { names: string[] }>, key: string) => {
+    const table = (part: Extract<Part, { names: string[] }>, key: string) => {
       // Each border is a column of `│` between the cells, as tall as the tallest cell of the row. The mod breaks
       // each line itself, so it knows the height. Claude Code draws at most 100,000 characters of text in a pane.
-      const row = (cells: string[], key: string, isHead: boolean) => {
-        const lines = widths.map((width, at) => linesOf(cells[at] ?? '', width))
-        const height = Math.max(...lines.map(cell => cell.length))
+      const row = ({ cells, height }: Extract<TableLine, { cells: string[] }>, key: string) => {
         const border = (at: number) => (
           <Box key={`b${at}`} width={1} flexShrink={0}>
             <Text>{Array(height).fill('│').join('\n')}</Text>
@@ -139,31 +137,23 @@ export const register: Register = on => {
         )
         return (
           <Box key={key}>
-            {lines.flatMap((cell, at) => {
-              const shown = cell.join('\n')
-              return [
-                border(at),
-                <Box key={String(at)} width={(widths[at] as number) + 2} paddingX={1} flexShrink={0}>
-                  <Markdown text={isHead && shown ? `**${shown}**` : shown} />
-                </Box>,
-              ]
-            })}
-            {border(widths.length)}
+            {cells.flatMap((text, at) => [
+              border(at),
+              <Box key={String(at)} width={(part.widths[at] as number) + 2} paddingX={1} flexShrink={0}>
+                <Markdown text={text} />
+              </Box>,
+            ])}
+            {border(part.widths.length)}
           </Box>
         )
       }
       return (
         <Box key={key} flexDirection="column">
-          <Text>{ruleOf(widths, '┌─┬┐')}</Text>
-          {row(names, 'head', true)}
-          <Text>{rows.length ? ruleOf(widths, '╞═╪╡') : ruleOf(widths, '└─┴┘')}</Text>
-          {rows.flatMap((cells, nth) => [
-            row(cells, `r${nth}`, false),
-            <Text key={`l${nth}`}>{ruleOf(widths, nth < rows.length - 1 ? '├─┼┤' : '└─┴┘')}</Text>,
-          ])}
+          {tableLinesOf(part).map((line, at) => ('rule' in line ? <Text key={`l${at}`}>{line.rule}</Text> : row(line, `r${at}`)))}
         </Box>
       )
     }
+
     const parts = await Promise.all(partsOf(text, columns).map(async (part, at) => {
       if ('level' in part) {
         // The heading has the look of its level (`headingLook`) and shows its text with no inline marks.

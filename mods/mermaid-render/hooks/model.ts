@@ -18,7 +18,7 @@ export function errorLine(text: string) {
 }
 
 // The theme colors of the roles of termaid. The look follows the theme of the person.
-export const ROLES: Record<string, Look> = {
+const ROLES: Record<string, Look> = {
   node: { color: 'suggestion' },
   label: { bold: true },
   bold_label: { bold: true },
@@ -30,16 +30,16 @@ export const ROLES: Record<string, Look> = {
   subgraph_label: { color: 'remember', bold: true },
 }
 // The colors of the sections of a chart (gantt, pie, kanban, xychart and others), in turn.
-export const SECTIONS = ['suggestion', 'claude', 'success', 'warning', 'remember', 'merged']
+const SECTIONS = ['suggestion', 'claude', 'success', 'warning', 'remember', 'merged']
 // The heavy lines of a `==>` edge: the main path of a diagram.
-export const HEAVY = /^[━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+$/
+const HEAVY = /^[━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+$/
 // The arrowheads and ends of a link. termaid gives them the key of a link that the diagram styles.
-export const HEADS = /^[►◄▼▲○×]+$/
+const HEADS = /^[►◄▼▲○×]+$/
 // The runs of a link: heavy lines, heads, and the other characters.
-export const LINK_RUNS = /([━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+|[►◄▼▲○×]+)/
+const LINK_RUNS = /([━┃┏┓┗┛┣┫┳┻╋┍┑┕┙┝┥┯┷┿]+|[►◄▼▲○×]+)/
 
 // The role under a key that the diagram styles: a class or a style of a node, of a subgraph, or of a link.
-export function roleOf(key: string) {
+function roleOf(key: string) {
   const isText = key.endsWith(':text')
   if (key.startsWith('subgraphstyle:')) return isText ? 'subgraph_label' : 'subgraph'
   if (key.startsWith('class:') || key.startsWith('nodestyle:')) return isText ? 'label' : 'node'
@@ -48,7 +48,7 @@ export function roleOf(key: string) {
 }
 
 // The look of a style key: the colors that the diagram sets, else the theme color of its role.
-export function lookOf(key: string, styles: Styles): Look {
+function lookOf(key: string, styles: Styles): Look {
   const section = /^section(fg)?:(\d+)/.exec(key)
   if (section) return { color: SECTIONS[Number(section[2]) % SECTIONS.length] as string, ...(key.endsWith(':deep') ? { dimColor: true } : {}) }
   const role = ROLES[roleOf(key)] ?? {}
@@ -73,23 +73,23 @@ export function runsOf(chunk: Chunk, styles: Styles): [string, Look][] {
 
 // A fence is 3 or more backticks or tildes after any indent. It closes only at a line of any indent, then only the
 // character of the fence, at least as many as the fence has, then only blank characters.
-export const fence = /^\s*(`{3,}|~{3,})/
+const fence = /^\s*(`{3,}|~{3,})/
 // A heading: at most 3 spaces, 1 to 6 `#`, then a space or the end of the line.
-export const heading = /^ {0,3}(#{1,6})(?: (.*))?$/
-export const delimiterRow = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
+const heading = /^ {0,3}(#{1,6})(?: (.*))?$/
+const delimiterRow = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
 
 // The cells of a table row. A pipe after a backslash is text of the cell.
-export function cellsOf(row: string) {
+function cellsOf(row: string) {
   const inner = row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
   return inner.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'))
 }
 
 // A mark of bold text, inline code or a link, or one character that shows.
-export type Token = { mark: string; opens: boolean } | { char: string }
+type Token = { mark: string; opens: boolean } | { char: string }
 
 // A backtick or `**` with no partner, and `[` with no target, are text.
 // A URL that Claude Code links by itself becomes a link, so that each of its lines keeps the full target.
-export function tokensOf(cell: string) {
+function tokensOf(cell: string) {
   const tokens: Token[] = []
   let code = false
   let bold = false
@@ -114,7 +114,7 @@ export function tokensOf(cell: string) {
 
 // The URL that Claude Code links at `at`, seen live: `<https://…>`, or `http://`, `https://` or `www.` up to a space,
 // with no punctuation at its end and no `)` that has no `(`.
-export function urlAt(cell: string, at: number) {
+function urlAt(cell: string, at: number) {
   const auto = /<(https?:\/\/[^\s<>]+)>/y.exec(cell.slice(at))
   if (auto) return { shown: auto[1] as string, target: auto[1] as string, length: auto[0].length }
   let url = /(?:https?:\/\/|www\.)[^\s<`]+/y.exec(cell.slice(at))?.[0] ?? ''
@@ -143,13 +143,13 @@ export function headingTextOf(title: string) {
 }
 
 // The characters that show, with no marks.
-export function shownOf(cell: string) {
+function shownOf(cell: string) {
   return tokensOf(cell).flatMap(token => ('char' in token ? [token.char] : []))
 }
 
 // The lines of the shown characters at `width`, as [start, end) places. A word longer than
 // `width` breaks after the last `/`, `-`, `.` or `_` that fits, else at the edge.
-export function spansOf(chars: string[], width: number) {
+function spansOf(chars: string[], width: number) {
   const spans: [number, number][] = []
   for (let start = 0; start < chars.length;) {
     if (chars[start] === ' ') {
@@ -182,7 +182,7 @@ export function spansOf(chars: string[], width: number) {
 
 // A cell holds text only. A line of its Markdown that would start a list, a heading or a quote starts with
 // a zero-width space. A backslash before the dot of a number shows when the Markdown has no other mark.
-export function textOf(line: string) {
+function textOf(line: string) {
   return line.replace(/^(?=[-+*](?: |$)|\d+[.)](?: |$)|#{1,6}(?: |$)|>)/, '\u200b')
 }
 
@@ -190,7 +190,7 @@ export function textOf(line: string) {
 // word that fills the cell on a line of its own. So the mod breaks each line itself, with a newline.
 // A mark that opens goes to the next line and a mark that closes stays. A line of code closes and
 // opens again, because Markdown makes a newline in code a space.
-export function linesOf(cell: string, width: number) {
+function linesOf(cell: string, width: number) {
   const spans = spansOf(shownOf(cell), width)
   if (spans.length < 2) return [textOf(cell)]
   const lines: string[] = []
@@ -219,7 +219,7 @@ export function linesOf(cell: string, width: number) {
   return lines.map(textOf)
 }
 
-export const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
+const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 
 // The text width of each column, or undefined when the table cannot fit in `columns`.
 // A column takes 3 more columns for its border and spaces, and the table 1 more for its last border.
@@ -227,7 +227,7 @@ export const total = (values: number[]) => values.reduce((sum, value) => sum + v
 // its least width: its longest word, at most 8 and at least 3. A column whose longest word is cut then
 // grows to that word, up to an equal part of the room. The room that is left goes to the columns in
 // proportion to how much each still lacks for its longest cell, the remainder from the left.
-export function widthsOf(names: string[], rows: string[][], columns: number) {
+function widthsOf(names: string[], rows: string[][], columns: number) {
   const shown = [names, ...rows].map(row => names.map((_, at) => shownOf(row[at] ?? '').join('')))
   const longest = (at: number, parts: (cell: string) => string[]) =>
     Math.max(0, ...shown.flatMap(row => parts(row[at] as string).map(part => [...part].length)))
@@ -258,7 +258,7 @@ export type Part =
   | { source: string; indent: number; fenced: string }
 
 // A fence whose info string starts with the word `mermaid`, and its indent.
-export const mermaidFence = /^([ \t]*)(?:`{3,}|~{3,})[ \t]*mermaid\b/i
+const mermaidFence = /^([ \t]*)(?:`{3,}|~{3,})[ \t]*mermaid\b/i
 
 // The text parts, the tables and the headings of a document. Claude Code draws a table for the width of the
 // terminal, also in a pane that is narrower, so the mod draws each table that fits in `columns`.
@@ -343,7 +343,7 @@ export function partsOf(text: string, columns: number) {
 }
 
 // A rule across the table: `marks` is the left end, the line, the cross and the right end, as `├─┼┤`.
-export function ruleOf(widths: number[], marks: string) {
+function ruleOf(widths: number[], marks: string) {
   const [left, line, cross, right] = [...marks] as [string, string, string, string]
   return left + widths.map(width => line.repeat(width + 2)).join(cross) + right
 }
@@ -352,4 +352,25 @@ export function ruleOf(widths: number[], marks: string) {
 // level 3 bold, levels 4 to 6 bold and dim.
 export function headingLook(level: number) {
   return { bold: true, underline: level === 1, color: level <= 2 ? 'suggestion' : undefined, dimColor: level >= 4 }
+}
+
+// A line of a table: a rule, or a row with the Markdown of each cell for the width of its column and the count of the
+// lines of its tallest cell.
+export type TableLine = { rule: string } | { cells: string[]; height: number }
+
+// The lines of a table from the top. The head has a top rule, its cells in bold, and then a double rule, or the bottom
+// rule when the table has no body row. Each body row has a rule below it, and the last row the bottom rule. The cells
+// have the lines of `linesOf`.
+export function tableLinesOf({ names, rows, widths }: Extract<Part, { names: string[] }>): TableLine[] {
+  const row = (cells: string[], isHead: boolean) => {
+    const lines = widths.map((width, at) => linesOf(cells[at] ?? '', width))
+    const text = lines.map(cell => cell.join('\n')).map(shown => (isHead && shown ? `**${shown}**` : shown))
+    return { cells: text, height: Math.max(...lines.map(cell => cell.length)) }
+  }
+  return [
+    { rule: ruleOf(widths, '┌─┬┐') },
+    row(names, true),
+    { rule: rows.length ? ruleOf(widths, '╞═╪╡') : ruleOf(widths, '└─┴┘') },
+    ...rows.flatMap((cells, nth) => [row(cells, false), { rule: ruleOf(widths, nth < rows.length - 1 ? '├─┼┤' : '└─┴┘') }]),
+  ]
 }
