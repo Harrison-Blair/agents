@@ -4,10 +4,13 @@
 import { readFile } from "node:fs/promises";
 import {
   closedIn,
+  documentFactsOf,
+  isTabShape,
   isTargetOf,
   lastTopOf,
   movedIn,
   movedTop,
+  placeTargetOf,
   renamedIn,
   restoredIn,
   screenOf,
@@ -17,7 +20,6 @@ import {
   type Target,
   type TargetEvent,
   targetAfter,
-  targetOf,
 } from "../../mods/sidecar/hooks/helpers.ts";
 import { codeLinesOf, documentParts, type Row } from "../../mods/sidecar/hooks/list.ts";
 import { placeErrorOf, placeWords } from "../../mods/sidecar/hooks/replies.ts";
@@ -31,18 +33,9 @@ export type KeptDocs = { tabs: Doc[]; shown: string };
 // A place of a call: a heading or a line.
 export type Place = { heading: string } | { line: number };
 
-// The sections of a text, with the fence rule of list.ts.
-function sectionsOfText(text: string) {
-  const lines = text.split(/\r?\n/);
-  return { lines, sections: sectionsOf(lines, codeLinesOf(lines)) };
-}
-
 // The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
 export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
-  return placeErrorOf(input, () => {
-    const { lines, sections } = sectionsOfText(text);
-    return { lineCount: lines.length, headings: sections.map((one) => one.heading) };
-  });
+  return placeErrorOf(input, () => documentFactsOf(text, codeLinesOf));
 }
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
@@ -62,28 +55,31 @@ export class Docs {
   target: Target = { path: "", line: 0, text: "", call: 0 };
   // A press on a task list covers the document in view. A show or a press on a document ends it.
   covered = false;
-  // The first row in view of each document after a scroll by the person.
-  private tops = new Map<string, number>();
+  // The first row in view of the document in view: the row of the last draw, after each scroll of the person. The band
+  // shows one document, and a change of the tab puts the document at its top.
+  private row = 0;
   private measure: Measure | undefined;
 
   keep(): KeptDocs {
     return { tabs: this.tabs, shown: this.shown };
   }
 
-  // The tabs of a resumed session: the kept tabs whose file can be read, and the tab in view or its neighbor.
+  // The tabs of a resumed session: the kept tabs whose file can be read, and the tab in view or its neighbor. The entries
+  // are in the session file, and a person can edit that file: only an entry with the shape of a tab counts.
   async restore(kept: KeptDocs | undefined) {
-    const tabs = kept?.tabs ?? [];
+    const tabs = Array.isArray(kept?.tabs) ? kept.tabs.filter((one) => isTabShape(one)) : [];
+    const shown = typeof kept?.shown === "string" ? kept.shown : "";
     const texts: Record<string, string> = {};
     for (const one of tabs) {
       const text = await readFile(one.path, "utf8").catch(() => undefined);
       if (text !== undefined) texts[one.path] = text;
     }
-    const after = restoredIn(tabs, tabs.filter((one) => texts[one.path] !== undefined), kept?.shown ?? "");
+    const after = restoredIn(tabs, tabs.filter((one) => texts[one.path] !== undefined), shown);
     this.tabs = after.list;
     this.shown = after.shown;
     this.texts = texts;
     this.target = targetAfter(this.target, { kind: "end" });
-    this.tops.clear();
+    this.row = 0;
     this.measure = undefined;
     // The document in view of the kept tabs is in view, also after a press on a task list.
     this.covered = false;
@@ -99,10 +95,9 @@ export class Docs {
       this.change({ kind: "end" });
       return "";
     }
-    const { sections } = sectionsOfText(text);
-    const one = sections[targetOf(sections, place)] as { start: number; heading?: string };
-    this.change({ kind: "place", path, line: one.start, text });
-    return placeWords(one);
+    const { event, section } = placeTargetOf(path, text, place, codeLinesOf);
+    this.change(event);
+    return placeWords(section);
   }
 
   // A show: the tab of `doc.path` gets the title of `doc`, or a new tab comes at the right end, at its top. The document
@@ -126,7 +121,7 @@ export class Docs {
     this.change({ kind: "select", path, wasTarget: this.target.path === path, shown: this.shown });
     this.shown = path;
     this.covered = false;
-    this.tops.delete(path);
+    this.row = 0;
   }
 
   // A press on a tab: the document comes into view at its top.
@@ -135,23 +130,29 @@ export class Docs {
     this.select(path);
   }
 
-  // A close of a tab: the tab in view goes to its neighbor. In the band, each close ends the kept target.
+  // A close of a tab: the tab in view goes to its neighbor. In the band, each close ends the kept target, and the band goes
+  // to its top, as in Claude Code.
   close(path: string) {
     const after = closedIn(this.tabs, this.shown, path);
     this.tabs = after.list;
-    if (after.shown !== this.shown) this.tops.delete(after.shown);
     this.shown = after.shown;
     delete this.texts[path];
-    this.tops.delete(path);
+    this.row = 0;
     this.change({ kind: "close", isInBand: true });
+  }
+
+  // Whether the tab of `path` is open.
+  has(path: string) {
+    return this.tabs.some((one) => one.path === path);
   }
 
   rename(path: string, title: string) {
     this.tabs = renamedIn(this.tabs, path, title);
   }
 
+  // A tab that closed during the call does not move.
   move(path: string, position: number) {
-    this.tabs = movedIn(this.tabs, path, position - 1, () => true);
+    this.tabs = movedIn(this.tabs, path, position - 1, (at) => at >= 0);
   }
 
   // Read the file of each tab. A file that changed gets its new text, and its kept target ends. A file that cannot be
@@ -168,12 +169,13 @@ export class Docs {
     return isChanged;
   }
 
-  // A scroll of `by` rows of the document in view by the person. The kept target ends. It gives whether the view moved.
+  // A scroll of `by` rows of the document in view by the person. The kept target ends. The bounds of the last draw apply
+  // to each scroll, so the scrolls before a draw add up. It gives whether the band took the scroll.
   scroll(by: number) {
     const measure = this.measure;
     if (!measure || measure.path !== this.shown) return false;
     this.change({ kind: "end" });
-    this.tops.set(this.shown, movedTop(measure.top, measure.contentRows, measure.rows, by));
+    this.row = movedTop(this.row, measure.contentRows, measure.rows, by);
     return true;
   }
 
@@ -197,24 +199,28 @@ export class Docs {
     const path = this.shown;
     const doc = this.tabs.find((one) => one.path === path);
     const text = this.texts[path];
-    if (!doc || text === undefined || rows < 1) {
+    if (!doc || text === undefined || rows < 1 || width < 1) {
       this.measure = undefined;
       return [];
     }
-    // The document has 1 empty column on each side, as in Claude Code.
-    const inner = Math.max(1, width - 2);
+    // The document has 1 empty column on each side, as in Claude Code. A band of less than 3 columns has no room for the
+    // two columns: the document takes each column.
+    const margin = width >= 3 ? " " : "";
+    const inner = width - 2 * margin.length;
     const parts = documentParts(doc.title, text, sectionsOf);
     const drawn = parts.map((part) => (part.kind === "table" ? drawer.table(part.rows, inner) : drawer.text(part.text, inner)));
     const gaps = parts.map((part) => part.gap);
     const starts = startsOf(gaps, drawn.map((one) => one.length)) as number[];
     const contentRows = (starts.at(-1) ?? 0) + (drawn.at(-1)?.length ?? 0);
     const last = lastTopOf(contentRows, rows);
-    let top = Math.min(this.tops.get(path) ?? 0, last);
+    let top = Math.min(this.row, last);
     if (isTargetOf(this.target, path, text)) {
       const at = parts.findIndex((part) => part.kind === "text" && part.line === this.target.line);
       const part = parts[at];
       top = part && part.kind === "text" && part.heading !== undefined ? Math.min(starts[at] as number, last) : 0;
     }
+    // A change of the text ends the target: the view then stays at the row of this draw.
+    this.row = top;
     this.measure = {
       path,
       parts: parts.map((part, at) => ({ gap: part.gap, rows: (drawn[at] as string[]).length, ...(part.kind === "text" && part.heading !== undefined ? { heading: part.heading } : {}) })),
@@ -227,6 +233,6 @@ export class Docs {
       for (let gap = 0; gap < (gaps[at] as number); gap++) all.push("");
       all.push(...lines);
     });
-    return all.slice(top, top + rows).map((line) => ` ${fill(line, inner)} `);
+    return all.slice(top, top + rows).map((line) => margin + fill(line, inner) + margin);
   }
 }

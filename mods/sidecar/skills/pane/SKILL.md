@@ -90,10 +90,10 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 ## Pi
 
 - Pi has no pane. The band above the prompt shows the documents. The documents are tabs in the top line, before the task lists.
-- `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code, and give the same replies. The actions `open_pane` and `close_pane` change nothing.
-- Put a new document in the folder from the description of `sidecar_show`.
+- `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code. The replies are the same, except the reply of `list` and of the pane actions. The actions `open_pane` and `close_pane` change nothing.
+- Put a new document in the document folder that the system prompt gives.
 - A place puts the target heading at the first row of the document. The top line of the band stays above it.
-- After a draw, the action `list` gives the headings on the screen and the cuts, as the pane does. Before the first draw, `list` says that the part on the screen is not known.
+- After a draw, the action `list` gives the headings on the screen and the cuts, as the pane does. Before the first draw, `list` says that the part on the screen is not known. When USER cannot see the document, `list` gives no tab in view and no headings.
 - USER scrolls the document with Shift+PageUp and Shift+PageDown. In fullscreen mode, the mouse wheel over the band also scrolls it.
 - Alt+[ and Alt+] show the tab before or after the tab in view.
 - In fullscreen mode, a click on ✕ closes the document in view, and a click on a tab shows that document.

@@ -15,6 +15,7 @@ import { BAND_COMMAND, isPlan, planTasks } from "../../mods/sidecar/hooks/list.t
 import {
   bandNote,
   closeReply,
+  PI_FACTS,
   type Input,
   listReply,
   moveReply,
@@ -27,12 +28,13 @@ import {
   showInputError,
   showReply,
   showTextError,
-  TABS_DESCRIPTION,
   TABS_SCHEMA,
+  tabsDescription,
   tabsErrorOf,
   tasksNote,
   toolError,
   viewChangedError,
+  viewGoneReply,
   viewReply,
 } from "../../mods/sidecar/hooks/replies.ts";
 import { drawDocument } from "../mermaid-render/index.ts";
@@ -111,8 +113,9 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("resources_discover", () => ({ skillPaths: [TASKS_SKILL, PANE_SKILL] }));
 
-  // The documents of the project go in the document folder below the Pi agent folder.
-  const documentFolder = join(getAgentDir(), "sidecar", projectKeyOf(process.cwd()), "documents");
+  // The documents of the project go in the document folder below the Pi agent folder, beside the band folders of the
+  // project. The project is the directory of the session. The system prompt gives the folder.
+  let documentFolder = "";
   const fail = (text: string): never => {
     throw new Error(text);
   };
@@ -122,8 +125,10 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "sidecar_show",
     label: "Sidecar show",
-    description: showDescription(documentFolder, "pane"),
+    description: showDescription("the document folder that the system prompt gives", "pane", PI_FACTS),
     parameters: SHOW_SCHEMA as never,
+    // The tools share the tabs: each call runs after the call before it, also in one message of the model.
+    executionMode: "sequential",
     prepareArguments(args) {
       const input = (args ?? {}) as Record<string, unknown>;
       const wrong = showInputError(input.path, input.title, isOneLine, isDocument);
@@ -152,26 +157,35 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  // The check of an input of `tabs` on the tabs of now. An error changes nothing.
+  const checkTabs = (input: Record<string, unknown>) => {
+    const wrong = tabsErrorOf(input, band.docs.tabs, isOneLine, (path) => placeError(textOf(path) ?? band.docs.texts[path] ?? "", input));
+    if (wrong) fail(toolError(wrong));
+  };
+
   pi.registerTool({
     name: "sidecar_tabs",
     label: "Sidecar tabs",
-    description: TABS_DESCRIPTION,
+    description: tabsDescription(PI_FACTS),
     parameters: TABS_SCHEMA as never,
+    executionMode: "sequential",
     prepareArguments(args) {
-      const input = (args ?? {}) as Record<string, unknown>;
-      const wrong = tabsErrorOf(input, band.docs.tabs, isOneLine, (path) => placeError(textOf(path) ?? band.docs.texts[path] ?? "", input));
-      if (wrong) fail(toolError(wrong));
+      checkTabs((args ?? {}) as Record<string, unknown>);
       return args as never;
     },
     async execute(_id, params) {
       const input = params as unknown as Input;
+      // The person can close or move a tab between the check and the run: the check runs again on the tabs of now.
+      checkTabs(input as unknown as Record<string, unknown>);
       const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
       const { docs } = band;
       switch (input.action) {
         case "list": {
           const state = bandState();
           if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
-          return reply(listReply(docs.tabs, docs.shown, { where: "band", band: state, screen: screenNote(docs.screen(), "band") }));
+          // The person sees no document with no screen, with a hidden band, or with no room for the band.
+          const isSeen = state.isInteractive && !state.isHidden && !state.isTooShort;
+          return reply(listReply(docs.tabs, docs.shown, { where: "band", band: state, screen: isSeen ? screenNote(docs.screen(), "band") : null }));
         }
         case "close":
           docs.close(input.path);
@@ -188,6 +202,8 @@ export default function (pi: ExtensionAPI) {
         case "view": {
           // The file can change between the check of the place and this read.
           const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
+          // The person can close the tab during the read.
+          if (!docs.has(input.path)) return reply(viewGoneReply(input.path));
           const place = placeIn(input) as Place | undefined;
           const wrong = place ? placeError(text, input) : "";
           docs.texts[input.path] = text;
@@ -220,6 +236,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_start", async (_event, ctx) => {
+    documentFolder = join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "documents");
     const sessionFile = ctx.sessionManager.getSessionFile();
     band = new Band(sessionFile ? bandFolderOf(getAgentDir(), ctx.cwd, ctx.sessionManager.getSessionId()) : "");
     const kept = keptBands.get(band.folder);
@@ -297,10 +314,12 @@ export default function (pi: ExtensionAPI) {
     stopInput = undefined;
   });
 
-  // The band folder goes to the agent in a section of the system prompt. The skill `tasks` gives the form of a list.
+  // The document folder and the band folder go to the agent in a section of the system prompt. The skills `pane` and
+  // `tasks` give the rules.
   pi.on("before_agent_start", (event) => {
-    if (band.folder === "") return;
-    event.systemPromptOptions.sections.sidecar = `The band folder of this session: ${band.folder}. Each Markdown file in it is a task list that the band above the prompt shows. The skill \`tasks\` gives the form of a list.`;
+    const documents = `The document folder of this project: ${documentFolder}. Put a new document for the tool \`sidecar_show\` in it.`;
+    const lists = `The band folder of this session: ${band.folder}. Each Markdown file in it is a task list that the band above the prompt shows. The skill \`tasks\` gives the form of a list.`;
+    event.systemPromptOptions.sections.sidecar = band.folder === "" ? documents : `${documents} ${lists}`;
   });
 
   // /band hides the band, or shows it again. Only the person sees the line.

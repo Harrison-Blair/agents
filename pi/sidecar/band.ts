@@ -158,7 +158,7 @@ export class Band {
     return this.hidden === null && (this.lists.length > 0 || this.docs.tabs.length > 0);
   }
 
-  // Whether the band had a document in view and no row for it at its last draw.
+  // Whether the band had no row for a document at its last draw.
   isTooShort = false;
 
   // Read the lists and keep the view. It gives whether the band changed. While the band is hidden, a new list shows it.
@@ -173,6 +173,8 @@ export class Band {
     this.view = view;
     if (this.hidden !== null) this.hidden = hideAfterRead(this.hidden, found.map((one) => one.path));
     this.lists = found;
+    // With no task list, no list covers the document: a new list does not take the view.
+    if (found.length === 0) this.docs.covered = false;
     return isText || JSON.stringify([this.lists, this.view, this.hidden]) !== before;
   }
 
@@ -206,22 +208,26 @@ export class Band {
     const plain = this.docs.tabs.length;
     const next = firstOf(index + by, plain + this.lists.length, 1);
     // At the first or the last name, the key changes nothing: the document or the list keeps its scroll.
-    if (next !== index) this.pressName(next);
+    if (next !== index) {
+      if (next < plain) this.pressDocument((this.docs.tabs[next] as { path: string }).path);
+      else this.pressList((this.lists[next - plain] as List).path);
+    }
     return true;
   }
 
-  // A press on the name `at` of the top line: a document comes into view at its top, or a task list comes into view.
-  // With documents, a task list covers the document in view.
-  private pressName(at: number) {
-    const plain = this.docs.tabs.length;
-    if (at < plain) {
-      this.docs.press((this.docs.tabs[at] as { path: string }).path);
-      return;
-    }
-    const list = this.lists[at - plain];
-    if (!list) return;
-    this.select(list.path);
-    if (plain > 0) this.docs.covered = true;
+  // A press on the tab of a document: the document comes into view at its top. A press on the document in view, or on a
+  // tab that closed, changes nothing.
+  private pressDocument(path: string) {
+    if (!this.docs.has(path) || (path === this.docs.shown && !this.docs.covered)) return;
+    this.docs.press(path);
+  }
+
+  // A press on the tab of a task list: the list comes into view. With documents, the list covers the document in view. A
+  // list that a read removed changes nothing.
+  private pressList(path: string) {
+    if (!this.lists.some((one) => one.path === path)) return;
+    this.select(path);
+    if (this.docs.tabs.length > 0) this.docs.covered = true;
   }
 
   // A scroll of `by` rows, within the rows of the document or the list in view and the body of the last draw.
@@ -267,7 +273,7 @@ export class Band {
     this.targets = [];
     const body = rows - 2;
     const view = this.shownView();
-    this.isTooShort = this.isShown() && view.isDocument && body < 1;
+    this.isTooShort = body < 1;
     this.isDrawn = this.isShown() && body >= 1;
     if (!this.isDrawn) return [];
     const bottom = paintOf(fit([[`╰${"─".repeat(Math.max(0, width - 2))}╯`, style.frame]], width, style.widthOf));
@@ -315,21 +321,17 @@ export class Band {
     const plain = docs.length;
     const names = [...docs.map((one) => one.title), ...this.lists.map(labelOf)];
     const cells = topCellsOf(names, plain, index, width, this.lists.length > 0 ? { isExpanded: this.isExpanded } : undefined);
-    const isDocument = index < plain;
     const cellText = (cell: (typeof cells)[number]) =>
       cell.kind === "frame" ? cell.text : cell.kind === "close" ? " ✕" : cell.kind === "name" || cell.kind === "more" || cell.kind === "control" ? cell.label : "";
-    // A press on the document in view changes nothing.
-    const pressOf = (at: number) => (at === index && isDocument ? () => {} : () => this.pressName(at));
     const fill = Math.max(0, width - cells.reduce((sum, cell) => sum + widthOf(cellText(cell)), 0));
     const pieces: Piece[] = cells.map((cell) => {
       const text = cell.kind === "fill" ? "─".repeat(fill) : cellText(cell);
       if (cell.kind === "name" || cell.kind === "more") {
-        // The press keeps the path of the name that the band drew: a read can change the lists before the click.
-        const path = cell.at < plain ? (docs[cell.at] as { path: string }).path : (this.lists[cell.at - plain] as List).path;
-        const press = cell.at < plain ? pressOf(cell.at) : () => {
-          const at = this.lists.findIndex((one) => one.path === path);
-          if (at >= 0) this.pressName(plain + at);
-        };
+        // The press keeps the path and the kind of the name that the band drew: a read or a call can change the tabs and the
+        // lists before the click.
+        const isDocument = cell.at < plain;
+        const path = isDocument ? (docs[cell.at] as { path: string }).path : (this.lists[cell.at - plain] as List).path;
+        const press = isDocument ? () => this.pressDocument(path) : () => this.pressList(path);
         return [text, cell.kind === "name" && cell.isView ? style.bold : style.dim, press];
       }
       if (cell.kind === "close") {

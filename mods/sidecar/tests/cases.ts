@@ -339,11 +339,18 @@ export const CASES: Case[] = [
     after: { ...same([notes]), pane: 'waiting' },
   },
   {
-    name: 'open_pane and close_pane say that the band shows the documents (Pi)',
+    name: 'open_pane says that the band shows the documents and changes nothing (Pi)',
     where: 'band', harness: 'pi', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'open_pane' } },
     reply: { result: 'This harness has no pane: the band above the prompt shows the documents. The tabs stay.' },
     after: same([notes]),
+  },
+  {
+    name: 'close_pane says that the band shows the documents and changes nothing (Pi)',
+    where: 'band', harness: 'pi', files: FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'close_pane' } },
+    reply: { result: 'This harness has no pane: the band above the prompt shows the documents. The tabs stay.' },
+    after: same([notes, other]),
   },
   // tabs: each wrong input is refused, and the tabs stay.
   {
