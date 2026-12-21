@@ -120,8 +120,8 @@ export function sectionOf(text: string): { start: number; end: number } | undefi
 }
 
 // The parts of a plan at its `## Tasks` section: the text up to the line `## Tasks` and with it, the rows of the task
-// lines of the section, the other lines of the section in their order, and the text after the section. A task line in a
-// code block is no row. A plan with no section has no parts.
+// lines of the section, the other lines of the section in their order with the index of each in the lines of the plan,
+// the text after the section, and the index of its first line. A task line in a code block is no row. A plan with no section has no parts.
 export function planParts(text: string) {
   const section = sectionOf(text)
   if (!section) return undefined
@@ -129,16 +129,22 @@ export function planParts(text: string) {
   const isCode = codeLinesOf(lines)
   const rows: Row[] = []
   const rest: string[] = []
+  const restLines: number[] = []
   for (let at = section.start + 1; at < section.end; at++) {
     const line = lines[at] as string
     const row = isCode[at] ? undefined : rowOf(line)
     if (row) rows.push(row)
-    else rest.push(line)
+    else {
+      rest.push(line)
+      restLines.push(at)
+    }
   }
   return {
     before: lines.slice(0, section.start + 1).join('\n'),
     rows,
     rest: rest.join('\n'),
+    restLines,
+    end: section.end,
     after: lines.slice(section.end).join('\n'),
   }
 }
@@ -246,7 +252,8 @@ export function cutTo(text: string, width: number) {
 // The names that the top line shows, by index, the count of the hidden names, and the labels to draw.
 // The names show from the first while they fit, then `+n`. The name in view takes the place of the last name that shows.
 // When the name in view with its count and `+n` is wider than the top line, the name in view is cut more. It ends with `…`.
-export function namesOf(labels: string[], view: number, columns: number) {
+// The first `plain` labels are the titles of documents: they have no count, and a cut can take each character.
+export function namesOf(labels: string[], view: number, columns: number, plain = 0) {
   const width = (shown: number[], hidden: number) =>
     shown.reduce((sum, index) => sum + cellsOf(labels[index] ?? ''), 0) + BETWEEN * (shown.length - 1) +
     (hidden > 0 ? BETWEEN + `+${hidden}`.length : 0)
@@ -261,7 +268,7 @@ export function namesOf(labels: string[], view: number, columns: number) {
   const over = width([view], hidden) - columns
   if (over <= 0) return { shown: [view], hidden, labels }
   const label = labels[view] as string
-  const at = label.lastIndexOf(' ')
+  const at = view < plain ? label.length : label.lastIndexOf(' ')
   const name = label.slice(0, at)
   const cut = [...labels]
   cut[view] = cutTo(name, cellsOf(name) - over) + label.slice(at)

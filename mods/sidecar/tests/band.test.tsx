@@ -2434,7 +2434,8 @@ test('T3 C11, D5: a "## Tasks" in a code example does not count; the real sectio
   const markdowns = await markdownsOf(ui)
   // The text up to the real heading `## Tasks` is two sections: the headings in the code blocks are no headings.
   expect([markdowns.slice(0, 2).join('\n'), markdowns[1]]).toEqual([plan.slice(0, plan.indexOf('\n\n### T1')), '## Tasks'])
-  expect(markdowns.slice(2)).toEqual(['\n### T1\n```\n- [ ] Row in code\n```\n', '## Next\n'])
+  // Each heading in the other lines of the section is a part: its empty line above is the gap of the part.
+  expect(markdowns.slice(2)).toEqual(['### T1\n```\n- [ ] Row in code\n```\n', '## Next\n'])
   await ui.unmount()
 })
 
@@ -2540,7 +2541,7 @@ async function runBand($: Engine, args = '') {
   const { text, isTextDisplayOnly } = await $.command.run(bandCommand(args))
   return { text, isTextDisplayOnly }
 }
-const HIDDEN = { text: 'the band is hidden. A new list or /band shows it again.', isTextDisplayOnly: true }
+const HIDDEN = { text: 'the band is hidden. A new list, a new document, or /band shows it again.', isTextDisplayOnly: true }
 const SHOWN = { text: 'the band is shown.', isTextDisplayOnly: true }
 const NO_LIST = { text: 'there is no task list.', isTextDisplayOnly: true }
 const ARGUMENT = { text: 'the command /band takes no argument.', isTextDisplayOnly: true }
@@ -2731,7 +2732,7 @@ test('Band plan C16: /band is registered to run at once, also during a turn', as
   })
   engine(on, {})
   await started($)
-  expect(specs).toEqual([{ name: 'band', description: 'Hide or show the task lists of Sidecar above the prompt', immediate: true }])
+  expect(specs).toEqual([{ name: 'band', description: 'Hide or show the band of Sidecar above the prompt', immediate: true }])
 })
 
 test('Band plan R5: /band during a read of the folder wins over the hide that the read writes', async ($, on) => {

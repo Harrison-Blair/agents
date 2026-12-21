@@ -2,11 +2,11 @@ import type { Args, Elements, EngineInterface, RenderElement, RenderInput } from
 import type { Tab } from '../types/index.d.ts'
 import { pageOf, rowOf, sectionsOf, tabRowsOf } from './helpers'
 import {
-  drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
+  band, drawn, handledKeys, keys, moveView, partRows, readChoices, readDocs, readShown, readTexts, search, SEARCH, SELECTOR, target, tops,
 } from './state'
-import { choose, close, followTarget, isSelectorInView, openPane, pick, select, shownRows } from './actions'
+import { choose, close, closeUnasked, followTarget, isSelectorInView, pick, reseat, select, shownRows } from './actions'
 import { drag, key, markInView, openFirst, placeNow, pressTab, takeKeys } from './focus'
-import { codeLinesOf, columnsOf, MARKS, planParts, sectionOf } from './list'
+import { codeLinesOf, columnsOf, MARKS, planParts } from './list'
 import type { Row } from './list'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
@@ -285,45 +285,51 @@ function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
 
 // A part of the drawing of a document: what it draws, the empty rows above it, and for a section of the source, its
 // first line and its heading.
-type Piece = { draw: (id: string) => Promise<RenderElement> | RenderElement[]; gap: number; line?: number; heading?: string }
+export type Piece = { draw: (id: string) => Promise<RenderElement> | RenderElement[]; gap: number; line?: number; heading?: string }
 
-// The sections of `lines` as parts. The first line of `lines` is the line `offset` of the source. The first part has `above`
+// The sections of `lines` as parts. `lineOf` gives the line of the source of a line of `lines`. The first part has `above`
 // empty rows above it. The drawing has one empty row between two parts, and none above a tight heading. A section of blank
 // lines draws nothing, so it is no part.
-function sectionPieces(lines: string[], offset: number, above: number, draw: (text: string, id: string) => Promise<RenderElement>) {
+function sectionPieces(lines: string[], lineOf: (at: number) => number, above: number, draw: (text: string, id: string) => Promise<RenderElement>) {
   const pieces: Piece[] = []
   sectionsOf(lines, codeLinesOf(lines)).forEach((one, at, all) => {
     const text = lines.slice(one.start, all[at + 1]?.start ?? lines.length).join('\n')
     if (text.trim() === '') return
     const gap = pieces.length === 0 ? above : one.isTight ? 0 : 1
-    pieces.push({ draw: id => draw(text, id), gap, line: offset + one.start, ...(one.heading === undefined ? {} : { heading: one.heading }) })
+    pieces.push({ draw: id => draw(text, id), gap, line: lineOf(one.start), ...(one.heading === undefined ? {} : { heading: one.heading }) })
   })
   return pieces
 }
 
-// The body of a document tab. The mod `mermaid-render` draws the text, so that Mermaid has one renderer. A tab whose title
-// starts with "Plan: " draws the `## Tasks` section of its plan as a table: the text up to the heading `## Tasks`,
-// the table, the other lines of the section, then the text after the section, with one empty row between these four.
-// The pane draws each heading section by itself, with a ruler, so that it knows the first row of each heading. The rows
-// are the rows of one drawing of the whole text: mermaid-render has one empty row between two parts, and none above a tight
-// heading. Claude Code refuses two parts with the same key in one tree, so each text has its own `id`: mermaid-render
-// starts the key of each part with it. The parts of the drawing go to `drawn.parts`.
-// The ruler of each part is in the empty column left of the text, with the ruler of the pane. Claude Code does not draw
-// the text under the region of a Client again while the document moves, so a ruler over the text kept old characters.
-async function documentOf($: EngineInterface, els: Elements['terminal'], path: string, title: string, text: string, width: number) {
-  const { Box, Client } = els
+// The parts of a document of `width` columns, as the pane and the band draw them. The mod `mermaid-render` draws the text,
+// so that Mermaid has one renderer. A tab whose title starts with "Plan: " draws the `## Tasks` section of its plan as a
+// table: the text up to the heading `## Tasks`, the table, the other lines of the section, then the text after the
+// section, with one empty row between these four. Each heading section is a part. The rows are the rows of one drawing of
+// the whole text: mermaid-render has one empty row between two parts, and none above a tight heading. Claude Code refuses
+// two parts with the same key in one tree, so each text has its own `id`: mermaid-render starts the key of each part with it.
+export function piecesOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
   const draw = (part: string, id: string) =>
     $.ui.render({ plugin: 'mermaid-render', component: 'document', props: { text: part, columns: width, id } })
   const parts = title.startsWith('Plan: ') ? planParts(text) : undefined
-  const pieces = parts
+  return parts
     ? [
-      ...sectionPieces(parts.before.split('\n'), 0, 0, draw),
+      ...sectionPieces(parts.before.split('\n'), at => at, 0, draw),
       { draw: () => tableOf(els, parts.rows, width), gap: 1 },
-      ...(parts.rest.trim() === '' ? [] : [{ draw: (id: string) => draw(parts.rest, id), gap: 1 }]),
+      // Each heading in the other lines of the section is a part, so that a place goes to it.
+      ...sectionPieces(parts.rest.split('\n'), at => parts.restLines[at] as number, 1, draw),
       // A plan with parts has a section `## Tasks`.
-      ...sectionPieces(parts.after.split('\n'), (sectionOf(text) as { end: number }).end, 1, draw),
+      ...sectionPieces(parts.after.split('\n'), at => parts.end + at, 1, draw),
     ]
-    : sectionPieces(text.split(/\r?\n/), 0, 0, draw)
+    : sectionPieces(text.split(/\r?\n/), at => at, 0, draw)
+}
+
+// The body of a document tab in the pane. The pane draws each heading section by itself, with a ruler, so that it knows
+// the first row of each heading. The parts of the drawing go to `drawn.parts`.
+// The ruler of each part is in the empty column left of the text, with the ruler of the pane. Claude Code does not draw
+// the text under the region of a Client again while the document moves, so a ruler over the text kept old characters.
+async function documentOf($: EngineInterface, els: Elements['terminal'], title: string, text: string, width: number) {
+  const { Box, Client } = els
+  const pieces = piecesOf($, els, title, text, width)
   drawn.parts = pieces.map(({ gap, line, heading }, at) => ({
     key: `ruler ${at}`, gap, ...(line === undefined ? {} : { line }), ...(heading === undefined ? {} : { heading }),
   }))
@@ -347,7 +353,7 @@ async function documentOf($: EngineInterface, els: Elements['terminal'], path: s
 export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   // The types give `Client` to the terminal and the desktop app. Each other surface draws an empty Box for it.
   const els = $.ui.resolve(e) as Elements['terminal']
-  const { Box, Button, Client, Text } = els
+  const { Box, Client, Text } = els
   // The pane lost the keyboard (Escape, a click in the chat): the keys are out of the tab row and the selector.
   if (!e.props.isFocused) keys.ring = ''
   const place = await placeNow($)
@@ -357,18 +363,24 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const text = (await readTexts($))[path]
   const isPicking = await isSelectorInView($, list)
   if (!isPicking && (!doc || text === undefined)) return <Text dimColor>No document.</Text>
-  // A terminal that became too narrow for the dock moves the pane above the prompt.
-  // One line there keeps the room for the chat. A press on it opens the pane in the full window, as /sidecar does.
-  drawn.isLine = e.props.placement === 'inline' && e.viewport?.isFullscreen === true
-  if (drawn.isLine) {
-    return (
-      <Button key="line" plain onPress={() => openPane($, true)}>
-        <Text dimColor wrap="truncate-end">
-          {list.length === 1 ? '1 tab' : `${list.length} tabs`} open in /sidecar
-        </Text>
-      </Button>
-    )
+  // A terminal that became too narrow for the dock moves the pane above the prompt. The documents go to the band, and
+  // the mod seats the pane again after this draw (reseat).
+  const isInline = e.props.placement === 'inline'
+  drawn.isInline = isInline && e.viewport?.isFullscreen === true
+  // On the main screen, Claude Code seats above the prompt also an open that nobody asked for, as at the start of a
+  // continued conversation. The mod closes that pane after this draw, and the band shows the documents.
+  // Each callback checks again the last draw: a draw in the dock before the callback keeps the pane.
+  drawn.isUnasked = isInline && e.viewport?.isFullscreen === false && !drawn.isAsked
+  if (drawn.isInline) {
+    $.clock.after(0, () => reseat($))
+    return <Box />
   }
+  if (drawn.isUnasked) {
+    $.clock.after(0, () => closeUnasked($))
+    return <Box />
+  }
+  // The pane has its seat: the band draws the documents no more.
+  if (band.hasDocuments) $.ui.invalidate('ui.render')
   // The scroll bar has the last column. One empty column is between the document and the bar.
   const width = e.props.bodyColumns - 3
   const { bodyRows } = e.props.scroll
@@ -381,7 +393,7 @@ export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const body = isPicking
     ? await selectorOf($, els, place, width, viewRows)
     : // The check above returns when the document has no text.
-      await documentOf($, els, path, (doc as Tab).title, text as string, width)
+      await documentOf($, els, (doc as Tab).title, text as string, width)
   if (!isPicking) followTarget(path, text as string)
   // The last row that can be the first row in view. The document fits when this is 0.
   const last = Math.max(0, drawn.contentRows - viewRows)

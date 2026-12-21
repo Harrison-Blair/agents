@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput, SessionStartInput } from 'claude-code'
+import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
 import { byFile, columnsOf, dialogOf, isFinished, isListFile, labelOf, MARKS, moreTexts, namesCells, namesOf, nextHidden, parse, partOf, planOf } from './list'
 import type { List, Row } from './list'
 
@@ -12,9 +12,24 @@ const hidden = atom({ plugin: 'sidecar', key: 'hidden' } as const, null)
 // The band folder for which "Show completed" is on, or '' while it is off. Claude Code keeps it over a reload of the mod.
 const completedIn = atom({ plugin: 'sidecar', key: 'completed' } as const, '')
 
+// Whether a press on a task list covers the document in view of the band. A show and a press on a document end the
+// cover. Claude Code keeps it over a reload of the mod.
+const covered = atom({ plugin: 'sidecar', key: 'covered' } as const, false)
+
+// The documents that the band shows, from the document part (`inband.tsx`): the tabs, the path of the tab in view, the
+// drawing of the document in view at a width, and the work of a press on a tab and on its close mark. No tab while the
+// pane shows the documents.
+export type BandDocuments = {
+  tabs: { path: string; title: string }[]
+  view: string
+  draw: (columns: number) => Promise<RenderElement>
+  select: (path: string) => Promise<void>
+  close: (path: string) => Promise<void>
+}
+
 // The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
 export const BAND_LINES = {
-  hidden: 'the band is hidden. A new list or /band shows it again.',
+  hidden: 'the band is hidden. A new list, a new document, or /band shows it again.',
   shown: 'the band is shown.',
   none: 'there is no task list.',
   argument: 'the command /band takes no argument.',
@@ -34,6 +49,20 @@ let listsFolder = ''
 let isInteractive = false
 // Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
 let isCollapsed = false
+// Whether a survey held the band at its last draw, whether the band had no room for a line of its body then, and the
+// count of the documents that the band had then.
+let hasSurvey = false
+let isTooShort = false
+let documentCount = 0
+// Whether a draw of the band after the last press on a task list had no documents: the pane took them. The band forgets
+// the press, and the document in view is in view again when the documents come back to the band. A draw cannot write the
+// atom `covered`: the next read of the lists writes the end of the cover.
+let isForgotten = false
+
+// Whether a task list covers the document in view of the band.
+async function isCovered($: EngineInterface) {
+  return !isForgotten && (await read($, covered))
+}
 
 // Read each list file of the band folder. A file that cannot be read is skipped.
 // A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
@@ -70,6 +99,10 @@ async function readBand($: EngineInterface) {
     await update($, completedIn, now => (now === folder ? now : ''))
   }
   const found = await readLists($, { folder, separator })
+  // With no task list, the band shows a document: it stays in view when a list comes.
+  // After the pane took the documents, the band forgets the press on a task list.
+  if ((found.length === 0 || isForgotten) && (await read($, covered))) await update($, covered, () => false)
+  isForgotten = false
   // A path in view that is not in this folder counts as no list in view.
   const stored = await read($, listInView)
   const path = stored.startsWith(`${folder}${separator}`) ? stored : ''
@@ -98,9 +131,11 @@ async function readBand($: EngineInterface) {
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
   const path = await read($, listInView)
   const hide = await read($, hidden)
+  const isDocument = documentCount > 0 && !(await isCovered($))
   if (hide !== null || isCollapsed || lists.length === 0) return undefined
   const { Box, Text } = $.ui.resolve(e)
-  const index = Math.max(0, lists.findIndex(one => one.path === path))
+  // With a document in view, the box shows the first task list of the top line.
+  const index = isDocument ? 0 : Math.max(0, lists.findIndex(one => one.path === path))
   const { names, more, body } = dialogOf(lists, index)
   const top: RenderChildren[] = []
   names.forEach(({ label, isView }, place) => {
@@ -144,34 +179,67 @@ type Parts = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
 const TOP_FRAME = 3 + 4 + 3
 
 // The top line of the frame: a Button for each name that shows, the name in view in bold, and `+n` for the hidden
-// names, then the line, the control "Show completed" or "Hide completed", and the corner. A press on a name puts that
-// list in view. The control is its arrow alone below 34 columns, when the top line with the whole control is wider than
-// the frame (the names with their counts and `+n` cannot be cut more than to the counts), and when the whole control
-// leaves no character of the name in view: the name is cut to nothing or to "…" alone.
-function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: number, columns: number, expanded: boolean) {
+// names, then the line, the control "Show completed" or "Hide completed", and the corner. The names are the titles of the
+// documents, then the names of the task lists. `index` is the name in view. A press on a name puts that document or list
+// in view. The document in view has a close mark after its title. With no task list, there is no control. The control is
+// its arrow alone below 34 columns, when the top line with the whole control is wider than the frame (the names with
+// their counts and `+n` cannot be cut more than to the counts), and when the whole control leaves no character of the
+// name in view: the name is cut to nothing or to "…" alone.
+function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, docs: BandDocuments, index: number, columns: number, expanded: boolean) {
+  const plain = docs.tabs.length
+  const isDocument = index < plain
+  const hasControl = lists.length > 0
   const arrow = expanded ? '▾' : '▸'
-  const whole = arrow + (expanded ? ' Hide completed' : ' Show completed')
-  const namesFor = (control: string) => namesOf(lists.map(labelOf), index, columns - TOP_FRAME - control.length)
+  const whole = hasControl ? arrow + (expanded ? ' Hide completed' : ' Show completed') : ''
+  // The close mark and the space before it.
+  const mark = isDocument ? 2 : 0
+  const all = [...docs.tabs.map(one => one.title), ...lists.map(labelOf)]
+  const namesFor = (control: string) => namesOf(all, index, columns - TOP_FRAME - control.length - mark, plain)
   const names = namesFor(whole)
   const label = names.labels[index] as string
-  const name = label.slice(0, label.lastIndexOf(' '))
-  const fits = columns >= 34 && namesCells(names) <= columns - TOP_FRAME - whole.length && name !== '' && name !== '…'
-  const toggle = fits ? whole : arrow
+  const name = isDocument ? label : label.slice(0, label.lastIndexOf(' '))
+  const fits = columns >= 34 && namesCells(names) <= columns - TOP_FRAME - whole.length - mark && name !== '' && name !== '…'
+  const toggle = !hasControl ? '' : fits ? whole : arrow
   const { shown, hidden, labels } = namesFor(toggle)
-  const show = (to: string) => update($, listInView, () => to)
+  // A press on a name: a document comes into view at the top of the band, or a task list comes into view. The press
+  // keeps the path of the name that the band drew: a read of the lists can change their order before the press. While
+  // the pane shows the documents, a press on a list keeps the document in view for the band of a later narrow terminal.
+  const pressOf = (at: number) => {
+    const isName = at < plain
+    const path = isName ? (docs.tabs[at] as { path: string }).path : (lists[at - plain] as List).path
+    // A press on the document in view changes nothing: the band keeps its place.
+    if (isName && at === index && isDocument) return async () => {}
+    return async () => {
+      if (isName) {
+        if (await read($, covered)) await update($, covered, () => false)
+        await docs.select(path)
+        return
+      }
+      await update($, listInView, () => path)
+      // An update writes also a value that does not change.
+      if (plain > 0) {
+        isForgotten = false
+        if (!(await read($, covered))) await update($, covered, () => true)
+      }
+    }
+  }
   const top: RenderChildren[] = [<Text key="corner" color="subtle">╭─ </Text>]
   shown.forEach((at, place) => {
-    const one = lists[at] as List
     if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
+    const key = at < plain ? `document ${(docs.tabs[at] as { path: string }).path}` : (lists[at - plain] as List).path
     top.push(
-      <Button key={one.path} plain label={labels[at]} dimColor={at !== index} onPress={() => show(one.path)}>
+      <Button key={key} plain label={labels[at]} dimColor={at !== index} onPress={pressOf(at)}>
         <Text bold={at === index}>{labels[at]}</Text>
       </Button>,
     )
+    if (at === index && isDocument) {
+      const path = (docs.tabs[at] as { path: string }).path
+      top.push(<Text key="close gap"> </Text>, <Button key="close" plain label="✕" dimColor onPress={() => docs.close(path)} />)
+    }
   })
   if (hidden > 0) {
     top.push(<Text key="gap more" color="subtle"> ── </Text>)
-    top.push(<Button key="+more" plain label={`+${hidden}`} dimColor onPress={() => show((lists[nextHidden(lists.length, shown, index)] as List).path)} />)
+    top.push(<Button key="+more" plain label={`+${hidden}`} dimColor onPress={pressOf(nextHidden(all.length, shown, index))} />)
   }
   top.push(<Text key="fill start" color="subtle"> </Text>)
   top.push(
@@ -179,11 +247,13 @@ function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, index: numb
       <Text color="subtle">{'─'.repeat(columns)}</Text>
     </Box>,
   )
-  top.push(<Text key="fill end" color="subtle"> </Text>)
-  top.push(
-    <Button key="completed" plain label={toggle} dimColor onPress={() => update($, completedIn, now => (now === listsFolder ? '' : listsFolder))} />,
-  )
-  top.push(<Text key="corner end" color="subtle"> ─╮</Text>)
+  if (hasControl) {
+    top.push(<Text key="fill end" color="subtle"> </Text>)
+    top.push(
+      <Button key="completed" plain label={toggle} dimColor onPress={() => update($, completedIn, now => (now === listsFolder ? '' : listsFolder))} />,
+    )
+  }
+  top.push(<Text key="corner end" color="subtle">{hasControl ? ' ─╮' : '─╮'}</Text>)
   return top
 }
 
@@ -263,7 +333,7 @@ function bodyOf(parts: Parts, rows: Row[], lines: number, columns: number) {
 // The band step of `session.start`. The entry module calls it after `next`.
 export async function startBand($: EngineInterface, e: SessionStartInput) {
   // The command runs at once, also during a turn. Its line is for the person alone.
-  await $.command.register({ name: 'band', description: 'Hide or show the task lists of Sidecar above the prompt', immediate: true })
+  await $.command.register({ name: 'band', description: 'Hide or show the band of Sidecar above the prompt', immediate: true })
   isInteractive = e.isInteractive
   if (isInteractive) {
     $.clock.every(1000, () => readBand($))
@@ -277,43 +347,79 @@ export async function loadBand($: EngineInterface) {
   if (isInteractive) await readBand($)
 }
 
+// The state of the band for the replies of the tools: whether a person sees the session, whether /band hid the band,
+// whether the person collapsed it, whether a survey held it and whether it had no room for its documents at its last draw,
+// and whether a task list is in view.
+export async function bandState($: EngineInterface) {
+  return {
+    isInteractive,
+    isHidden: (await read($, hidden)) !== null,
+    isCollapsed,
+    hasSurvey,
+    isTooShort,
+    isListInView: lists.length > 0 && (await isCovered($)),
+  }
+}
+
+// A show by Claude puts its document in view. While the band shows the documents, a show also shows the band again after
+// /band hid it, as a new list does.
+export async function showDocument($: EngineInterface, isInBand: boolean) {
+  if (await read($, covered)) await update($, covered, () => false)
+  if (isInBand) await update($, hidden, () => null)
+}
+
+// The band: the top line with the names of the documents and of the task lists, the document or the list in view, and the
+// bottom line. A task list fits in the band. A document is as tall as its text, and Claude Code scrolls the band.
+export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, next: Next<'ui.render', RenderInput<'AbovePrompt'>>, docs: BandDocuments) {
+  isCollapsed = e.props.isCollapsed
+  hasSurvey = e.props.hasSurvey
+  documentCount = docs.tabs.length
+  // The top line and the bottom line take 2 lines. The rest is the body.
+  const lines = e.props.maxRows - 2
+  isTooShort = lines < 1
+  // The draw reads the view and the hide first. After those waits, it looks at the lists: a read can change them during a wait.
+  const path = await read($, listInView)
+  const hide = await read($, hidden)
+  const completed = await read($, completedIn)
+  if (documentCount === 0 && !isForgotten && (await read($, covered))) isForgotten = true
+  const isDocument = docs.tabs.length > 0 && (lists.length === 0 || !(await isCovered($)))
+  if (hide !== null || e.props.hasSurvey || (lists.length === 0 && docs.tabs.length === 0) || lines < 1) return next(e)
+  const parts = $.ui.resolve(e)
+  const { Box, Text } = parts
+  const columns = e.props.bodyColumns
+  const index = isDocument
+    ? Math.max(0, docs.tabs.findIndex(one => one.path === docs.view))
+    : docs.tabs.length + Math.max(0, lists.findIndex(one => one.path === path))
+  const expanded = completed === listsFolder
+  const list = lists[index - docs.tabs.length] as List
+  const rows = isDocument ? [] : expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
+  // The document has 1 empty column on each side, so that a wide Mermaid diagram fits.
+  return (
+    <Box flexDirection="column" width={columns}>
+      <Box key="top" width={columns}>{topLineOf($, parts, docs, index, columns, expanded)}</Box>
+      {isDocument ? (
+        <Box key="document" flexDirection="column" paddingLeft={1} width={columns}>{await docs.draw(columns - 2)}</Box>
+      ) : (
+        bodyOf(parts, rows, lines, columns)
+      )}
+      <Text key="bottom" color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
+    </Box>
+  )
+}
+
 // The handlers of the band for the events that only the band uses.
 export function registerBand(on: On) {
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    isCollapsed = e.props.isCollapsed
-    // The top line and the bottom line take 2 lines. The rest is the body.
-    const lines = e.props.maxRows - 2
-    // The draw reads the view and the hide first. After those waits, it looks at the lists: a read can change them during a wait.
-    const path = await read($, listInView)
-    const hide = await read($, hidden)
-    const completed = await read($, completedIn)
-    if (hide !== null || e.props.hasSurvey || lists.length === 0 || lines < 1) return next(e)
-    const parts = $.ui.resolve(e)
-    const { Box, Text } = parts
-    const columns = e.props.bodyColumns
-    const index = Math.max(0, lists.findIndex(one => one.path === path))
-    const list = lists[index] as List
-    const expanded = completed === listsFolder
-    const rows = expanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
-    return (
-      <Box flexDirection="column" width={columns}>
-        <Box key="top" width={columns}>{topLineOf($, parts, index, columns, expanded)}</Box>
-        {bodyOf(parts, rows, lines, columns)}
-        <Text key="bottom" color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
-      </Box>
-    )
-  })
-
   // The box above the question dialog and above a permission prompt.
   on('ui.render', { component: 'AskUserQuestion' }, withFrame)
   on('ui.render', { component: 'Ask' }, withFrame)
 
-  // /band hides the band and the frame above a dialog, or shows them again. With no list, with an argument, or while
-  // Ctrl+X Ctrl+A of Claude Code collapsed the band, it changes nothing. A mod cannot expand a collapsed band.
+  // /band hides the band and the frame above a dialog, or shows them again. With no list and no document, with an
+  // argument, or while Ctrl+X Ctrl+A of Claude Code collapsed the band, it changes nothing. A mod cannot expand a
+  // collapsed band.
   on('command.run', { command: 'band' }, async ($, e) => {
     const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
     if (e.args.trim() !== '') return say(BAND_LINES.argument)
-    if (lists.length === 0) return say(BAND_LINES.none)
+    if (lists.length === 0 && documentCount === 0) return say(BAND_LINES.none)
     if (isCollapsed) return say(BAND_LINES.collapsed)
     const paths = lists.map(one => one.path)
     const after = await update($, hidden, now => (now === null ? paths : null))

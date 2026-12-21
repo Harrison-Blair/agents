@@ -36,6 +36,7 @@ test('the tool tabs waits behind the tool search, with the words of the requests
 test('list gives the tabs in the order of the row, the tab in view, and whether the pane is open, with no "+"', async ($, on) => {
   const files = docsOf(3)
   engine(on, files)
+  await $.session.start(START)
   const paths = Object.keys(files) as string[]
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   expect((await tabsCall($, { action: 'list' })).result).toBe([
@@ -47,13 +48,14 @@ test('list gives the tabs in the order of the row, the tab in view, and whether 
   ].join('\n'))
   const ui = await $.ui.mount(pane(100))
   await press(ui, 'pick')
+  // R7: with the pane closed, the band shows the documents. The band has no selector.
   await tabsCall($, { action: 'close_pane' })
   expect((await tabsCall($, { action: 'list' })).result).toBe([
-    'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person. The open tabs, in the order of the row:',
+    'The band above the prompt shows the documents. The open tabs, in the order of the band:',
     `1. "Doc 0", ${paths[0]}`,
     `2. "Doc 1", ${paths[1]}`,
-    `3. "Doc 2", ${paths[2]}`,
-    'The list of closed documents ("+") is in view.',
+    `3. "Doc 2", ${paths[2]} (in view)`,
+    'The band does not say which part of the document is on the screen.',
   ].join('\n'))
   for (const path of paths) await tabsCall($, { action: 'close', path })
   expect((await tabsCall($, { action: 'list' })).result).toBe('The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person. No tab is open.')
@@ -199,7 +201,8 @@ test('view shows the document of a tab and slides the row to it; with the keys i
   await ring($, 'keys-tabs')
   await tabsCall($, { action: 'close_pane' })
   const opens = seen.opens.length
-  expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is the tab that the pane shows. The pane is closed. The action \`open_pane\` asks Claude Code to open it, and its reply says what to tell the person.`)
+  // With no person (no session start), the band note says that no person sees the session.
+  expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is the tab that the band shows. No person sees this session: it has no screen.`)
   expect([await row(), await inView(ui), await markedOf(ui)]).toEqual([['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'], ['Doc 1'], ['Doc 1']])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Text 1.')
   // The tool opens no closed pane.
@@ -208,6 +211,21 @@ test('view shows the document of a tab and slides the row to it; with the keys i
   await press(ui, 'pick')
   await tabsCall($, { action: 'view', path: paths[3] })
   expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 3'], []])
+  await ui.unmount()
+})
+
+test('review 5-3: a view that the place check refuses after the second read of the file puts the tab in view in the row', async ($, on) => {
+  const { ui, row, seen, paths, files } = await twelveTabs($, on)
+  const path = paths[1] as string
+  files[path] = '# Doc 1\n\n## Checks\n\nText 1.'
+  // The first read of the call checks the place. A different program changes the heading before the second read.
+  let reads = -1
+  seen.duringRead = async () => {
+    if (reads >= 0 && seen.reads.at(-1) === path && ++reads === 2) files[path] = '# Doc 1\n\n## Costs\n\nText 1.'
+  }
+  reads = 0
+  const viewed = await tabsCall($, { action: 'view', path, heading: 'Checks' })
+  expect([viewed.deny?.endsWith(`The tab ${path} is in view.`), await row(), await inView(ui)]).toEqual([true, ['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'], ['Doc 1']])
   await ui.unmount()
 })
 
@@ -229,13 +247,13 @@ test('open_pane opens a closed pane as /sidecar does, with the tab in view; a pa
   await ui.unmount()
 })
 
-test('open_pane on a terminal with no room for the pane says so and names /sidecar', async ($, on) => {
+test('open_pane on a terminal with no room for the pane says so and names /sidecar; list says that the band shows the documents', async ($, on) => {
   const files = docsOf(1)
   engine(on, files, false)
+  await $.session.start(START)
   await show($, Object.keys(files)[0] as string, 'Doc 0')
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
-  // The pane waits for the person: list says so.
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The open tabs, in the order of the row:')
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
 })
 
 test('each wrong input gives an error that says what to send, and changes nothing', async ($, on) => {
@@ -342,29 +360,26 @@ test('a change by the tool during a drag stays, and the drag moves its tab', asy
   await ui.unmount()
 })
 
-test('with the pane as one line above the prompt, list and open_pane say so and name /sidecar; move and view say what the pane shows', async ($, on) => {
+test('R6, R7: with the pane moved above the prompt, list, view, and move say that the band shows the documents; docked again, the notes go', async ($, on) => {
   const files = docsOf(2)
-  const seen = engine(on, files)
+  engine(on, files)
+  await $.session.start(START)
   const paths = Object.keys(files) as string[]
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
-  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const
-  const ui = await $.ui.mount(inline)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('2 tabs open in /sidecar')
-  const line = 'The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window.'
-  const opens = seen.opens.length
-  expect((await tabsCall($, { action: 'open_pane' })).result).toBe(line)
-  expect(seen.opens.length).toBe(opens)
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${line} The open tabs, in the order of the row:`)
-  expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The tab ${paths[0]} is the tab that the pane shows. ${line}`)
-  expect((await tabsCall($, { action: 'move', path: paths[0], position: 2 })).result).toBe(`The tab ${paths[0]} is at position 2. ${line}`)
+  const ui = await $.ui.mount({ ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const)
+  await ui.drawn()
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
+  expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The band above the prompt shows the tab ${paths[0]}.`)
+  expect((await tabsCall($, { action: 'move', path: paths[0], position: 2 })).result).toBe(`The tab ${paths[0]} is at position 2.`)
   await ui.unmount()
   // The docked pane shows its tabs: no note.
   const docked = await $.ui.mount(pane(100))
+  await docked.drawn()
   expect((await tabsCall($, { action: 'move', path: paths[0], position: 1 })).result).toBe(`The tab ${paths[0]} is at position 1.`)
   expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is in view.`)
-  // A closed pane.
+  // A closed pane: the band shows the documents.
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'move', path: paths[0], position: 2 })).result).toBe(`The tab ${paths[0]} is at position 2. The pane is closed. The action \`open_pane\` asks Claude Code to open it, and its reply says what to tell the person.`)
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
   await docked.unmount()
 })
 
@@ -387,12 +402,10 @@ test('while the selector is in view, a close by the tool of the tab that was in 
   await ui.unmount()
 })
 
-// The state of the pane as the person sees it, and the note that each reply about the pane gives in it.
+// The state of the pane as the person sees it, and the note that each reply about the pane gives in it. While the
+// pane has its seat, the pane shows the documents.
 const PANE_NOTES: [string, string][] = [
-  ['closed', 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'],
-  ['waiting', 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'],
   ['behind', 'The pane is behind the pane of another mod. Tell the person to click the tab "Sidecar" at the top of the pane area.'],
-  ['one line', 'The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window.'],
   ['open', ''],
 ]
 for (const [state, note] of PANE_NOTES) {
@@ -401,68 +414,75 @@ for (const [state, note] of PANE_NOTES) {
     const seen = engine(on, files)
     const paths = Object.keys(files) as string[]
     for (const path of paths.slice(0, 2)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
-    const ui = await $.ui.mount(state === 'one line' ? { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } : pane(100))
+    const ui = await $.ui.mount(pane(100))
     await ui.drawn()
-    if (state === 'closed') await tabsCall($, { action: 'close_pane' })
-    if (state === 'waiting') seen.pane = { isPlaced: false, isShown: false }
     if (state === 'behind') seen.pane = { isPlaced: true, isShown: false }
     const opens = seen.opens.length
     expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${note || 'The pane is open.'} The open tabs, in the order of the row:`)
     expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(note === '' ? `The tab ${paths[0]} is in view.` : `The tab ${paths[0]} is the tab that the pane shows. ${note}`)
-    if (state !== 'closed') {
-      expect((await tabsCall($, { action: 'open_pane' })).result).toBe(note || 'The pane is open.')
-      expect(seen.opens.length).toBe(opens)
-      expect((await show($, paths[2] as string, 'Doc 2')).result).toBe(note === '' ? 'The display area shows "Doc 2".' : `"Doc 2" is the tab that the display area shows. ${note}`)
-    } else {
-      // A closed pane opens; then it is open.
-      expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is open.')
-      expect(seen.opens.length).toBe(opens + 1)
-    }
+    expect((await tabsCall($, { action: 'open_pane' })).result).toBe(note || 'The pane is open.')
+    expect(seen.opens.length).toBe(opens)
+    expect((await show($, paths[2] as string, 'Doc 2')).result).toBe(note === '' ? 'The display area shows "Doc 2".' : `"Doc 2" is the tab that the display area shows. ${note}`)
     await ui.unmount()
   })
 }
 
-test('after a close, a pane that an open creates is not the one line of the draw before the close', async ($, on) => {
+// R1, R7: while the pane has no seat (closed, waiting for room, moved above the prompt of a narrow fullscreen terminal),
+// the band shows the documents, and the replies say so. A show by Claude opens a closed pane: on a wide terminal Claude
+// Code docks it.
+for (const state of ['closed', 'waiting', 'above the prompt'] as const) {
+  test(`with the pane ${state}, list, view, and show say that the band shows the documents`, async ($, on) => {
+    const files = docsOf(3)
+    const seen = engine(on, files)
+    await $.session.start(START)
+    const paths = Object.keys(files) as string[]
+    for (const path of paths.slice(0, 2)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
+    const ui = await $.ui.mount(state === 'above the prompt' ? { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const : pane(100))
+    await ui.drawn()
+    if (state === 'closed') await tabsCall($, { action: 'close_pane' })
+    if (state === 'waiting') seen.pane = { isPlaced: false, isShown: false }
+    expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
+    expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The band above the prompt shows the tab ${paths[0]}.`)
+    const shown = (await show($, paths[2] as string, 'Doc 2')).result
+    expect(shown).toBe(state === 'closed' ? 'The display area shows "Doc 2".' : 'The band above the prompt shows "Doc 2".')
+    await ui.unmount()
+  })
+}
+
+test('after a close, a pane that an open creates is not in the seat above the prompt of the draw before the close', async ($, on) => {
   const files = docsOf(3)
   const seen = engine(on, files)
+  await $.session.start(START)
   const paths = Object.keys(files) as string[]
   for (const path of paths.slice(0, 2)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
-  const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const
-  const narrow = await $.ui.mount(inline)
+  const narrow = await $.ui.mount({ ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const)
   await narrow.drawn()
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window. The open tabs, in the order of the row:')
-  // The entry decides before the last draw: closed, then waiting.
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
   await tabsCall($, { action: 'close_pane' })
   await narrow.unmount()
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person. The open tabs, in the order of the row:')
-  seen.pane = { isPlaced: false, isShown: false }
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The open tabs, in the order of the row:')
-  // A wider terminal: the open of show places the pane, before its first draw.
+  // A wider terminal: the open of show places the pane in the dock, before its first draw.
   seen.pane = undefined
   expect((await show($, paths[2] as string, 'Doc 2')).result).toBe('The display area shows "Doc 2".')
-  // The same for open_pane, after one line again.
-  const again = await $.ui.mount(inline)
-  await again.drawn()
-  await tabsCall($, { action: 'close_pane' })
-  await again.unmount()
-  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is open.')
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is open. The open tabs, in the order of the row:')
 })
 
-test('with no surface, show and open_pane give no reason text of Claude Code, and list says only what is true', async ($, on) => {
+test('R7: with no surface and no person, show says that no person sees the session, open_pane gives no reason text of Claude Code, and list says only what is true', async ($, on) => {
   const files = docsOf(2)
   const seen = engine(on, files, false)
   seen.reason = 'no-surface: no surface is attached'
+  await $.session.start({ ...START, isInteractive: false })
   const paths = Object.keys(files) as string[]
-  expect((await show($, paths[0] as string, 'Doc 0')).result).toBe('"Doc 0" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
+  expect((await show($, paths[0] as string, 'Doc 0')).result).toBe('"Doc 0" is the tab that the band above the prompt shows. No person sees this session: it has no screen.')
   await tabsCall($, { action: 'close_pane' })
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person. The open tabs, in the order of the row:')
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('No person sees this session: it has no screen. The open tabs, in the order of the band:')
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
 })
 
-test('after a continue on a narrow terminal the pane waits, and a show asks for the open and names the command', async ($, on) => {
+test('after a continue on a narrow terminal the pane waits, a show asks for the open, and the band shows the document', async ($, on) => {
   const files = docsOf(2)
   const seen = engine(on, files, false)
+  await $.session.start(START)
   const paths = Object.keys(files) as string[]
   await show($, paths[0] as string, 'Doc 0')
   // The last draw was not docked (a new process draws nothing docked), and the entry of the pane waits.
@@ -471,7 +491,7 @@ test('after a continue on a narrow terminal the pane waits, and a show asks for 
   await full.unmount()
   expect(seen.pane).toEqual({ isPlaced: false, isShown: false })
   const opens = seen.opens.length
-  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('"Doc 1" is ready in a tab, but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
+  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('The band above the prompt shows "Doc 1".')
   expect(seen.opens.length).toBe(opens + 1)
 })
 

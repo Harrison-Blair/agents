@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import { FOLDER, NOTES, PLAN, engine, pane, partsOf, press, scroll, show, topOf } from './helpers'
+import { FOLDER, NOTES, PLAN, START, engine, pane, partsOf, press, scroll, show, topOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
 
 // The place of the tool `show` and of the action `view`, the parts of the drawing, and the headings on the screen.
@@ -223,17 +223,18 @@ test('R28: a document that fits names each heading with no cut; with no measure 
   const ui = await $.ui.mount(pane(60))
   await measure(ui, [3, 1, 3], [0, 1, 1])
   expect(await screen()).toBe('On the screen: "A", "B".')
-  // The pane is closed: not known.
+  // The pane is closed: the band shows the document, and does not say which part is on the screen.
   await tabsCall($, { action: 'close_pane' })
-  expect(await screen()).toBe(unknown)
+  expect(await screen()).toBe('The band does not say which part of the document is on the screen.')
   await ui.unmount()
 })
 
-test('R26, C39: a place by view while the pane is closed says so; the view starts at the target when the pane draws the document', async ($, on) => {
+test('R26, C39, R3: a place by view while the pane is closed says that the band shows it; the pane view starts at the target when the pane draws the document', async ($, on) => {
   engine(on, { [NOTES]: GUIDE })
+  await $.session.start(START)
   await show($, NOTES, 'Guide')
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Notes' })).result).toBe(`The tab ${NOTES} is the tab that the pane shows at the heading "Notes". The pane is closed. The action \`open_pane\` asks Claude Code to open it, and its reply says what to tell the person.`)
+  expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Notes' })).result).toBe(`The band above the prompt shows the tab ${NOTES} at the heading "Notes".`)
   await tabsCall($, { action: 'open_pane' })
   const ui = await $.ui.mount(pane(60))
   // The first draw has no measure: the view stays at the top.
@@ -243,26 +244,44 @@ test('R26, C39: a place by view while the pane is closed says so; the view start
   await ui.unmount()
 })
 
-test('R26, C39: a place while the pane is one line says so; the view starts at the target when the pane draws the document', async ($, on) => {
+test('R26, C39, R6: a place while Claude Code moved the pane above the prompt says that the band shows it; the view starts at the target when the pane is docked again', async ($, on) => {
   engine(on, { [NOTES]: GUIDE })
+  await $.session.start(START)
   await show($, NOTES, 'Guide')
-  const line = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as never)
-  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe('"Guide" is the tab that the display area shows at the heading "Checks". The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window.')
-  await line.unmount()
+  const above = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as never)
+  await above.drawn()
+  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe('The band above the prompt shows "Guide" at the heading "Checks".')
+  await above.unmount()
   const ui = await $.ui.mount(pane(60))
   await measure(ui, [10, 10, 10, 10, 10, 10], GAPS)
   expect(await topOf(ui)).toBe(11)
   await ui.unmount()
 })
 
-test('R26, C39: a show with a place on a terminal with no room says that the display area is not on the screen', async ($, on) => {
+test('R26, C39, R1: a show with a place on a terminal with no room for the pane says that the band shows it at the heading', async ($, on) => {
   engine(on, { [NOTES]: GUIDE }, false)
-  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe('"Guide" is ready in a tab at the heading "Checks", but the display area is not on the screen. In a terminal, the command /sidecar opens it: tell the person.')
+  await $.session.start(START)
+  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe('The band above the prompt shows "Guide" at the heading "Checks".')
 })
 
 test('R26, C40: a drawing that arrives late above the target moves the view to the target after the new measure', async ($, on) => {
   const { ui } = await guide($, on, { heading: 'Notes' })
   expect(await topOf(ui)).toBe(32)
+  // A Mermaid diagram in the first part: the part has 20 rows more.
+  await measure(ui, [30, 10, 10, 10, 10, 10], GAPS)
+  expect(await topOf(ui)).toBe(52)
+  await ui.unmount()
+})
+
+test('review 3-2: in the pane, the close of a different tab keeps the target of the tab in view', async ($, on) => {
+  const old = `${FOLDER}/old.md`
+  engine(on, { [NOTES]: GUIDE, [old]: 'The old report.' })
+  await show($, old, 'Old')
+  await showAt($, NOTES, 'Guide', { heading: 'Notes' })
+  const ui = await $.ui.mount(pane(60))
+  await measure(ui, [10, 10, 10, 10, 10, 10], GAPS)
+  expect(await topOf(ui)).toBe(32)
+  await tabsCall($, { action: 'close', path: old })
   // A Mermaid diagram in the first part: the part has 20 rows more.
   await measure(ui, [30, 10, 10, 10, 10, 10], GAPS)
   expect(await topOf(ui)).toBe(52)
@@ -310,6 +329,36 @@ test('R26, C42: a change of the file after a call with a place keeps the row of 
   await measure(ui, [14, 10, 10, 10, 10, 10], GAPS)
   expect(await topOf(ui)).toBe(32)
   await ui.unmount()
+})
+
+test('review 4-5: a text that a restore reads ends the target: an undo of the change later does not move the view', async ($, on) => {
+  const { ui, files } = await guide($, on, { heading: 'Checks' })
+  expect(await topOf(ui)).toBe(11)
+  // At /resume the file has "Costs" in place of "Checks".
+  files[NOTES] = GUIDE.replace('## Checks', '## Costs')
+  await $.session.start(START)
+  // The person undoes the change, and the first part gets more rows.
+  files[NOTES] = GUIDE
+  await $.tool.call({ tool: 'Edit', file_path: NOTES, old_string: '## Costs', new_string: '## Checks', tool_use_id: 'edit' } as never)
+  await measure(ui, [25, 10, 10, 10, 10, 10], GAPS)
+  expect(await topOf(ui)).toBe(11)
+  await ui.unmount()
+})
+
+test('review 4-6: a heading that the file loses between the check and the read of view gives the place error', async ($, on) => {
+  const old = `${FOLDER}/old.md`
+  const files: Record<string, string> = { [NOTES]: GUIDE, [old]: 'Old.' }
+  const seen = engine(on, files)
+  // The first read of the call checks the place. A different program changes the heading before the second read.
+  let reads = -1
+  seen.duringRead = async () => {
+    if (reads >= 0 && seen.reads.at(-1) === NOTES && ++reads === 2) files[NOTES] = GUIDE.replace('## Checks', '## Costs')
+  }
+  await show($, NOTES, 'Guide')
+  await show($, old, 'Old')
+  reads = 0
+  const viewed = await tabsCall($, { action: 'view', path: NOTES, heading: 'Checks' })
+  expect([viewed.result, viewed.deny?.endsWith(`The file changed during the call. The tab ${NOTES} is in view.`), viewed.deny?.includes('Checks')]).toEqual([undefined, true, true])
 })
 
 test('R27, C43: a show with no place for an open tab keeps the position', async ($, on) => {
@@ -493,10 +542,11 @@ test('C24: the reply for a plan with no section "## Tasks" says that it has no t
   expect(ran.result).not.toContain('- [')
 })
 
-test('R16: the description of tabs names the place of view, and the headings of list', async ($, on) => {
+test('R16, review 3-1: the description of tabs names the place of view, and the headings of list while the pane shows the documents', async ($, on) => {
   const seen = engine(on, {})
   await $.session.start({ cwd: '/home/u/app', surface: 'terminal', isInteractive: false } as never)
   const text = String((seen.tools.tabs as { description: string }).description)
   expect(text).toContain('- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line.')
-  expect(text).toContain('and the headings on the screen.')
+  expect(text).toContain('and what the person sees of the pane or the band. While the pane shows the documents, also the headings on the screen.')
+  expect(text).toContain('In the band, `list` gives no headings: give a heading of the file.')
 })

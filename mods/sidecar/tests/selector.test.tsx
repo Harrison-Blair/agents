@@ -542,16 +542,16 @@ test('a press with the left button anywhere on a row opens its document, and oth
   await ui.unmount()
 })
 
-test('the line above the prompt counts no tab when the selector is in view with no tab', async ($, on) => {
+test('the pane above the prompt of a narrow fullscreen terminal draws nothing when the selector is in view with no tab', async ($, on) => {
   engine(on, {})
   await $.command.run(command(200))
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
   const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('0 tabs open in /sidecar')
+  expect(await ui.find({ type: 'Text' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('the line above the prompt counts the open tabs when the selector is in view', async ($, on) => {
+test('the pane above the prompt of a narrow fullscreen terminal draws nothing when the selector is in view', async ($, on) => {
   const files = docsOf(2)
   engine(on, files)
   for (const path of Object.keys(files)) await show($, path, 'Doc')
@@ -562,17 +562,18 @@ test('the line above the prompt counts the open tabs when the selector is in vie
   await docked.unmount()
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
   const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('2 tabs open in /sidecar')
+  expect(await ui.find({ type: 'Text' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('the line above the prompt counts three tabs with a document in view', async ($, on) => {
+test('the pane above the prompt of a narrow fullscreen terminal draws nothing with a document in view', async ($, on) => {
   const files = docsOf(3)
   engine(on, files)
   for (const path of Object.keys(files)) await show($, path, 'Doc')
   const inline = { ...pane(98), props: { ...pane(98).props, placement: 'inline' } } as const
   const ui = await $.ui.mount({ ...inline, viewport: { columns: 102, rows: 58, isFullscreen: true } })
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('3 tabs open in /sidecar')
+  expect(await ui.find({ type: 'Text' })).toBeUndefined()
+  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
   await ui.unmount()
 })
 

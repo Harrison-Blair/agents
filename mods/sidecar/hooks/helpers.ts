@@ -135,3 +135,10 @@ export function neighborOf(before: { path: string }[], after: { path: string }[]
   const stays = new Set(after.map(one => one.path))
   return [...before.slice(index + 1), ...before.slice(0, index).reverse()].find(one => stays.has(one.path))?.path ?? ''
 }
+
+// A short hash of a text, to tell two drawings apart.
+export function hashOf(text: string) {
+  let hash = 0x811c9dc5
+  for (let at = 0; at < text.length; at++) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193)
+  return hash >>> 0
+}

@@ -7,6 +7,15 @@ description: Show plans and their overviews, reviews and reports in the pane aut
 
 The mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab.
 
+## Where a document shows
+
+- The pane shows the documents while Claude Code puts the pane in the dock beside the chat, or in the seat that `/sidecar` asked for.
+- In each other state, the band above the prompt shows the documents. Examples are a terminal narrower than the dock and a closed pane.
+- In the band, the documents are tabs in the top line, before the task lists. The tab in view is bold.
+- The reply of `mcp__sidecar__show` says if the pane or the band shows the document. It also says when USER cannot see the band now.
+- USER scrolls the band with the mouse wheel over the band. USER can also press Ctrl+X Tab or click the band, and then use PageDown, PageUp and the arrows. The top line scrolls with the document.
+- USER closes the document in view with the mark ✕ after its title. A press on a tab shows that document at the top of the band.
+
 `USER` is the person who directs the session.
 
 ## When to use the pane
@@ -27,7 +36,7 @@ If `mcp__sidecar__show` is unavailable, give the answer in chat. Include the Mar
 
 ## Documents
 
-- Edit the same file to revise a document. The pane refreshes the visible document automatically.
+- Edit the same file to revise a document. The pane and the band refresh the visible document automatically.
 - Do not call `mcp__sidecar__show` to refresh a plan after a task edit. It can interrupt reading or search.
 - A Mermaid block in a document shows as a diagram.
 - A plan gets the title `Plan: <plan name>`. The skill `tasks` gives the form of the section `## Tasks` of a plan.
@@ -42,7 +51,7 @@ If `mcp__sidecar__show` is unavailable, give the answer in chat. Include the Mar
 
 1. Use the existing Markdown file. For a new document, write a Markdown file in the folder from the description of `mcp__sidecar__show`.
 2. Call `mcp__sidecar__show` with the absolute `path` of the file and a short `title`.
-3. Name the document in one chat line. Do not copy the document into chat. If the pane is out of view, give USER the instructions from the tool reply.
+3. Name the document in one chat line. Do not copy the document into chat. If USER cannot see the document, give USER the instructions from the tool reply.
 
 ## Claude Code: the place
 
@@ -56,17 +65,19 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 - `line` is a line number of the file, from 1 to the last line. The target is the heading of the section that has the line. For a line above the first heading, the target is the top of the document.
 - The target heading is the first row of the view. When the document is too short below the heading, the view is at the end of the document.
 - The reply names the target heading, or the top of the document.
-- When the pane is not on the screen, the reply says so. The view starts at the target when the pane shows the document.
+- In the band, the target heading is the first row of the band.
+- When USER cannot see the document, the reply says so. The view starts at the target when the pane or the band shows the document.
 - The tool refuses a heading that the document does not have, and a line outside the document. The error gives the headings, or the range of the lines.
-- A call with no place keeps the position of USER in an open tab.
-- The pane keeps the target until one of these events:
+- In the pane, a call with no place keeps the position of USER in an open tab. In the band, a call with no place shows the document at the top of the band.
+- The pane and the band keep the target until one of these events:
   - USER scrolls.
-  - USER selects a different tab.
+  - USER selects a different tab. In the band, USER selects a task list and then a document.
   - USER opens the list of closed documents.
-  - A new call of `mcp__sidecar__show`, or of the action `view`, names that tab. A rename or a move of the tab keeps the target.
+  - In the band, a tab closes. In the pane, the close of a different tab keeps the target.
+  - A new call of `mcp__sidecar__show` or of the action `view`, for any tab. A call with a place keeps its own target. A rename or a move of the tab keeps the target.
   - The text of the file changes.
 - For the tab in view, the action `list` gives the headings on the screen, in quotes. It also says when the view cuts a section at the top or at the bottom. Give the text in the quotes to `heading`.
-- When the pane did not measure the document, `list` says that the part on the screen is not known.
+- When the pane did not measure the document, `list` says that the part on the screen is not known. While the band shows the documents, `list` does not give the part on the screen.
 
 ## Claude Code: tabs
 

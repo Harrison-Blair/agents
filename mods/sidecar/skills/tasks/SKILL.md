@@ -36,6 +36,7 @@ The mod `sidecar` shows task lists in the band above the prompt of USER. Each li
 ## Claude Code
 
 - To write a list file with no content, use the Write tool. Do not use a shell command.
-- USER hides the band with `/band`. A new list file shows it again.
+- The band shares its top line with the documents of `mcp__sidecar__show` while the pane does not show them. A new list or a change of a list does not take the view from a document.
+- USER hides the band with `/band`, documents included. A new list file or a new document shows it again.
 - **Show completed** adds finished tasks to all lists for the session. A list with all tasks done does not show. A long list shows the part around the task in focus.
 - Question dialogs and permission prompts show the list in a box above them. A tall question dialog cuts the box top.

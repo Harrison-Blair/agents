@@ -3,7 +3,7 @@ import type { Tab } from '../types/index.d.ts'
 import { isDocument, isOneLine, sectionsOf, startsOf, targetOf } from './helpers'
 import { drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, target, tops, updateDocs } from './state'
 import { changeList } from './store'
-import { close, moveTab, openPane, putInView, select } from './actions'
+import { close, isInBand, moveTab, openPane, putInView, select } from './actions'
 import { placeNow } from './focus'
 import { codeLinesOf } from './list'
 
@@ -17,7 +17,7 @@ const MAX_CHARACTERS = 100_000
 // The mod adds no text to the system prompt.
 function descriptionOf(folder: string) {
   return [
-    'Show a Markdown file in the display area beside the chat, in a tab. A Mermaid block in the file shows as a diagram.',
+    'Show a Markdown file in a tab of the Sidecar display area: the pane beside the chat, or the band above the prompt when the pane has no room. A Mermaid block in the file shows as a diagram.',
     `Put a new document in ${folder}. To show a Markdown file that exists, use its path.`,
     'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
     'Before your first call of this tool, load the skill `sidecar:pane` and follow it.',
@@ -34,16 +34,35 @@ export async function isOnScreen($: EngineInterface) {
 
 // The state of the pane as the person sees it, for each reply that speaks about the pane: '' when the pane shows its
 // tabs, else what is true and what to tell the person. It reads the entry of `$.ui.panes()` (none: closed;
-// `isPlaced` false: it waits for room; `isShown` false: behind the pane of another mod), and the last draw: a pane
-// above the prompt of a narrow terminal draws one line (`isLine`). The entry comes first: `isLine` is not drawn anew
-// while the pane is not drawn.
+// `isPlaced` false: it waits for room; `isShown` false: behind the pane of another mod).
 export async function paneNote($: EngineInterface) {
   const entry = (await $.ui.panes()).find(one => one.id === PANE)
   if (!entry) return 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'
   if (!entry.isPlaced) return 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'
   if (!entry.isShown) return 'The pane is behind the pane of another mod. Tell the person to click the tab "Sidecar" at the top of the pane area.'
-  if (drawn.isLine) return 'The pane shows only one line above the prompt, because the terminal has no room for it. Tell the person that the command /sidecar opens it in the full window.'
   return ''
+}
+
+// The state of the band above the prompt, from the band part: whether a person sees the session, whether /band hid the
+// band, whether the person collapsed it, whether a survey holds it, whether it had no room for one line of a document at
+// its last draw, and whether a task list is in view in it.
+export type BandState = { isInteractive: boolean; isHidden: boolean; isCollapsed: boolean; hasSurvey: boolean; isTooShort: boolean; isListInView: boolean }
+
+// The state of the band as the person sees it, for each reply that speaks about a document in the band: '' when the band
+// shows the document in view, else what is true and what to tell the person.
+export function bandNote(band: BandState) {
+  if (!band.isInteractive) return 'No person sees this session: it has no screen.'
+  if (band.isHidden) return 'The person hid the band above the prompt with /band. The command /band or a new call of `show` shows it again.'
+  if (band.isCollapsed) return 'The person collapsed the band above the prompt. Tell the person that Ctrl+X Ctrl+A expands it. A mod cannot expand it.'
+  if (band.hasSurvey) return 'A survey holds the band above the prompt now. The band shows the document again after the survey.'
+  if (band.isTooShort) return 'The terminal has no room for the band above the prompt now. The band shows the document again when the terminal is taller or the prompt is shorter.'
+  if (band.isListInView) return 'The band above the prompt shows a task list. A press on the tab of a document shows the document.'
+  return ''
+}
+
+// The reply note of a tool action: the note of the band while the documents show in the band, else the note of the pane.
+async function placeNote($: EngineInterface, band: BandState) {
+  return (await isInBand($)) ? bandNote(band) : paneNote($)
 }
 
 // The tool `tabs`. The search of the tools reads the start of the description: it starts with the words of the requests.
@@ -51,11 +70,11 @@ const TABS_DESCRIPTION = [
   'Tab, close, rename, order, pane: control the tabs and the pane of the Sidecar display area. One change for each call.',
   'A tab is named by the `path` of its file, as `show` was given it. The "+" tab opens the list of closed documents: it is not a tab of this tool.',
   'Actions and their fields:',
-  '- `list`: the open tabs in the order of the row, with path and title, the tab in view, what the person sees of the pane, and the headings on the screen.',
+  '- `list`: the open tabs in the order of the row, with path and title, the tab in view, and what the person sees of the pane or the band. While the pane shows the documents, also the headings on the screen.',
   '- `close`, `path`: close the tab. The file stays on disk. The close of the last tab closes the pane.',
   '- `rename`, `path`, `title`: give the tab a new title. The list of closed documents shows it too.',
   '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
-  '- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as `list` or the error gives it.',
+  '- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as `list` or the error gives it. In the band, `list` gives no headings: give a heading of the file.',
   '`move` and `view` do not open a closed pane.',
   '- `open_pane`: open the pane. When only the person can bring it on the screen, the reply says what to tell the person.',
   '- `close_pane`: close the pane. The tabs stay.',
@@ -99,16 +118,17 @@ export function placeError(text: string, input: { heading?: unknown; line?: unkn
 }
 
 // Keep the target of the place of a call for the tab `path` with the text `text`, and give the words of the reply for the
-// place. With no place, a target of that tab ends, and the reply has no words for it.
+// place. With no place, the kept target ends, also the target of a different tab, and the reply has no words for it.
+// Each call with a place is a new request, also for the same target: `call` counts them.
 export function keepTarget(path: string, text: string, place: { heading: string } | { line: number } | undefined) {
   if (!place) {
-    if (target.path === path) target.path = ''
+    target.path = ''
     return ''
   }
   const { sections } = sectionsOfText(text)
   // The check of the place gives '' only for a place that the text has.
   const one = sections[targetOf(sections, place)] as { start: number; heading?: string }
-  Object.assign(target, { path, line: one.start, text })
+  Object.assign(target, { path, line: one.start, text, call: target.call + 1 })
   return one.heading === undefined ? ' at the top of the document' : ` at the heading ${JSON.stringify(one.heading)}`
 }
 
@@ -130,31 +150,45 @@ async function renameByTool($: EngineInterface, { path, title }: Input) {
 }
 
 // `move`: a drag moves a tab of the row. The tool moves each open tab. A close by the person during the call removes the tab.
-async function moveByTool($: EngineInterface, { path, position }: Input) {
+async function moveByTool($: EngineInterface, { path, position }: Input, band: () => Promise<BandState>) {
   await moveTab($, path, position - 1, at => at >= 0)
   if (!(await readPicking($))) putInView($, await readShown($))
-  return [`The tab ${path} is at position ${position}.`, await paneNote($)].join(' ').trim()
+  return [`The tab ${path} is at position ${position}.`, await placeNote($, await band())].join(' ').trim()
 }
 
-async function viewByTool($: EngineInterface, input: Input) {
+async function viewByTool($: EngineInterface, input: Input, band: () => Promise<BandState>) {
   const { path } = input
-  await select($, path)
-  const at = keepTarget(path, (await readTexts($))[path] as string, placeIn(input))
+  // A view with no place ends the kept target before the read of the file: a draw during the read keeps the request for
+  // the top of the band.
+  if (!placeIn(input)) target.path = ''
+  if (!(await select($, path))) return `The tab ${path} closed during the call: it is not in view. Call the action \`list\` for the open tabs.`
   putInView($, path)
   // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
   if ((await placeNow($)) === 'tabs') keys.mark = path
+  // The file can change between the check of the place and this read. The tab is in view and in the row.
+  const text = (await readTexts($))[path] as string
+  const wrong = placeIn(input) ? placeError(text, input) : ''
+  if (wrong) {
+    target.path = ''
+    return { deny: `${wrong} The file changed during the call. The tab ${path} is in view.` }
+  }
+  const at = keepTarget(path, text, placeIn(input))
+  if (await isInBand($)) {
+    const state = await band()
+    const note = bandNote(state)
+    if (note === '') return `The band above the prompt shows the tab ${path}${at}.`
+    // A press on a task list during the read of the file: the band shows the task list, not the document.
+    if (state.isListInView) return `The tab ${path} is the document tab of the band${at}. ${note}`
+    return `The tab ${path} is the tab that the band shows${at}. ${note}`
+  }
   const note = await paneNote($)
   return note === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the pane shows${at}. ${note}`
 }
 
-// `open_pane`: an open of a pane that Claude Code holds neither places it nor brings it to the front, nor gives the one
-// line more room: only the person does. So only a closed pane gets an open. A new pane is not drawn yet: `isLine` of
-// the last draw, before the close, is not true of it.
+// `open_pane`: an open of a pane that Claude Code holds neither places it nor brings it to the front: only the person
+// does. So only a closed pane gets an open.
 async function openPaneByTool($: EngineInterface) {
-  if (!(await $.ui.panes()).some(one => one.id === PANE)) {
-    drawn.isLine = false
-    await openPane($, false)
-  }
+  if (!(await $.ui.panes()).some(one => one.id === PANE)) await openPane($, false)
   return (await paneNote($)) || 'The pane is open.'
 }
 
@@ -178,13 +212,14 @@ const ACTIONS: Record<string, { fields: string[]; hasPlace?: true }> = {
 
 // The work of each action. Claude Code loads a hooks module only when each call that passes `$` names its function,
 // so the table holds no function.
-export function runAction($: EngineInterface, input: Input) {
+// `band` gives the state of the band at the time of the reply.
+export async function runAction($: EngineInterface, input: Input, band: () => Promise<BandState>): Promise<string | { deny: string }> {
   switch (input.action) {
-    case 'list': return listOf($)
+    case 'list': return listOf($, await band())
     case 'close': return closeByTool($, input)
     case 'rename': return renameByTool($, input)
-    case 'move': return moveByTool($, input)
-    case 'view': return viewByTool($, input)
+    case 'move': return moveByTool($, input, band)
+    case 'view': return viewByTool($, input, band)
     case 'open_pane': return openPaneByTool($)
     default: return closePaneByTool($)
   }
@@ -220,10 +255,21 @@ export async function wrongInput($: EngineInterface, input: Record<string, unkno
   return ''
 }
 
-// The reply of the action `list`: short text for a model.
-async function listOf($: EngineInterface) {
+// The reply of the action `list`: short text for a model. While the documents show in the band, the band has no
+// selector, and the band does not say which part of the document is on the screen.
+async function listOf($: EngineInterface, band: BandState) {
   const list = await readDocs($)
   const path = await readShown($)
+  if (list.length > 0 && (await isInBand($))) {
+    const note = bandNote(band)
+    return [
+      `${note || 'The band above the prompt shows the documents.'} The open tabs, in the order of the band:`,
+      ...list.map((one, index) => `${index + 1}. "${one.title}", ${one.path}${one.path === path && !band.isListInView ? ' (in view)' : ''}`),
+      'The band does not say which part of the document is on the screen.',
+    ].join('\n')
+  }
+  // No person sees a session with no screen: the reply gives no instructions for a person.
+  if (list.length === 0 && !band.isInteractive) return `${bandNote(band)} No tab is open.`
   const isPicking = await readPicking($)
   const note = await paneNote($)
   const pane = note || 'The pane is open.'
