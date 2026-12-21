@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
 import { FOLDER, PLAN, NOTES, pane, show, command, engine, partsOf, topOf, linesOf, labelsOf, pressAt, press, measured, scroll, START, THIRD, inView, kept, resumable, rowsOf, pressRow, HOUR, fullPane, ring, stopKey, markedOf, ringToTabs, docsOf } from './helpers'
 import type { Drawn, Mount, Part } from './helpers'
 
@@ -99,7 +100,21 @@ test('each document of the selector has 3 lines, and its title and path stop aft
   await ui.unmount()
 })
 
-test('a document whose file cannot be read leaves the list of the project when the selector opens', async ($, on) => {
+// A file that is not there, with the code that Claude Code gives: the error ends with "failed: ENOENT" (a live probe of
+// Claude Code 2.1.334 and 2.1.354). The shared stand-in refuses the read of a file that is not there with its own text.
+// The probe loads apart from this file, so it uses no name of this file.
+const MISSING = {
+  name: 'missing',
+  tier: 'prepend',
+  register: (on: On) => {
+    on('fs.read', async ($, e, next) => {
+      const result = await next(e)
+      return 'deny' in result ? { deny: 'ENOENT' } : result
+    })
+  },
+} as const
+
+test('a document whose file is not there leaves the list of the project when the selector opens', { plugins: [MISSING] }, async ($, on) => {
   const files: Record<string, string> = { [PLAN]: 'The plan.', [NOTES]: 'The notes.', [THIRD]: 'The third.' }
   const seen = engine(on, files)
   await show($, PLAN, 'Plan')
@@ -116,6 +131,28 @@ test('a document whose file cannot be read leaves the list of the project when t
   await press(ui, 'pick')
   expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Plan'])
   expect((seen.store['documents -home-u-app']?.value as { path: string }[]).map(one => one.path)).toEqual([THIRD, PLAN])
+  await ui.unmount()
+})
+
+// A file that is there but cannot be read: each read of it fails with the code of a file with no read permission. A live
+// probe of Claude Code 2.1.334 and 2.1.354 gives "failed: EACCES" for a file with mode 000, and "failed: ENOENT" for a
+// file that is not there. The probe loads apart from this file, so it uses no name of this file.
+const LOCKED = {
+  name: 'locked',
+  tier: 'prepend',
+  register: (on: On) => {
+    on('fs.read', async ($, e, next) => (/[\\/]locked\.md$/.test(e.path) ? { deny: 'EACCES' } : next(e)))
+  },
+} as const
+
+test('a document whose file is there but cannot be read stays in the list of the project when the selector opens', { plugins: [LOCKED] }, async ($, on) => {
+  const locked = `${FOLDER}/locked.md`
+  const seen = engine(on, { [PLAN]: 'The plan.', [locked]: 'The locked file.' })
+  seen.store['documents -home-u-app'] = { value: [{ path: locked, title: 'Locked', shown: seen.now }, { path: PLAN, title: 'Plan', shown: seen.now - HOUR }], version: 4 }
+  await $.command.run(command(200))
+  const ui = await $.ui.mount(pane(100))
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Locked', 'Plan'])
+  expect((seen.store['documents -home-u-app']?.value as { path: string }[]).map(one => one.path)).toEqual([locked, PLAN])
   await ui.unmount()
 })
 
