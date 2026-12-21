@@ -2,9 +2,8 @@ import type { Elements, EngineInterface, Register } from 'claude-code'
 import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf } from './model'
 import type { Chunk, Drawing, Part, Styles, TableLine } from './model'
 
-// The drawing of `source` in `columns` columns, from the bundled renderer. Undefined when no Python 3.9 or later
-// runs the script, or the script fails: the source then shows.
-// The drawing of the script, or the error of the first interpreter that failed: Python 3 can be `python3` or `python`.
+// The drawing of `source` in `columns` columns, from the bundled renderer. When no Python 3.9 or later runs the script,
+// it gives the reason: the error of the first interpreter that failed. Python 3 can be `python3` or `python`.
 async function render($: EngineInterface, source: string, columns: number): Promise<Drawing> {
   const script = `${$.plugin.root}/scripts/display.py`
   const stdin = JSON.stringify({ source, columns })
@@ -51,9 +50,9 @@ async function drawingOf($: EngineInterface, source: string, columns: number, si
 
 // A drawing as one Text for each line, with a Text for each run of one look. An empty line is one space,
 // so that it keeps its row. The characters are those of the drawing: the looks only color them.
-function diagramOf({ Box, Text }: Pick<Elements['terminal'], 'Box' | 'Text'>, lines: Chunk[][], styles: Styles, key?: string) {
+function diagramOf({ Box, Text }: Pick<Elements['terminal'], 'Box' | 'Text'>, lines: Chunk[][], styles: Styles) {
   return (
-    <Box key={key} flexDirection="column" flexShrink={0}>
+    <Box flexDirection="column" flexShrink={0}>
       {lines.map((line, row) => (
         <Text key={String(row)}>
           {line.length === 0 ? ' ' : line.flatMap(chunk => runsOf(chunk, styles)).map(([text, look], at) => <Text key={String(at)} {...look}>{text}</Text>)}

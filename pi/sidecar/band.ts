@@ -121,7 +121,6 @@ type Target = { from: number; to: number; press: () => void };
 // The state of the band that Pi keeps over /reload (see index.ts).
 export type Kept = { view: string; hidden: string[] | null; isExpanded: boolean };
 
-// The band. `folder` is the band folder, or '' when the session has no band folder (no session file).
 // Escape codes for a style or a link.
 const CODES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
@@ -165,6 +164,7 @@ export function finishedLine(line: string, width: number, style: { widthOf(text:
   return plain + " ".repeat(Math.max(0, width - style.widthOf(plain)));
 }
 
+// The band. `folder` is the band folder, or '' when the session has no band folder (no session file).
 export class Band {
   lists: List[] = [];
   // The documents of the tool `sidecar_show`. They are tabs of the top line before the task lists.
@@ -380,7 +380,6 @@ export class Band {
 
   // The full window of /sidecar: the band at full height. The top line has a "+" name before the documents: it shows
   // the list of closed documents. With no document and no task list, the list is in view.
-
   // The list of closed documents is in view: the person or a call put it in view, or no document and no task list is
   // left. The state of each event gives it, also before the next draw.
   get isPicking() {

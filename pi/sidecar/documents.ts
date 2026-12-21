@@ -39,7 +39,7 @@ export function placeError(text: string, input: { heading?: unknown; line?: unkn
 }
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
-export type Drawer = {
+type Drawer = {
   text(text: string, width: number): string[];
   table(rows: Row[], width: number): string[];
 };

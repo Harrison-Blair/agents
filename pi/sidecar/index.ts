@@ -331,13 +331,13 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
-  // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
-  // replaces an older one that ends later.
   // The visit to "+" of an Enter on a list with no row yet, before the first read of the visit. The read opens its chosen
   // row only in that visit. A later key (also a change of the search text) or a failed read cancels the Enter. A return
   // to "+" is a new visit.
   let heldEnter: number | undefined;
+  // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
+  // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
+  // replaces an older one that ends later.
   let reads = 0;
   const readChoices = async () => {
     const at = ++reads;
@@ -420,7 +420,6 @@ export default function (pi: ExtensionAPI) {
 
   // /sidecar and `open_pane`: the full window of /sidecar over the screen. It shows the band at full height, with a "+"
   // name for the list of closed documents. Escape closes it.
-  // The window opens or closes: the next draw measures a different surface.
   const endWindow = () => {
     band.isInWindow = false;
     band.isPicking = false;
