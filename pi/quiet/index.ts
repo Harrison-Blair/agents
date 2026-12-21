@@ -1,5 +1,5 @@
 // Pi extension: quiet mode. /quiet folds each run of tool rows into one count line, with a running line under it
-// for the calls that have not ended; ctrl+o shows all.
+// for the calls that have not ended, after an animated icon; ctrl+o shows all.
 // Linked into ~/.pi/agent/extensions/quiet by scripts/setup.sh. The rules are in mods/quiet/hooks/rules.ts.
 //
 // Every tool row gets a self shell (renderShell "self"), because Pi fixes the shell of a row when it
@@ -153,8 +153,9 @@ function quietRenderers(tracker: Tracker, toolName: string, stock: ToolRenderers
       kept.text = undefined;
       if (draw.kind === "line" || draw.kind === "none") {
         // The stock call renderer draws also while the row is folded: a timed renderer starts its clock here.
-        if (stock?.renderCall) kept.call = stockCall(args, theme, context, kept);
-        return draw.kind === "line" ? new Text(lineText(draw, (color, text) => theme.fg(color, text)), context.outputPad, 0) : new Container();
+        // A tick of the icon changes only the icon, so it skips the stock renderer (an edit renders its diff again).
+        if (stock?.renderCall && !tracker.ticking) kept.call = stockCall(args, theme, context, kept);
+        return draw.kind === "line" ? new Text(lineText(draw, (color, text) => theme.fg(color, text), tracker.icon()), context.outputPad, 0) : new Container();
       }
       if (stock === undefined) {
         // formatToolExecution of tool-execution.js: a tool without a definition draws its name, its arguments
@@ -223,4 +224,5 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_end", (event) => tracker.messageEnd(event.message));
   pi.on("tool_execution_start", (event) => tracker.toolStart(event));
   pi.on("tool_execution_end", (event) => tracker.toolEnd(event));
+  pi.on("agent_end", () => tracker.agentEnd());
 }

@@ -2,6 +2,8 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, SessionMessage } from 'claude-code'
 
+import { SPINNER } from '../hooks/rules'
+
 // The engine beneath the mod: the stored transcript, the store of the mod, and the stock rows.
 function engine(on: On, messages: SessionMessage[], stored: Record<string, unknown> = {}) {
   const seen = { messages, store: stored, toasts: [] as string[], invalidations: 0 }
@@ -222,7 +224,7 @@ test('R9: while a run grows over two steps, its line changes from one command to
   step.uses = [['b2', 'Bash', { command: 'pwd' }]]
   await runStep($, 1)
   // Q8: the streamed call is open until its row reports its end.
-  expect(await linesOf(first)).toEqual(['Ran 1 command', 'Running 1 command'])
+  expect(await linesOf(first)).toEqual(['Ran 1 command', 'Running 1 command…'])
   expect(await shown(await $.ui.mount(use('b2', 'Bash')))).toBe('hidden')
   expect(await linesOf(first)).toEqual(['Ran 2 commands'])
 })
@@ -280,7 +282,7 @@ test('Q8 R1, R2: the first row draws the count line and the running line directl
   engine(on, SLEEP)
   await quietOn($)
   const first = await $.ui.mount(use('r1', 'Read'))
-  expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command'])
+  expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command…'])
   const tree = (await first.drawn()) as { type: string; props: Record<string, unknown> }
   expect(tree).toMatchObject({ type: 'Box', props: { marginTop: 1, flexDirection: 'column' } })
   expect(await shown(await $.ui.mount(use('r2', 'Read')))).toBe('hidden')
@@ -298,7 +300,7 @@ for (const [how, ended] of [
     const first = await $.ui.mount(use('r1', 'Read'))
     const sleep = use('b1', 'Bash', { running: true, input: { command: 'sleep 15' } })
     const row = await $.ui.mount(sleep)
-    expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command'])
+    expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command…'])
     const before = seen.invalidations
     await row.redraw({ ...sleep.props, ...ended })
     expect(seen.invalidations).toBeGreaterThan(before)
@@ -317,7 +319,7 @@ test('Q8 R1a: a call whose input streams (a tool chunk, no row yet) is open', as
   step.uses = [['w1', 'Write', { file_path: 'n.md' }]]
   await runStep($, 1)
   expect(seen.invalidations).toBeGreaterThan(before)
-  expect(await linesOf(first)).toEqual(['Read 1 file', 'Editing 1 file'])
+  expect(await linesOf(first)).toEqual(['Read 1 file', 'Editing 1 file…'])
 })
 
 test('Q8 R3, R4: a calls-only group draws the running line of its open call, and redraws when the call ends', async ($, on) => {
@@ -325,7 +327,7 @@ test('Q8 R3, R4: a calls-only group draws the running line of its open call, and
   await quietOn($)
   const running = group('grp', [['r1', 'Read', { file_path: 'a' }], ['g1', 'Grep', { pattern: 'x' }]], { running: ['g1'] })
   const folded = await $.ui.mount(running)
-  expect(await linesOf(folded)).toEqual(['Read 1 file', 'Running 1 search'])
+  expect(await linesOf(folded)).toEqual(['Read 1 file', 'Running 1 search…'])
   await folded.redraw(group('grp', [['r1', 'Read', { file_path: 'a' }], ['g1', 'Grep', { pattern: 'x' }]]).props)
   expect(await linesOf(folded)).toEqual(['Read 1 file, searched 1 time'])
 })
@@ -336,7 +338,7 @@ test('Q8 R3a: a calls-only group with an open Bash that turns into a stock group
   const edit = await $.ui.mount(use('e1', 'Edit'))
   const calling = group('grp', [['r1', 'Read', { file_path: 'b' }], ['b1', 'Bash', { command: 'false' }]], { running: ['b1'] })
   const folded = await $.ui.mount(calling)
-  expect(await linesOf(edit)).toEqual(['Read 1 file, edited 1 file', 'Running 1 command'])
+  expect(await linesOf(edit)).toEqual(['Read 1 file, edited 1 file', 'Running 1 command…'])
   expect(await shown(folded)).toBe('hidden')
   // The command fails: the group holds an errored call, so it is not calls-only and draws as stock.
   const failed = { ...calling.props, isCallsOnly: false, calls: calling.props.calls.map(call => ({ ...call, isRunning: false, isErrored: call.tool_use_id === 'b1', output: 'out' })) }
@@ -415,12 +417,106 @@ test('Q8 R10: the count line draws dim and the running line in the spinner color
   const first = await $.ui.mount(use('r1', 'Read'))
   const [count, running] = (await first.findAll({ type: 'Text' })).map(found => ({ text: found.text, dimColor: found.props.dimColor, color: found.props.color }))
   expect(count).toEqual({ text: 'Read 2 files', dimColor: true, color: undefined })
-  expect(running).toEqual({ text: 'Running 1 command', dimColor: undefined, color: 'claude' })
+  expect(running).toEqual({ text: 'Running 1 command…', dimColor: undefined, color: 'claude' })
 })
 
 test('Q8 R10: a run with only open calls draws its running line alone, in the spinner color', async ($, on) => {
   engine(on, [said('user', 'Go.'), inFlight(['b1', 'Bash', { command: 'sleep 10' }], ['b2', 'Bash', { command: 'sleep 10' }])])
   await quietOn($)
   const first = await $.ui.mount(use('b1', 'Bash', { running: true }))
-  expect((await first.findAll({ type: 'Text' })).map(found => [found.text, found.props.color, found.props.dimColor])).toEqual([['Running 2 commands', 'claude', undefined]])
+  expect((await first.findAll({ type: 'Text' })).map(found => [found.text, found.props.color, found.props.dimColor])).toEqual([['Running 2 commands…', 'claude', undefined]])
+})
+
+// ---- Q12: the icon and the run-in-background hint of the running line ----
+
+test('Q12 R2: on the terminal the running line starts with the animated icon of Claude Code', async ($, on) => {
+  engine(on, SLEEP)
+  await quietOn($)
+  const first = await $.ui.mount(use('r1', 'Read'))
+  const icons = await first.findAll({ type: 'Client' })
+  expect(icons.map(icon => icon.props)).toEqual([expect.objectContaining({ module: 'hooks/spinner.ts', props: SPINNER.claude })])
+  expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command…'])
+})
+
+test('Q12 R2: on another surface the running line is its text alone', async ($, on) => {
+  engine(on, SLEEP)
+  await quietOn($)
+  const first = await $.ui.mount({ ...use('r1', 'Read'), surface: 'vscode' })
+  expect(await first.findAll({ type: 'Client' })).toEqual([])
+  expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command…'])
+})
+
+const HINT = '(ctrl+b to run in background)'
+// The run-in-background pill of Claude Code under a running call.
+const pill = (id: string) => ({
+  plugin: 'quiet', surface: 'terminal', component: 'ToolProgress', requestId: `pill-${id}`,
+  props: { tool_use_id: id, kind: 'background_hint', hint: HINT },
+} as const)
+const SILENT = [said('user', 'Go.'), calls(['r1', 'Read', { file_path: 'a.ts' }]), inFlight(['b1', 'Bash', { command: 'sleep 10' }])]
+const sleeping = (more: { isExpanded?: boolean; isCallsOnly?: boolean } = {}) =>
+  group('grp', [['r1', 'Read', { file_path: 'a.ts' }], ['b1', 'Bash', { command: 'sleep 10' }]], { running: ['b1'], ...more })
+
+test('Q12 R3: a pill that comes after the row moves its hint to the end of the running line; the hint goes when the call ends', async ($, on) => {
+  const seen = engine(on, SILENT)
+  await quietOn($)
+  const row = await $.ui.mount(sleeping())
+  expect(await linesOf(row)).toEqual(['Read 1 file', 'Running 1 command…'])
+  const before = seen.invalidations
+  const hint = await $.ui.mount(pill('b1'))
+  // The row gets no new props (a silent command): the mod redraws it.
+  expect(seen.invalidations).toBeGreaterThan(before)
+  expect(await linesOf(row)).toEqual(['Read 1 file', 'Running 1 command…', ` ${HINT}`])
+  expect((await row.findAll({ type: 'Text' })).map(found => [found.props.color, found.props.dimColor])).toEqual([[undefined, true], ['claude', undefined], [undefined, true]])
+  expect(await shown(hint)).toBe('hidden')
+  await row.redraw(group('grp', [['r1', 'Read', { file_path: 'a.ts' }], ['b1', 'Bash', { command: 'sleep 10' }]]).props)
+  expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])
+})
+
+test('Q12 R3: the hint of the terminal shows only on the terminal; a row of another surface leaves it there', async ($, on) => {
+  const seen = engine(on, SILENT)
+  await quietOn($)
+  const row = await $.ui.mount(sleeping())
+  const hint = await $.ui.mount(pill('b1'))
+  const remote = await $.ui.mount({ ...sleeping(), surface: 'vscode', requestId: 'grp-remote' })
+  expect(await linesOf(remote)).toEqual(['Read 1 file', 'Running 1 command…'])
+  const before = seen.invalidations
+  await remote.redraw(sleeping({ isExpanded: true }).props)
+  expect(seen.invalidations).toBe(before)
+  expect(await linesOf(row)).toEqual(['Read 1 file', 'Running 1 command…', ` ${HINT}`])
+  expect(await shown(hint)).toBe('hidden')
+})
+
+test('Q12 R4: ctrl+o brings the pill back; folded again, the hint returns to the line', async ($, on) => {
+  engine(on, SILENT)
+  await quietOn($)
+  const row = await $.ui.mount(sleeping())
+  const hint = await $.ui.mount(pill('b1'))
+  expect(await shown(hint)).toBe('hidden')
+  await row.redraw(sleeping({ isExpanded: true }).props)
+  expect((await hint.find({ type: 'Text' }))?.text).toBe('stock ToolProgress pill-b1')
+  await row.redraw(sleeping().props)
+  expect(await shown(hint)).toBe('hidden')
+  expect(await linesOf(row)).toEqual(['Read 1 file', 'Running 1 command…', ` ${HINT}`])
+})
+
+test('Q12 R4: with quiet off, and after /quiet turns it off, the pill draws as stock', async ($, on) => {
+  engine(on, SILENT)
+  await $.session.start(START)
+  const row = await $.ui.mount(sleeping())
+  const hint = await $.ui.mount(pill('b1'))
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  expect((await hint.find({ type: 'Text' }))?.text).toBe('stock ToolProgress pill-b1')
+  await $.command.run(QUIET)
+  expect(await shown(hint)).toBe('hidden')
+  await $.command.run(QUIET)
+  expect((await hint.find({ type: 'Text' }))?.text).toBe('stock ToolProgress pill-b1')
+})
+
+test('Q12 R4: the pill of a call in a stock group draws as stock', async ($, on) => {
+  engine(on, SILENT)
+  await quietOn($)
+  const row = await $.ui.mount(sleeping({ isCallsOnly: false }))
+  const hint = await $.ui.mount(pill('b1'))
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  expect((await hint.find({ type: 'Text' }))?.text).toBe('stock ToolProgress pill-b1')
 })

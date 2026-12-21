@@ -1,12 +1,13 @@
 import type { EngineInterface, Register, RenderInput, SessionMessage, ToolGroupCall } from 'claude-code'
 
-import { COMMAND_DESCRIPTION, type Draw, holdsRunningScript, type Item, Runs, toggleNotice } from './rules'
+import { COMMAND_DESCRIPTION, type Draw, holdsRunningScript, type Item, Runs, SPINNER, toggleNotice } from './rules'
 
 // Quiet mode: /quiet folds each run of tool rows into one count line ("Read 2 files, edited 1 file, ran 2 commands").
 // A call is open until it ends; the open calls of a run leave the count line and go into a running line under it
 // ("Running 1 command"). The row or calls-only group that holds the first call of a run draws the lines; each other
 // row of the run, each result and each other calls-only group of the run draw at zero height. ctrl+o (isExpanded)
-// draws every row as stock.
+// draws every row as stock. On the terminal the running line starts with an animated icon (spinner.ts) and ends with
+// the run-in-background hint of an open call of the run, which then leaves its own row (the pill).
 // The hooks change the drawing only: the transcript, the model context and the stored rows stay as they are.
 
 const COMMAND = 'quiet'
@@ -31,14 +32,25 @@ function endedOf(messages: readonly SessionMessage[]): string[] {
 // A row that has its output, an error or an interrupt shows a call that has ended.
 const hasEnded = (call: Pick<ToolGroupCall, 'output' | 'isErrored' | 'isInterrupted'>) => call.output !== undefined || call.isErrored || call.isInterrupted
 
-// The lines of a run: the count line (dim), then the running line directly under it in the spinner color, with the
-// blank line above and the indent of a stock group line.
-function countRow($: EngineInterface, e: RenderInput, draw: Extract<Draw, { kind: 'line' }>) {
+// The lines of a run whose first call is `first`: the count line (dim), then the running line directly under it in
+// the spinner color, with the blank line above and the indent of a stock group line. Only the terminal raises the
+// pill and has the icon (VS Code and mobile have no Client).
+function countRow($: EngineInterface, e: RenderInput, draw: Extract<Draw, { kind: 'line' }>, first: string) {
+  const Client = e.surface === 'terminal' ? $.ui.resolve(e).Client : undefined
+  const hint = Client !== undefined && draw.running !== undefined ? hintOf(first) : undefined
+  // Only a row of the terminal decides where the hint of the terminal draws.
+  if (Client !== undefined) showHint($, first, hint?.id)
   const { Box, Text } = $.ui.resolve(e)
   return (
     <Box marginTop={1} paddingLeft={2} flexDirection="column">
       {draw.count !== undefined && <Text dimColor>{draw.count}</Text>}
-      {draw.running !== undefined && <Text color="claude">{draw.running}</Text>}
+      {draw.running !== undefined && (
+        <Box flexDirection="row">
+          {Client !== undefined && <Client key={`spin-${e.requestId}`} module="./spinner.ts" props={SPINNER.claude} />}
+          <Text color="claude">{draw.running}</Text>
+          {hint !== undefined && <Text dimColor> {hint.text}</Text>}
+        </Box>
+      )}
     </Box>
   )
 }
@@ -57,6 +69,34 @@ let runs = new Runs('claude')
 // script of Code Mode (Claude Code's own live line shows what the script runs). Such a group ends the run.
 const stockCalls = new Set<string>()
 let loading: Promise<void> | undefined
+// The run-in-background hint of each call whose pill drew (`ToolProgress`), and for the first call of each run
+// whose running line shows a hint, the call of that hint. A pill draws nothing only while its hint is on a line.
+const hints = new Map<string, string>()
+const lines = new Map<string, string>()
+
+// The hint of the first open call of the run of `first` that has one.
+function hintOf(first: string): { id: string; text: string } | undefined {
+  for (const item of runs.items()) {
+    if (item.kind !== 'call' || runs.first(item.id) !== first || runs.hasEnded(item.id)) continue
+    const text = hints.get(item.id)
+    if (text !== undefined) return { id: item.id, text }
+  }
+  return undefined
+}
+
+// The row of the run of `first` draws the hint of the call `id`, or no hint; a change redraws the pills.
+function showHint($: EngineInterface, first: string, id: string | undefined) {
+  if (lines.get(first) === id) return
+  if (id === undefined) lines.delete(first)
+  else lines.set(first, id)
+  $.ui.invalidate('ui.render')
+}
+
+// A row of the terminal that draws no lines of a run (stock, ctrl+o, quiet off, nothing) shows no hint.
+function showNoHint($: EngineInterface, e: RenderInput, ids: readonly string[]) {
+  if (e.surface !== 'terminal') return
+  for (const id of ids) showHint($, id, undefined)
+}
 
 // Recompute the runs; redraw the hooked rows when a drawing changed.
 function relayout($: EngineInterface) {
@@ -79,6 +119,8 @@ async function rebind($: EngineInterface) {
   loading = undefined
   runs = new Runs('claude')
   stockCalls.clear()
+  hints.clear()
+  lines.clear()
   await ensureLoaded($)
   $.ui.invalidate('ui.render')
 }
@@ -158,12 +200,12 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     await ensureLoaded($)
-    noteEnded($, e.props.tool_use_id, e.props)
-    if (!quiet || e.props.isExpanded) return next(e)
-    const draw = drawOf($, e.props.tool_use_id, e.props.tool, e.props.input)
-    if (draw.kind === 'stock') return next(e)
-    if (draw.kind === 'line') return countRow($, e, draw)
-    return hidden($, e)
+    const id = e.props.tool_use_id
+    noteEnded($, id, e.props)
+    const draw = quiet && !e.props.isExpanded ? drawOf($, id, e.props.tool, e.props.input) : undefined
+    if (draw?.kind === 'line') return countRow($, e, draw, id)
+    showNoHint($, e, [id])
+    return draw?.kind === 'none' ? hidden($, e) : next(e)
   })
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
@@ -185,10 +227,27 @@ export const register: Register = on => {
       }
       relayout($)
     }
-    if (!quiet || e.props.isExpanded || isStock) return next(e)
+    if (!quiet || e.props.isExpanded || isStock) {
+      showNoHint($, e, ids)
+      return next(e)
+    }
     const found = e.props.calls.map(call => drawOf($, call.tool_use_id!, call.tool, call.input))
-    const line = found.find(draw => draw.kind === 'line')
-    if (line?.kind === 'line') return countRow($, e, line)
+    const index = found.findIndex(draw => draw.kind === 'line')
+    const line = found[index]
+    if (line?.kind === 'line') return countRow($, e, line, ids[index]!)
+    showNoHint($, e, ids)
     return found.every(draw => draw.kind === 'none') ? hidden($, e) : next(e)
+  })
+
+  // The run-in-background pill under a running call (terminal only). While quiet folds the run of the call, its hint
+  // moves to the end of the running line and the pill draws nothing; else the pill draws as stock.
+  on('ui.render', { component: 'ToolProgress', props: { kind: 'background_hint' } }, async ($, e, next) => {
+    await ensureLoaded($)
+    const id = e.props.tool_use_id
+    if (e.props.hint !== '' && hints.get(id) !== e.props.hint) {
+      hints.set(id, e.props.hint)
+      $.ui.invalidate('ui.render')
+    }
+    return [...lines.values()].includes(id) ? hidden($, e) : next(e)
   })
 }

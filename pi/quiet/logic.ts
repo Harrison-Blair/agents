@@ -2,7 +2,7 @@
 // index.ts connects the tracker to the session events and to the tool rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callIds, COMMAND_DESCRIPTION, type Draw, type Item, keyOf, Runs, toggleNotice } from "../../mods/quiet/hooks/rules.ts";
+import { callIds, COMMAND_DESCRIPTION, type Draw, type Item, keyOf, Runs, SPINNER, toggleNotice } from "../../mods/quiet/hooks/rules.ts";
 
 
 // The parts of Pi's messages and entries that the tracker reads.
@@ -69,6 +69,16 @@ export function itemsOfEntries(entries: readonly PiEntry[]): Item[] {
 // A live row on the screen: the row state object of Pi (context.state) is its key.
 type Row = { id: string; invalidate: () => void; expanded: boolean; shown?: string };
 
+/** A clock: calls `fn` every `ms` milliseconds until the returned function is called. */
+export type Every = (ms: number, fn: () => void) => () => void;
+
+// The clock of Node. It does not keep the process alive.
+const every: Every = (ms, fn) => {
+  const timer = setInterval(fn, ms);
+  timer.unref();
+  return () => clearInterval(timer);
+};
+
 /** The flags of a render context that tell a row of the screen from a row of the HTML export. */
 export type RenderFlags = { executionStarted: boolean; argsComplete: boolean };
 
@@ -93,9 +103,21 @@ export class Tracker {
   private owners = new Map<string, object>();
   // State objects of export rows and of rows that lost their call.
   private others = new WeakSet<object>();
+  // The icon of the running lines: the frame in view, and the clock that runs while a row draws a running line.
+  private frame = 0;
+  private stopClock: (() => void) | undefined;
+  private readonly every: Every;
+  /** True while a tick of the icon redraws the rows: only the icon changed, so a row need not draw its stock parts again. */
+  ticking = false;
 
-  constructor(quiet = false) {
+  constructor(quiet = false, clock: Every = every) {
     this.quiet = quiet;
+    this.every = clock;
+  }
+
+  /** The frame of the icon before each running line. */
+  icon(): string {
+    return SPINNER.pi.frames[this.frame]!;
   }
 
   /**
@@ -140,6 +162,15 @@ export class Tracker {
   toolEnd(event: ToolEnd): void {
     if (event.parentToolCallId !== undefined) return;
     if (this.runs.end(event.toolCallId)) this.update();
+  }
+
+  /**
+   * The turn ends (agent_end): each call has ended, also a row of a call id that changed while the call streamed
+   * (it gets no tool_execution_end). Pi clears its own pending tools here.
+   */
+  agentEnd(): void {
+    for (const item of this.runs.items()) if (item.kind === "call") this.runs.end(item.id);
+    this.update();
   }
 
   setQuiet(quiet: boolean): void {
@@ -190,6 +221,7 @@ export class Tracker {
     }
     const draw = this.drawOf(id);
     this.rows.get(state)!.shown = keyOf(draw);
+    this.animate();
     return draw;
   }
 
@@ -225,15 +257,46 @@ export class Tracker {
       row.shown = draw;
       row.invalidate();
     }
+    this.animate();
+  }
+
+  /** The live rows that draw a running line. */
+  private animated(): Row[] {
+    return [...this.rows.values()].filter((row) => {
+      const draw = this.drawOf(row.id);
+      return draw.kind === "line" && draw.running !== undefined;
+    });
+  }
+
+  /** Run the clock of the icon while a live row draws a running line, and stop it when none does. */
+  private animate(): void {
+    const isAnimated = this.animated().length > 0;
+    if (isAnimated && this.stopClock === undefined) {
+      this.stopClock = this.every(SPINNER.pi.ms, () => this.tick());
+    } else if (!isAnimated && this.stopClock !== undefined) {
+      this.stopClock();
+      this.stopClock = undefined;
+    }
+  }
+
+  /** The next frame of the icon: redraw only the rows that draw a running line. */
+  private tick(): void {
+    this.frame = (this.frame + 1) % SPINNER.pi.frames.length;
+    this.ticking = true;
+    try {
+      for (const row of this.animated()) row.invalidate();
+    } finally {
+      this.ticking = false;
+    }
   }
 }
 
 /**
- * The text of the lines of a run: the count line dim, then the running line directly under it in the accent color
- * (the working color of Pi). `fg` is theme.fg of Pi.
+ * The text of the lines of a run: the count line dim, then the running line directly under it, after the frame
+ * `icon` of the icon, in the accent color (the working color of Pi). `fg` is theme.fg of Pi.
  */
-export function lineText(draw: Extract<Draw, { kind: "line" }>, fg: (color: "dim" | "accent", text: string) => string): string {
-  return [...(draw.count === undefined ? [] : [fg("dim", draw.count)]), ...(draw.running === undefined ? [] : [fg("accent", draw.running)])].join("\n");
+export function lineText(draw: Extract<Draw, { kind: "line" }>, fg: (color: "dim" | "accent", text: string) => string, icon: string): string {
+  return [...(draw.count === undefined ? [] : [fg("dim", draw.count)]), ...(draw.running === undefined ? [] : [fg("accent", `${icon} ${draw.running}`)])].join("\n");
 }
 
 /** The file of the choice in the Pi agent folder (getAgentDir()). */
