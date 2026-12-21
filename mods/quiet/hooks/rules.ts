@@ -72,6 +72,12 @@ export function holdsRunningScript(harness: Harness, calls: ReadonlyArray<{ tool
   return isActive && last !== undefined && NO_ROW[harness].has(last.tool);
 }
 
+/** The description of the command /quiet in both harnesses. */
+export const COMMAND_DESCRIPTION = "Fold each run of tool rows into one count line (toggle; ctrl+o shows all)";
+
+/** The notice of the command /quiet after a toggle: the new state of quiet mode. */
+export const toggleNotice = (quiet: boolean) => (quiet ? "Quiet on" : "Quiet off");
+
 /** The question tool has this name in both harnesses (Pi: pi/ask-user-question). */
 export const QUESTION_TOOL = "AskUserQuestion";
 

@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, RenderInput, SessionMessage, ToolGroupCall } from 'claude-code'
 
-import { type Draw, holdsRunningScript, type Item, Runs } from './rules'
+import { COMMAND_DESCRIPTION, type Draw, holdsRunningScript, type Item, Runs, toggleNotice } from './rules'
 
 // Quiet mode: /quiet folds each run of tool rows into one count line ("Read 2 files, edited 1 file, ran 2 commands").
 // A call is open until it ends; the open calls of a run leave the count line and go into a running line under it
@@ -103,7 +103,7 @@ export const register: Register = on => {
     const result = await next(e)
     await rebind($)
     // The command runs at once, also during a turn.
-    await $.command.register({ name: COMMAND, description: 'Fold each run of tool rows into one count line (toggle; ctrl+o shows all)', immediate: true })
+    await $.command.register({ name: COMMAND, description: COMMAND_DESCRIPTION, immediate: true })
     return result
   })
 
@@ -120,7 +120,7 @@ export const register: Register = on => {
     await $.store.set(KEY, !quiet)
     quiet = !quiet
     $.ui.invalidate('ui.render')
-    $.ui.toast(quiet ? 'Quiet on' : 'Quiet off')
+    $.ui.toast(toggleNotice(quiet))
     // No text: the toggle adds no transcript row and nothing reaches the model.
     return {}
   })

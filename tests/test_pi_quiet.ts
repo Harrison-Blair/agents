@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { layout, Runs } from "../mods/quiet/hooks/rules.ts";
 import { CASES, RUNS_CASES } from "../mods/quiet/tests/cases.ts";
-import { compactedEntries, itemsOfEntries, lineText, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
+import { compactedEntries, itemsOfEntries, lineText, type PiMessage, quietCommand, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
 
 // ---- Shared cases (also run by mods/quiet/tests/rules.test.ts) ----
 
@@ -485,6 +485,26 @@ test("R7: the choice is off until the first /quiet, then each new session reads 
     assert.equal(readQuiet(dir), false);
     writeFileSync(join(dir, "quiet.json"), '{"quiet":"yes"}');
     assert.throws(() => readQuiet(dir), /expected/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("R6, R7: /quiet has its description; each run toggles quiet mode, stores the choice and notifies the new state", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-quiet-"));
+  try {
+    const tracker = new Tracker(false);
+    const command = quietCommand(tracker, () => dir);
+    assert.equal(command.description, "Fold each run of tool rows into one count line (toggle; ctrl+o shows all)");
+    const notices: [string, string][] = [];
+    const ctx = { ui: { notify: (message: string, type: string) => void notices.push([message, type]) } };
+    await command.handler("", ctx);
+    assert.equal(tracker.quiet, true);
+    assert.equal(readQuiet(dir), true);
+    await command.handler("", ctx);
+    assert.equal(tracker.quiet, false);
+    assert.equal(readQuiet(dir), false);
+    assert.deepEqual(notices, [["Quiet on", "info"], ["Quiet off", "info"]]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

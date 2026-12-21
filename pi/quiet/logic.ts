@@ -1,8 +1,8 @@
-// Pi quiet mode: the run tracker and the stored choice, free of Pi imports so CI tests them with Node alone.
+// Pi quiet mode: the run tracker, the stored choice and the command /quiet, free of Pi imports so CI tests them with Node alone.
 // index.ts connects the tracker to the session events and to the tool rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callIds, type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.ts";
+import { callIds, COMMAND_DESCRIPTION, type Draw, type Item, keyOf, Runs, toggleNotice } from "../../mods/quiet/hooks/rules.ts";
 
 
 // The parts of Pi's messages and entries that the tracker reads.
@@ -254,4 +254,20 @@ export function writeQuiet(agentDir: string, quiet: boolean): void {
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify({ quiet })}\n`);
   renameSync(temp, path);
+}
+
+/**
+ * The options of the command /quiet of Pi: the toggle stores the choice, redraws the rows and shows a notice.
+ * `agentDir` gives the Pi agent folder (getAgentDir()).
+ */
+export function quietCommand(tracker: Tracker, agentDir: () => string) {
+  return {
+    description: COMMAND_DESCRIPTION,
+    handler: async (_args: string, ctx: { ui: { notify(message: string, type: "info"): void } }) => {
+      const quiet = !tracker.quiet;
+      writeQuiet(agentDir(), quiet);
+      tracker.setQuiet(quiet);
+      ctx.ui.notify(toggleNotice(quiet), "info");
+    },
+  };
 }
