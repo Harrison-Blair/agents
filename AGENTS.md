@@ -151,7 +151,9 @@ Put each rule, check, reply text, tab-state change, scroll or target math, and l
 A module of the library imports nothing, so Node imports it without Claude Code. The other modules keep only the glue to Claude Code.
 The shared cases of the tools `show` and `tabs` are in `mods/sidecar/tests/cases.ts`. This module imports nothing.
 `mods/sidecar/tests/cases.test.tsx` runs them in `claude plugin test`. Change a check or a reply text and its cases together.
-The Pi extension `pi/sidecar` will give the features of `sidecar` in Pi. `mods/sidecar/PARITY.md` lists each feature in the two harnesses, with its test.
+The Pi extension `pi/sidecar` gives the features of `sidecar` in Pi. `mods/sidecar/PARITY.md` lists each feature in the two harnesses, with its test.
+`pi/sidecar/band.ts` holds the band of task lists in Pi. It imports the library of `sidecar` by a relative path. It imports no Pi package, because CI installs no Pi package.
+`pi/sidecar/index.ts` connects `band.ts` to Pi. It gives Pi the skill `tasks` from `mods/sidecar/skills/tasks`. `tests/test_pi_sidecar.ts` tests the extension.
 Change the two harnesses in one pull request.
 If a feature cannot have the same form in a harness, record the difference and its reason in `mods/sidecar/PARITY.md`.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
