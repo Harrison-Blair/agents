@@ -72,6 +72,16 @@ export function holdsRunningScript(harness: Harness, calls: ReadonlyArray<{ tool
   return isActive && last !== undefined && NO_ROW[harness].has(last.tool);
 }
 
+/**
+ * The animated icon before a running line: the frames of the working spinner of each harness, and the time of one
+ * frame. Claude Code: the glyphs of its turn spinner, and the glyph that stays while the viewer asks for less motion.
+ * Pi: the braille frames of its Working loader (pi-tui Loader).
+ */
+export const SPINNER = {
+  claude: { frames: ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"], ms: 120, still: "✻" },
+  pi: { frames: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], ms: 80 },
+};
+
 /** The description of the command /quiet in both harnesses. */
 export const COMMAND_DESCRIPTION = "Fold each run of tool rows into one count line (toggle; ctrl+o shows all)";
 
@@ -132,9 +142,12 @@ function countLine(harness: Harness, calls: readonly Call[]): string {
   return phrase(harness, calls, WORDS);
 }
 
-/** The running line of the open calls of a run, counted as the count line counts: "Reading 1 file, running 2 commands". */
+/**
+ * The running line of the open calls of a run, counted as the count line counts, with an ellipsis (one character,
+ * as the spinner words of Claude Code): "Reading 1 file, running 2 commands…".
+ */
 function runningLine(harness: Harness, calls: readonly Call[]): string {
-  return phrase(harness, calls, RUNNING_WORDS);
+  return `${phrase(harness, calls, RUNNING_WORDS)}…`;
 }
 
 function phrase(harness: Harness, calls: readonly Call[], words: Words): string {
@@ -199,6 +212,11 @@ export class Runs {
     if (this.draw(call.id) !== undefined) return false;
     this.add({ kind: "call", ...call });
     return true;
+  }
+
+  /** True when the harness reported the end of the call. */
+  hasEnded(id: string): boolean {
+    return this.ended.has(id);
   }
 
   /**

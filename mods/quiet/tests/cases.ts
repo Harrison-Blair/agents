@@ -184,7 +184,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "b1", tool: "Bash", input: { command: "sleep 15" } },
     ],
     open: ["b1"],
-    draws: { r1: line("Read 2 files", "Running 1 command"), r2: none, b1: none },
+    draws: { r1: line("Read 2 files", "Running 1 command…"), r2: none, b1: none },
   },
   {
     name: "Q8 R1: a run with only open calls draws the running line alone (Pi)",
@@ -195,7 +195,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "b2", tool: "bash", input: { command: "sleep 10" } },
     ],
     open: ["r1", "b1", "b2"],
-    draws: { r1: running("Reading 1 file, running 2 commands"), b1: none, b2: none },
+    draws: { r1: running("Reading 1 file, running 2 commands…"), b1: none, b2: none },
   },
   {
     name: "Q8 R1: the running line counts as the count line: distinct paths for reads and edits, calls for the rest",
@@ -211,7 +211,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "s1", tool: "Glob", input: { pattern: "*" } },
     ],
     open: ["r1", "r2", "w1", "e1", "g1", "f1"],
-    draws: { b1: line("Ran 1 command, searched 1 time", "Reading 1 file, editing 2 files, running 2 searches"), r1: none, r2: none, w1: none, e1: none, g1: none, f1: none, s1: none },
+    draws: { b1: line("Ran 1 command, searched 1 time", "Reading 1 file, editing 2 files, running 2 searches…"), r1: none, r2: none, w1: none, e1: none, g1: none, f1: none, s1: none },
   },
   {
     name: "Q8 R5: every tool gets the running line: an agent and an MCP tool; one search takes the singular",
@@ -222,7 +222,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "g1", tool: "Grep", input: { pattern: "x" } },
     ],
     open: ["a1", "m1", "g1"],
-    draws: { a1: running("Running 1 search, running 1 agent, using 1 tool"), m1: none, g1: none },
+    draws: { a1: running("Running 1 search, running 1 agent, using 1 tool…"), m1: none, g1: none },
   },
   {
     name: "Q8 R5: Poll of Claude Code (it waits for a dispatched script) has no row of its own and does not count, open or ended",
@@ -267,7 +267,7 @@ export const CASES: Case[] = [
       { kind: "call", id: "t2", tool: "__proto__", input: {} },
     ],
     open: ["t2"],
-    draws: { t1: line("Used 1 tool", "Using 1 tool"), t2: none },
+    draws: { t1: line("Used 1 tool", "Using 1 tool…"), t2: none },
   },
 ];
 
@@ -333,7 +333,7 @@ export const RUNS_CASES: RunsCase[] = [
         stored: [text, { kind: "call", id: "r1", tool: "Read", input: { file_path: "a.ts" } }, { kind: "call", id: "r2", tool: "Read", input: { file_path: "b.ts" } }, bash("b1")],
         ended: ["r1", "r2"],
         changed: ["b1", "r1", "r2"],
-        draws: { r1: line("Read 2 files", "Running 1 command"), r2: none, b1: none },
+        draws: { r1: line("Read 2 files", "Running 1 command…"), r2: none, b1: none },
       },
       { ended: ["b1"], changed: ["r1"], draws: { r1: line("Read 2 files, ran 1 command"), r2: none, b1: none } },
       { ended: ["b1"], changed: [], draws: { r1: line("Read 2 files, ran 1 command"), r2: none, b1: none } },
@@ -344,7 +344,7 @@ export const RUNS_CASES: RunsCase[] = [
     harness: "claude",
     steps: [
       { stored: [text, bash("b1")], ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command") } },
-      { add: [{ kind: "call", id: "w1", tool: "Write" }], changed: ["b1", "w1"], draws: { b1: line("Ran 1 command", "Editing 1 file"), w1: none } },
+      { add: [{ kind: "call", id: "w1", tool: "Write" }], changed: ["b1", "w1"], draws: { b1: line("Ran 1 command", "Editing 1 file…"), w1: none } },
     ],
   },
   {
@@ -354,9 +354,9 @@ export const RUNS_CASES: RunsCase[] = [
       {
         add: [{ kind: "call", id: "b1", tool: "bash" }, { kind: "call", id: "t1", tool: "sidecar_tabs" }, { kind: "call", id: "b2", tool: "bash" }],
         changed: ["b1", "b2", "t1"],
-        draws: { b1: running("Running 2 commands, using 1 tool"), t1: none, b2: none },
+        draws: { b1: running("Running 2 commands, using 1 tool…"), t1: none, b2: none },
       },
-      { ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command", "Running 1 command, using 1 tool"), t1: none, b2: none } },
+      { ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command", "Running 1 command, using 1 tool…"), t1: none, b2: none } },
     ],
   },
   {
@@ -364,8 +364,8 @@ export const RUNS_CASES: RunsCase[] = [
     harness: "claude",
     steps: [
       { stored: [text, bash("b1")], ended: ["b1"], changed: ["b1"], draws: { b1: line("Ran 1 command") } },
-      { calls: [{ id: "b1", tool: "Bash" }, { id: "b2", tool: "Bash" }], joined: [false, true], changed: ["b1", "b2"], draws: { b1: line("Ran 1 command", "Running 1 command"), b2: none } },
-      { calls: [{ id: "b2", tool: "Bash" }], joined: [false], changed: [], draws: { b1: line("Ran 1 command", "Running 1 command"), b2: none } },
+      { calls: [{ id: "b1", tool: "Bash" }, { id: "b2", tool: "Bash" }], joined: [false, true], changed: ["b1", "b2"], draws: { b1: line("Ran 1 command", "Running 1 command…"), b2: none } },
+      { calls: [{ id: "b2", tool: "Bash" }], joined: [false], changed: [], draws: { b1: line("Ran 1 command", "Running 1 command…"), b2: none } },
     ],
   },
 ];

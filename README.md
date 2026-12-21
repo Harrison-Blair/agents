@@ -85,7 +85,7 @@ You also get these parts:
 | Theme | Adds Urple, a dark Claude Code theme with high contrast. | Run `/theme` and choose "Urple from hb". |
 | Instructions | Gives Claude Code, Codex, and Pi the rules in [global/AGENTS.md](global/AGENTS.md). | Setup turns them on. |
 | Questions in Pi | Lets Pi ask you a question with options to choose from. | Setup turns it on. |
-| Quiet mode | In Claude Code and Pi, each run of tool calls shows as one line, such as "Read 2 files, edited 1 file, ran 2 commands". A call that has not ended shows on a line under it, such as "Running 1 command". While a Code Mode script runs, Claude Code shows its own line. A text of the agent ends a run. Press ctrl+o to see every row. | Run `/quiet`. Run it again to turn it off. Each agent remembers the choice. |
+| Quiet mode | In Claude Code and Pi, each run of tool calls shows as one line, such as "Read 2 files, edited 1 file, ran 2 commands". A call that has not ended shows on a line under it, after an animated icon, such as "⠋ Running 1 command…". In Claude Code that line also shows the hint to run the command in the background. While a Code Mode script runs, Claude Code shows its own line. A text of the agent ends a run. Press ctrl+o to see every row. | Run `/quiet`. Run it again to turn it off. Each agent remembers the choice. |
 
 In Pi, quiet mode does not hide images. Pi draws the images of a tool result, such as a read of a PNG file, outside the tool row.
 

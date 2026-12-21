@@ -1,6 +1,7 @@
 // Tests for pi/quiet/logic.ts and the shared rules. Run: node --test tests/test_pi_quiet.ts
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -143,17 +144,17 @@ test("R9: while a run grows, the tracker invalidates the first row of the run", 
   tracker.messageUpdate(assistant(call("b1", "bash")));
   rows.add("b1", "bash");
   // Q8: a call is open until it ends.
-  assert.deepEqual(rows.draws(), { b1: "Running 1 command" });
+  assert.deepEqual(rows.draws(), { b1: "Running 1 command…" });
   tracker.messageEnd(assistant(call("b1", "bash")));
   tracker.messageEnd(result("b1"));
   assert.equal(rows.invalidations("b1"), 1);
   tracker.messageUpdate(assistant(call("b2", "bash")));
   rows.add("b2", "bash");
   assert.equal(rows.invalidations("b1"), 2);
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command", b2: "none" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command…", b2: "none" });
   // A row that Pi draws before the tracker hears of its call joins the end of the run.
   rows.add("r1", "read");
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Reading 1 file, running 1 command", b2: "none", r1: "none" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Reading 1 file, running 1 command…", b2: "none", r1: "none" });
   tracker.messageEnd(assistant(call("b2", "bash"), call("r1", "read")));
   tracker.messageEnd(result("b2"));
   tracker.messageEnd(result("r1"));
@@ -161,7 +162,7 @@ test("R9: while a run grows, the tracker invalidates the first row of the run", 
   // A text of the agent ends the run: the next call starts a new run.
   tracker.messageUpdate(assistant(said("I check the tests."), call("b3", "bash")));
   rows.add("b3", "bash");
-  assert.deepEqual(rows.draws(), { b1: "Read 1 file, ran 2 commands", b2: "none", r1: "none", b3: "Running 1 command" });
+  assert.deepEqual(rows.draws(), { b1: "Read 1 file, ran 2 commands", b2: "none", r1: "none", b3: "Running 1 command…" });
 });
 
 test("R9: a tool start of a call that no message holds yet joins the run", () => {
@@ -170,7 +171,7 @@ test("R9: a tool start of a call that no message holds yet joins the run", () =>
   const rows = screen(tracker);
   rows.add("b1", "bash");
   tracker.toolStart({ toolCallId: "b2", toolName: "bash", args: {} });
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command…" });
   assert.equal(rows.invalidations("b1"), 1);
 });
 
@@ -184,10 +185,10 @@ test("R10, Q8 R6: a call that another tool made (codemode) does not count: its s
   tracker.toolStart({ toolCallId: "c1", toolName: "codemode", args: {} });
   // Measured from just after the parent call starts.
   const before = rows.invalidations("c1");
-  assert.deepEqual(rows.draws(), { c1: "Using 1 tool" });
+  assert.deepEqual(rows.draws(), { c1: "Using 1 tool…" });
   tracker.toolStart({ toolCallId: "n1", toolName: "read", args: { path: "a.ts" }, parentToolCallId: "c1" });
   tracker.toolEnd({ toolCallId: "n1", parentToolCallId: "c1" });
-  assert.deepEqual(rows.draws(), { c1: "Using 1 tool" });
+  assert.deepEqual(rows.draws(), { c1: "Using 1 tool…" });
   assert.equal(rows.invalidations("c1"), before);
   tracker.toolEnd({ toolCallId: "c1" });
   assert.deepEqual(rows.draws(), { c1: "Used 1 tool" });
@@ -254,7 +255,7 @@ test("After /tree, rows of the old branch stop counting, also when one of them d
   rows.render("b1");
   assert.deepEqual(rows.draws("r1", "b1"), { r1: "Read 1 file", b1: "secondary" });
   tracker.messageUpdate(assistant(call("r2", "read", { path: "a" })));
-  assert.deepEqual(rows.draws("r1"), { r1: "Read 1 file | Reading 1 file" });
+  assert.deepEqual(rows.draws("r1"), { r1: "Read 1 file | Reading 1 file…" });
 });
 
 test("The export of a call that the branch does not hold draws as stock and does not count", () => {
@@ -268,7 +269,7 @@ test("The export of a call that the branch does not hold draws as stock and does
   assert.deepEqual(rows.draws(), { b1: "Ran 1 command", "export x1": "secondary" });
   tracker.messageUpdate(assistant(said("Now one read."), call("r1", "read", { path: "a" })));
   rows.add("r1", "read");
-  assert.deepEqual(rows.draws("b1", "r1"), { b1: "Ran 1 command", r1: "Reading 1 file" });
+  assert.deepEqual(rows.draws("b1", "r1"), { b1: "Ran 1 command", r1: "Reading 1 file…" });
 });
 
 test("A new row of the screen for a known call takes the call over (a rebuild, also one without an event)", () => {
@@ -317,7 +318,7 @@ test("After a compaction, the summary ends the run of the rows that the compacti
   rows.add("b1", "bash");
   tracker.messageUpdate(assistant(call("r1", "read", { path: "a" })));
   rows.add("r1", "read");
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command", r1: "Reading 1 file" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command", r1: "Reading 1 file…" });
   // Other entries keep their order.
   assert.deepEqual(compactedEntries(kept), kept);
 });
@@ -354,10 +355,10 @@ test("Q8 R1a, R4: a queued call of a sequential batch is open; each end redraws 
   tracker.messageEnd(batch);
   for (const [id, tool] of [["b1", "bash"], ["t1", "sidecar_tabs"], ["b2", "bash"]]) rows.add(id!, tool!);
   tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: {} });
-  assert.deepEqual(rows.draws(), { b1: "Running 2 commands, using 1 tool", t1: "none", b2: "none" });
+  assert.deepEqual(rows.draws(), { b1: "Running 2 commands, using 1 tool…", t1: "none", b2: "none" });
   const before = rows.invalidations("b1");
   tracker.toolEnd({ toolCallId: "b1" });
-  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command, using 1 tool", t1: "none", b2: "none" });
+  assert.deepEqual(rows.draws(), { b1: "Ran 1 command | Running 1 command, using 1 tool…", t1: "none", b2: "none" });
   assert.equal(rows.invalidations("b1"), before + 1);
   // The tool result message of a call that has ended changes nothing.
   tracker.messageEnd(result("b1"));
@@ -380,7 +381,7 @@ test("Q8 R3: a call that ends with an error leaves the running line and joins th
   tracker.messageUpdate(assistant(call("b1", "bash", { command: "false" })));
   rows.add("b1", "bash");
   tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: { command: "false" } });
-  assert.deepEqual(rows.draws(), { r1: "Read 2 files | Running 1 command", r2: "none", b1: "none" });
+  assert.deepEqual(rows.draws(), { r1: "Read 2 files | Running 1 command…", r2: "none", b1: "none" });
   // The tool_execution_end event of Pi for the failed command.
   const failed = { toolCallId: "b1", toolName: "bash", result: { content: [{ type: "text", text: "Command exited with code 1" }] }, isError: true };
   tracker.toolEnd(failed);
@@ -395,7 +396,7 @@ test("Q8 R3: the calls of an aborted message end with it", () => {
   tracker.messageUpdate(aborted);
   rows.add("b1", "bash");
   rows.add("b2", "bash");
-  assert.deepEqual(rows.draws(), { b1: "Running 2 commands", b2: "none" });
+  assert.deepEqual(rows.draws(), { b1: "Running 2 commands…", b2: "none" });
   tracker.messageEnd({ ...aborted, stopReason: "aborted" });
   assert.deepEqual(rows.draws(), { b1: "Ran 2 commands", b2: "none" });
 });
@@ -426,7 +427,7 @@ test("Q8 R7: a reset ends each call of the entries, whatever the tracker held be
   tracker.toolEnd({ toolCallId: "r1" });
   tracker.messageEnd(result("r1"));
   // The tracker still holds b1 as open (no end reached it).
-  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command", b1: "none" });
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command…", b1: "none" });
   tracker.reset(PARTIAL);
   rows.add("r1", "read", "new r1");
   rows.add("b1", "bash", "new b1");
@@ -445,7 +446,7 @@ test("Q8 R7: a run with an open call draws as stock while it is unfolded (ctrl+o
   rows.add("r1", "read");
   tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: {} });
   rows.add("b1", "bash");
-  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command", b1: "none" });
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command…", b1: "none" });
   rows.expand("r1", true);
   assert.deepEqual(rows.draws(), { r1: "stock", b1: "stock" });
   tracker.toolEnd({ toolCallId: "b1" });
@@ -458,18 +459,187 @@ test("Q8 R7: a run with an open call draws as stock while it is unfolded (ctrl+o
   assert.deepEqual(rows.draws(), { r1: "stock", b1: "stock", b2: "stock" });
 });
 
-test("Q8 R10: the count line draws dim and the running line in the accent color, directly under it", () => {
+test("Q8 R10, Q12 R5: the count line draws dim and the running line, after its icon, in the accent color, directly under it", () => {
   const calls: [string, string][] = [];
   const fg = (color: string, text: string) => {
     calls.push([color, text]);
     return `<${color}>${text}`;
   };
-  assert.equal(lineText({ kind: "line", count: "Read 2 files", running: "Running 1 command" }, fg), "<dim>Read 2 files\n<accent>Running 1 command");
-  assert.deepEqual(calls, [["dim", "Read 2 files"], ["accent", "Running 1 command"]]);
+  assert.equal(lineText({ kind: "line", count: "Read 2 files", running: "Running 1 command…" }, fg, "⠋"), "<dim>Read 2 files\n<accent>⠋ Running 1 command…");
+  assert.deepEqual(calls, [["dim", "Read 2 files"], ["accent", "⠋ Running 1 command…"]]);
   calls.length = 0;
-  assert.equal(lineText({ kind: "line", running: "Running 2 commands" }, fg), "<accent>Running 2 commands");
-  assert.equal(lineText({ kind: "line", count: "Ran 2 commands" }, fg), "<dim>Ran 2 commands");
-  assert.deepEqual(calls, [["accent", "Running 2 commands"], ["dim", "Ran 2 commands"]]);
+  assert.equal(lineText({ kind: "line", running: "Running 2 commands…" }, fg, "⠙"), "<accent>⠙ Running 2 commands…");
+  assert.equal(lineText({ kind: "line", count: "Ran 2 commands" }, fg, "⠙"), "<dim>Ran 2 commands");
+  assert.deepEqual(calls, [["accent", "⠙ Running 2 commands…"], ["dim", "Ran 2 commands"]]);
+});
+
+// ---- Q12: the icon of the running line ----
+
+// A clock for the tracker: the tests move it by hand. `active` is the number of timers that run.
+function fakeClock() {
+  const timers = new Map<number, { ms: number; fn: () => void }>();
+  let next = 0;
+  return {
+    every: (ms: number, fn: () => void) => {
+      const id = next++;
+      timers.set(id, { ms, fn });
+      return () => void timers.delete(id);
+    },
+    tick: () => [...timers.values()].forEach((timer) => timer.fn()),
+    get active() {
+      return timers.size;
+    },
+    get periods() {
+      return [...timers.values()].map((timer) => timer.ms);
+    },
+  };
+}
+
+test("Q12 R5: a running line gets the braille icon of Pi; each 80 ms tick redraws only its row with the next frame", () => {
+  const clock = fakeClock();
+  const tracker = new Tracker(true, clock.every);
+  tracker.reset(entries(user("go"), assistant(call("r1", "read", { path: "a.ts" }))));
+  const rows = screen(tracker);
+  rows.add("r1", "read");
+  assert.equal(clock.active, 0);
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: { command: "sleep 10" } });
+  rows.add("b1", "bash");
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command…", b1: "none" });
+  assert.deepEqual(clock.periods, [80]);
+  assert.equal(tracker.icon(), "⠋");
+  const [first, other] = [rows.invalidations("r1"), rows.invalidations("b1")];
+  clock.tick();
+  assert.equal(tracker.icon(), "⠙");
+  assert.deepEqual([rows.invalidations("r1"), rows.invalidations("b1")], [first + 1, other]);
+  for (let index = 0; index < 9; index += 1) clock.tick();
+  assert.equal(tracker.icon(), "⠋");
+  // The end of the last open call stops the clock; a new call starts it again.
+  tracker.toolEnd({ toolCallId: "b1" });
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file, ran 1 command", b1: "none" });
+  assert.equal(clock.active, 0);
+  tracker.toolStart({ toolCallId: "b2", toolName: "bash", args: {} });
+  rows.add("b2", "bash");
+  assert.equal(clock.active, 1);
+});
+
+test("Q12 R5: the clock runs only while a folded row on the screen draws a running line", () => {
+  const clock = fakeClock();
+  const tracker = new Tracker(true, clock.every);
+  tracker.reset(entries(user("go")));
+  const rows = screen(tracker);
+  // A call without a row on the screen does not animate.
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: {} });
+  assert.equal(clock.active, 0);
+  rows.add("b1", "bash");
+  assert.equal(clock.active, 1);
+  // ctrl+o: the row draws as stock.
+  rows.expand("b1", true);
+  assert.equal(clock.active, 0);
+  rows.expand("b1", false);
+  assert.equal(clock.active, 1);
+  tracker.setQuiet(false);
+  assert.equal(clock.active, 0);
+});
+
+test("Q12 R5: a tick tells the renderer that only the icon changed, so it does not call the stock call renderer again", () => {
+  const clock = fakeClock();
+  const tracker = new Tracker(true, clock.every);
+  tracker.reset(entries(user("go"), assistant(call("e1", "edit", { path: "a.ts" }))));
+  // The row of an ended edit draws the lines of a run that gets a running command.
+  const state = {};
+  const seen: boolean[] = [];
+  tracker.claim(state, "e1", { executionStarted: false, argsComplete: false });
+  tracker.row(state, "e1", "edit", {}, false, () => void seen.push(tracker.ticking));
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: {} });
+  assert.equal(clock.active, 1);
+  clock.tick();
+  assert.deepEqual(seen, [false, true]);
+  assert.equal(tracker.ticking, false);
+});
+
+test("Q12 R5a: at the end of the turn every open call ends and the clock stops (a call id that changes while it streams)", () => {
+  const clock = fakeClock();
+  const tracker = new Tracker(true, clock.every);
+  tracker.reset(entries(user("go")));
+  const rows = screen(tracker);
+  // Some providers stream a call first with an empty id, then with its id: Pi draws a row for each id.
+  tracker.messageUpdate(assistant(call("", "bash", { command: "pwd" })));
+  rows.add("", "bash", "empty");
+  tracker.messageUpdate(assistant(call("b1", "bash", { command: "pwd" })));
+  rows.add("b1", "bash");
+  tracker.toolStart({ toolCallId: "b1", toolName: "bash", args: { command: "pwd" } });
+  tracker.toolEnd({ toolCallId: "b1" });
+  const message = assistant(call("b1", "bash", { command: "pwd" }));
+  tracker.messageEnd(message);
+  tracker.messageEnd(result("b1"));
+  tracker.messageEnd(assistant(said("Done.")));
+  assert.match(rows.draws("empty").empty!, /Running 1 command…/);
+  assert.equal(clock.active, 1);
+  tracker.agentEnd();
+  // The row of the empty id stays in the chat of Pi; at the end of the turn it no longer runs.
+  assert.doesNotMatch(rows.draws("empty").empty!, /Running/);
+  rows.render("empty");
+  assert.doesNotMatch(rows.draws("empty").empty!, /Running/);
+  assert.equal(clock.active, 0);
+});
+
+// The extension itself (pi/quiet/index.ts), with stubs of the Pi packages: CI installs no Pi package.
+const PI_STUBS = new Map([
+  ["@earendil-works/pi-coding-agent", "export const getAgentDir = () => globalThis.quietAgentDir;"],
+  [
+    "@earendil-works/pi-tui",
+    `export class Container { children = []; addChild(child) { this.children.push(child); } }
+    export class Box extends Container {}
+    export class Text { constructor(text) { this.text = text; } setText(text) { this.text = text; } }
+    export const getCapabilities = () => ({ images: false });
+    export const getImageDimensions = () => undefined;
+    export const imageFallback = () => "";`,
+  ],
+]);
+
+test("Q12 R5: in the extension, a tick redraws the running line with the next frame and does not call the stock call renderer again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-quiet-"));
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const source = PI_STUBS.get(specifier);
+      return source ? { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` } : next(specifier, context);
+    },
+  });
+  try {
+    writeQuiet(dir, true);
+    (globalThis as Record<string, unknown>).quietAgentDir = dir;
+    const { default: register } = await import("../pi/quiet/index.ts?q12-tick");
+    type Renderers = { renderCall: (args: unknown, theme: unknown, context: object) => { text?: string } };
+    let wrap: ((name: string, next: () => object) => Renderers) | undefined;
+    const handlers = new Map<string, (event: unknown, ctx?: unknown) => void>();
+    register({ registerToolRenderer: (fn: typeof wrap) => (wrap = fn), registerCommand: () => undefined, on: (name: string, fn: (event: unknown) => void) => handlers.set(name, fn) } as never);
+    handlers.get("session_start")!({}, { sessionManager: { buildContextEntries: () => entries(user("go"), assistant(call("e1", "edit", { path: "a.ts" }))) } });
+    let stockCalls = 0;
+    const edit = wrap!("edit", () => ({ renderCall: () => (stockCalls += 1, { text: "edit a.ts" }) }));
+    const bash = wrap!("bash", () => ({ renderCall: () => ({ text: "$ sleep 10" }) }));
+    const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text, bg: (_color: string, text: string) => text };
+    // A row of Pi: invalidate draws it again at once, as ToolExecutionComponent does.
+    const row = (renderers: Renderers, toolCallId: string) => {
+      const drawn: string[] = [];
+      const context = { toolCallId, state: {}, expanded: false, outputPad: 1, executionStarted: false, argsComplete: false, isPartial: true, isError: false, showImages: false };
+      const draw = () => void drawn.push(renderers.renderCall({}, theme, { ...context, invalidate: draw }).text ?? "");
+      draw();
+      return drawn;
+    };
+    const editRow = row(edit, "e1");
+    handlers.get("tool_execution_start")!({ toolCallId: "b1", toolName: "bash", args: {} });
+    row(bash, "b1");
+    assert.equal(editRow.at(-1), "Edited 1 file\n⠋ Running 1 command…");
+    const before = stockCalls;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.match(editRow.at(-1)!, /^Edited 1 file\n[⠙⠹⠸] Running 1 command…$/);
+    assert.equal(stockCalls, before);
+    handlers.get("tool_execution_end")!({ toolCallId: "b1" });
+    assert.equal(editRow.at(-1), "Edited 1 file, ran 1 command");
+  } finally {
+    hooks.deregister();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---- The stored choice ----
