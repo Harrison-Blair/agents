@@ -32,7 +32,7 @@ Before you run it:
 - Install Python 3.11 or later for the statusline. The diagrams and the removal of the Claude Code plugin need Python too.
 
 After setup, restart the agents that are open.
-In Codex, also run `/hooks` and trust the new hook. Until you do this, a Codex session does not start an update.
+In Codex, also run `/hooks` and trust the new hooks: `SessionStart` and `Stop`. Until you do this, Codex does not start an update. Do this again after an update adds a hook.
 
 ## Install only the plugin
 
@@ -102,7 +102,9 @@ Without the pane, the agent answers in chat and gives the path to any saved docu
 
 ## Update
 
-With the full setup, each agent updates the clone when a session starts. To update by hand, run the command below. It pulls at most about once a minute, so it can skip the pull right after a session starts.
+With the full setup, each agent updates the clone when a session starts and at the end of each turn. An agent loads its skills and extensions before the update at its start ends. So a new session gets the commits that the clone had at the last turn end of an open agent.
+When an update gets new commits, Claude Code and Pi show a notice: run `/reload-plugins` in Claude Code or `/reload` in Pi, or restart Codex or Cursor, to load them.
+To update by hand, run the command below. It pulls at most about once a minute, so it can skip the pull right after another update.
 
 ```sh
 ~/source/agents/scripts/setup.sh --sync
@@ -131,6 +133,8 @@ A skill is a folder with a `SKILL.md` file. The file starts with a `name` and a 
 [AGENTS.md](AGENTS.md) has the rules and the checks for a change to this repository.
 
 ## Uninstall
+
+Close the agents first. An open agent updates the clone at the end of a turn, and that update installs the setup again.
 
 ```sh
 ~/source/agents/scripts/setup.sh --uninstall

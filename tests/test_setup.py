@@ -202,7 +202,7 @@ class SetupTests(unittest.TestCase):
 
     def hook_commands(self, path, event="SessionStart"):
         data = json.loads(Path(path).read_text())
-        return [h["command"] for g in data["hooks"][event] for h in g["hooks"]]
+        return [h["command"] for g in data["hooks"].get(event, []) for h in g["hooks"]]
 
     def assert_shared_link(self):
         """The skill is shared, and Claude Code has no link to it."""
@@ -594,9 +594,42 @@ class SetupTests(unittest.TestCase):
         result = self.run_setup("--sync")
         self.assertEqual(result.stdout, "")
         for path in (settings, codex):
-            self.assertEqual(self.hook_commands(path), [self.sync_command()])
-        entry = json.loads(codex.read_text())["hooks"]["SessionStart"][0]
-        self.assertTrue(entry["hooks"][0]["async"])
+            for event in ("SessionStart", "Stop"):
+                self.assertEqual(self.hook_commands(path, event), [self.sync_command()])
+        hooks = json.loads(codex.read_text())["hooks"]
+        self.assertTrue(hooks["SessionStart"][0]["hooks"][0]["async"])
+        # Codex cancels an async hook when the session exits, so the sync at the
+        # end of a turn runs in the foreground.
+        self.assertNotIn("async", hooks["Stop"][0]["hooks"][0])
+
+    def test_stop_hooks_follow_the_rules_of_the_start_hooks(self):
+        settings = self.claude.parent / "settings.json"
+        other = self.base / "other-clone"
+        (other / "scripts").mkdir(parents=True)
+        unmanaged = {"hooks": [{"type": "command", "command": "echo local"}]}
+        live = {"hooks": [{"type": "command", "command": self.sync_command(other)}]}
+        dead = {"hooks": [{"type": "command", "command": self.sync_command(self.base / "gone")}]}
+        outdated = {"hooks": [{"type": "command", "command": self.sync_command(), "timeout": 5}]}
+        settings.write_text(json.dumps(
+            {"hooks": {"Stop": [unmanaged, outdated, live, dead, outdated]}}))
+        result = self.run_setup("--sync")
+        self.assertIn("keeps a Stop hook for another clone", result.stderr)
+        ours = {"hooks": [{"type": "command", "command": self.sync_command(), "timeout": 30}]}
+        self.assertEqual(json.loads(settings.read_text())["hooks"]["Stop"],
+                         [unmanaged, ours, live])
+        first = settings.read_bytes()
+        self.run_setup("--sync")
+        self.assertEqual(settings.read_bytes(), first)
+        self.run_setup("--uninstall")
+        self.assertEqual(json.loads(settings.read_text())["hooks"]["Stop"], [unmanaged, live])
+
+    def test_uninstall_leaves_no_empty_event_list_that_it_emptied(self):
+        settings = self.claude.parent / "settings.json"
+        settings.write_text(json.dumps({"hooks": {"PreToolUse": []}}))
+        self.run_setup("--sync")
+        self.assertEqual(self.hook_commands(settings, "Stop"), [self.sync_command()])
+        self.run_setup("--uninstall")
+        self.assertEqual(json.loads(settings.read_text()), {"hooks": {"PreToolUse": []}})
 
     def test_managed_hook_entry_is_updated_and_others_left_alone(self):
         settings = self.claude.parent / "settings.json"
@@ -740,10 +773,27 @@ class SetupTests(unittest.TestCase):
         git = self.base / "bin/git"
         git.write_text(REEXEC_GIT)
         git.chmod(0o755)
-        self.run_setup("--sync")
+        result = self.run_setup("--sync")
         self.assert_shared_link()
         self.assertEqual((self.home / "reexec-marker").read_text(), "reexec")
         self.assertFalse((self.repo / ".sync.lock").exists())
+        # The harness loaded the old files before the pull: the sync says how
+        # to load the new ones, in the systemMessage of the hook output.
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": (
+            "agents repo updated to 2222222. Run /reload-plugins in Claude Code"
+            " or /reload in Pi, or restart Codex or Cursor, to load it.")})
+        self.assertEqual(result.stdout.count("\n"), 1)
+        # Within the throttle window the next sync does not pull: no notice.
+        self.assertEqual(self.run_setup("--sync").stdout, "")
+        # The script before this change hands off with AGENTS_SYNC_REEXEC only.
+        self.env["AGENTS_SYNC_REEXEC"] = "1"
+        self.assertIn("agents repo updated to 2222222.",
+                      json.loads(self.run_setup("--sync").stdout)["systemMessage"])
+        del self.env["AGENTS_SYNC_REEXEC"]
+        # A pull that finds nothing new prints nothing either.
+        old = time.time() - 600
+        os.utime(self.repo / ".sync-stamp", (old, old))
+        self.assertEqual(self.run_setup("--sync").stdout, "")
 
     def test_a_fresh_lock_makes_sync_do_nothing(self):
         lock = self.repo / ".sync.lock"
@@ -1935,21 +1985,22 @@ link_agents_md
         cursor.mkdir()
         hooks = cursor / "hooks.json"
         self.run_setup("--sync")
-        self.assertEqual(json.loads(hooks.read_text()),
-                         {"version": 1, "hooks": {"sessionStart": [self.cursor_entry()]}})
+        self.assertEqual(json.loads(hooks.read_text()), {"version": 1, "hooks": {
+            "sessionStart": [self.cursor_entry()], "stop": [self.cursor_entry()]}})
         hooks.write_text(json.dumps({"hooks": {"sessionStart": [self.HERDR]},
                                      "version": 1, "extra": {"keep": True}}))
         hooks.chmod(0o640)
         self.run_setup("--sync")
         data = json.loads(hooks.read_text())
         self.assertEqual(data["hooks"]["sessionStart"], [self.HERDR, self.cursor_entry()])
+        self.assertEqual(data["hooks"]["stop"], [self.cursor_entry()])
         self.assertEqual(data["extra"], {"keep": True})
         self.assertEqual(hooks.stat().st_mode & 0o777, 0o640)
         first = hooks.read_bytes()
         self.run_setup("--sync")
         self.assertEqual(hooks.read_bytes(), first)
         self.run_setup("--uninstall")
-        self.assertEqual(json.loads(hooks.read_text())["hooks"]["sessionStart"], [self.HERDR])
+        self.assertEqual(json.loads(hooks.read_text())["hooks"], {"sessionStart": [self.HERDR]})
 
     def test_cursor_hook_rewrites_ours_drops_dead_and_keeps_live_clones(self):
         cursor = self.home / ".cursor"
@@ -1969,7 +2020,7 @@ link_agents_md
         data = json.loads(hooks.read_text())
         self.assertEqual(data["hooks"]["sessionStart"],
                          [self.cursor_entry(), self.HERDR, live])
-        self.assertEqual(data["hooks"]["stop"], [{"command": "echo stop"}])
+        self.assertEqual(data["hooks"]["stop"], [{"command": "echo stop"}, self.cursor_entry()])
 
     def test_unusable_cursor_hook_files_are_untouched_and_the_entry_printed(self):
         cursor = self.home / ".cursor"

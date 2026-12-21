@@ -11,6 +11,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__SYNC_CMD__",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }
