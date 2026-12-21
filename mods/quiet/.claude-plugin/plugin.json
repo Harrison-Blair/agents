@@ -1,0 +1,7 @@
+{
+  "name": "quiet",
+  "description": "Fold each run of tool rows into one count line, as the web chats do; ctrl+o shows every row",
+  "author": {
+    "name": "Harrison Blair"
+  }
+}

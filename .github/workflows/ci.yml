@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: '24'
       - name: Run Pi extension tests
-        run: node --test tests/test_ask_user_question.ts tests/test_pi_statusline.ts tests/test_pi_mermaid.ts tests/test_pi_autopull.ts
+        run: node --test tests/test_ask_user_question.ts tests/test_pi_statusline.ts tests/test_pi_mermaid.ts tests/test_pi_autopull.ts tests/test_pi_quiet.ts
       - name: Check shell syntax
         run: |
           bash -n scripts/setup.sh && sh -n scripts/setup.sh
@@ -133,6 +133,7 @@ jobs:
           printf '%s\n' "$plugins"
           printf '%s\n' "$plugins" | grep -F '"id": "hb@harrison-blair"'
           printf '%s\n' "$plugins" | grep -F '"id": "mermaid-render@harrison-blair"'
+          printf '%s\n' "$plugins" | grep -F '"id": "quiet@harrison-blair"'
           printf '%s\n' "$plugins" | grep -F '"id": "sidecar@harrison-blair"'
           bash scripts/setup.sh --uninstall
           left="$(claude plugin list --json)"

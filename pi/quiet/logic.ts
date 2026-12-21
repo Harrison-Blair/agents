@@ -1,0 +1,231 @@
+// Pi quiet mode: the run tracker and the stored choice, free of Pi imports so CI tests them with Node alone.
+// index.ts connects the tracker to the session events and to the tool rows.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.ts";
+
+
+// The parts of Pi's messages and entries that the tracker reads.
+type Content = { type: string; text?: string; id?: string; name?: string; arguments?: unknown };
+export type PiMessage = { role: string; content?: string | Content[]; display?: boolean };
+export type PiEntry = { type: string; message?: PiMessage; display?: boolean };
+export type ToolStart = { toolCallId: string; toolName: string; args: unknown; parentToolCallId?: string };
+
+/** The rows of one message in the order of the screen: Pi draws the text of an assistant message above its tool rows. */
+export function itemsOfMessage(message: PiMessage): Item[] {
+  switch (message.role) {
+    case "assistant": {
+      const content = Array.isArray(message.content) ? message.content : [];
+      const items: Item[] = [];
+      if (content.some((part) => part.type === "text" && (part.text ?? "").trim() !== "")) items.push({ kind: "visible" });
+      for (const part of content) {
+        if (part.type === "toolCall" && part.id !== undefined && part.name !== undefined) {
+          items.push({ kind: "call", id: part.id, tool: part.name, input: part.arguments });
+        }
+      }
+      return items;
+    }
+    case "toolResult":
+    case "system":
+      return [];
+    case "custom":
+      return message.display ? [{ kind: "visible" }] : [];
+    default:
+      // user, bashExecution, compactionSummary, branchSummary
+      return [{ kind: "visible" }];
+  }
+}
+
+/**
+ * The entries in the order of the screen after a compaction (session_compact). The model context starts with
+ * the summary, but Pi draws the summary below the rows that the compaction keeps.
+ */
+export function compactedEntries(entries: readonly PiEntry[]): PiEntry[] {
+  return entries[0]?.type === "compaction" ? [...entries.slice(1), entries[0]] : [...entries];
+}
+
+/** The rows of the entries that Pi draws for a session (sessionManager.buildContextEntries()). */
+export function itemsOfEntries(entries: readonly PiEntry[]): Item[] {
+  const items: Item[] = [];
+  for (const entry of entries) {
+    if (entry.type === "message" && entry.message) items.push(...itemsOfMessage(entry.message));
+    else if (entry.type === "custom_message" && entry.display) items.push({ kind: "visible" });
+    else if (entry.type === "compaction" || entry.type === "branch_summary") items.push({ kind: "visible" });
+  }
+  return items;
+}
+
+// A live row on the screen: the row state object of Pi (context.state) is its key.
+type Row = { id: string; invalidate: () => void; expanded: boolean; shown?: string };
+
+/** The flags of a render context that tell a row of the screen from a row of the HTML export. */
+export type RenderFlags = { executionStarted: boolean; argsComplete: boolean };
+
+/**
+ * The runs of the session and the tool rows on the screen. Each tool row asks the
+ * tracker what to draw; when an answer changes (a run grows, a toggle, a click),
+ * the tracker calls the invalidate function of that row.
+ *
+ * Pi gives each row one state object (context.state) for all its renders. The tracker
+ * reads the flags of the first render of each new state object. Pi 1.10.0 creates a row
+ * of the screen with executionStarted and argsComplete false, and renders a row of the
+ * HTML export with both true. A new row of the screen owns its call, also when another
+ * row owned it before (Pi rebuilds the chat with new rows). A row of the export, and a
+ * row that lost its call, draw as stock and do not change the tracker.
+ */
+export class Tracker {
+  quiet: boolean;
+  private committed: Item[] = [];
+  private streaming: Item[] = [];
+  private runs = new Runs("pi");
+  private rows = new Map<object, Row>();
+  private owners = new Map<string, object>();
+  // State objects of export rows and of rows that lost their call.
+  private others = new WeakSet<object>();
+
+  constructor(quiet = false) {
+    this.quiet = quiet;
+  }
+
+  /**
+   * A session starts, or the branch changes: the rows on the screen are these entries.
+   * Rows of calls that the entries do not hold stop counting.
+   */
+  reset(entries: readonly PiEntry[]): void {
+    this.committed = itemsOfEntries(entries);
+    this.streaming = [];
+    this.runs.clearPending();
+    const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
+    for (const [id, state] of [...this.owners]) {
+      if (!ids.has(id)) this.retire(id, state);
+    }
+    this.update();
+  }
+
+  /** An assistant message streams: its text and its tool calls so far. */
+  messageUpdate(message: PiMessage): void {
+    if (message.role !== "assistant") return;
+    this.streaming = itemsOfMessage(message);
+    this.update();
+  }
+
+  messageEnd(message: PiMessage): void {
+    this.committed.push(...itemsOfMessage(message));
+    if (message.role === "assistant") this.streaming = [];
+    this.update();
+  }
+
+  /** A tool starts. A call that another tool made (a codemode script) has no row of its own. */
+  toolStart(event: ToolStart): void {
+    if (event.parentToolCallId !== undefined) return;
+    if (this.runs.draw(event.toolCallId) !== undefined) return;
+    this.runs.add({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
+    this.update();
+  }
+
+  setQuiet(quiet: boolean): void {
+    this.quiet = quiet;
+    this.update();
+  }
+
+  /**
+   * True when the render belongs to the row of the call on the screen; false for a row of the export
+   * and for a row that lost its call. `flags` matter only at the first render of a state object.
+   */
+  claim(state: object, id: string, flags: RenderFlags): boolean {
+    if (this.owners.get(id) === state) return true;
+    if (this.others.has(state)) return false;
+    if (flags.executionStarted && flags.argsComplete) {
+      this.others.add(state);
+      return false;
+    }
+    const owner = this.owners.get(id);
+    if (owner !== undefined) this.retire(id, owner);
+    this.owners.set(id, state);
+    return true;
+  }
+
+  owns(state: object, id: string): boolean {
+    return this.owners.get(id) === state;
+  }
+
+  private retire(id: string, state: object): void {
+    this.owners.delete(id);
+    this.rows.delete(state);
+    this.others.add(state);
+  }
+
+  /**
+   * What the live row draws: called by the call renderer of the row each time Pi draws it.
+   * A row that the tracker does not know yet joins the end of the session.
+   */
+  row(state: object, id: string, tool: string, args: unknown, expanded: boolean, invalidate: () => void): Draw {
+    const row = this.rows.get(state);
+    const clicked = row !== undefined && row.expanded !== expanded;
+    this.rows.set(state, { id, invalidate, expanded, shown: row?.shown });
+    if (this.runs.draw(id) === undefined) {
+      this.runs.add({ kind: "call", id, tool, input: args });
+      this.update(state);
+    } else if (clicked && this.runs.first(id) === id) {
+      // A click on the count line unfolds the run, a second click folds it.
+      this.update(state);
+    }
+    const draw = this.drawOf(id);
+    this.rows.get(state)!.shown = keyOf(draw);
+    return draw;
+  }
+
+  /** Whether the result of the live row draws: only when the row draws as stock. */
+  showsResult(id: string): boolean {
+    return this.drawOf(id).kind === "stock";
+  }
+
+  private expanded(id: string | undefined): boolean {
+    const state = id === undefined ? undefined : this.owners.get(id);
+    return state !== undefined && (this.rows.get(state)?.expanded ?? false);
+  }
+
+  /**
+   * The first row of a run draws as stock while it is expanded (ctrl+o or a click).
+   * Each other row of the run follows the first row: the fold of the run wins over its own click.
+   */
+  private drawOf(id: string): Draw {
+    if (!this.quiet) return { kind: "stock" };
+    const draw = this.runs.draw(id) ?? { kind: "stock" };
+    if (draw.kind === "stock") return draw;
+    return this.expanded(this.runs.first(id)) ? { kind: "stock" } : draw;
+  }
+
+  /** Recompute the runs, then invalidate each live row whose drawing changed (not the row that asks). */
+  private update(asking?: object): void {
+    this.runs.setStored([...this.committed, ...this.streaming]);
+    this.runs.recompute();
+    for (const [state, row] of [...this.rows]) {
+      if (state === asking) continue;
+      const draw = keyOf(this.drawOf(row.id));
+      if (row.shown === undefined || row.shown === draw) continue;
+      row.shown = draw;
+      row.invalidate();
+    }
+  }
+}
+
+/** The file of the choice in the Pi agent folder (getAgentDir()). */
+export const quietPath = (agentDir: string) => join(agentDir, "quiet.json");
+
+/** The stored choice: off when the file is missing. A file of another form is an error. */
+export function readQuiet(agentDir: string): boolean {
+  const path = quietPath(agentDir);
+  if (!existsSync(path)) return false;
+  const value = JSON.parse(readFileSync(path, "utf-8")) as { quiet?: unknown };
+  if (typeof value?.quiet !== "boolean") throw new Error(`${path}: expected {"quiet": true} or {"quiet": false}`);
+  return value.quiet;
+}
+
+export function writeQuiet(agentDir: string, quiet: boolean): void {
+  mkdirSync(agentDir, { recursive: true });
+  const path = quietPath(agentDir);
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify({ quiet })}\n`);
+  renameSync(temp, path);
+}
