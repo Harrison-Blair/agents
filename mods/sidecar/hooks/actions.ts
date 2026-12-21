@@ -140,8 +140,9 @@ export async function isSelectorInView($: EngineInterface, list?: Tab[]) {
 // the tab of the target from a different tab. The tab in view keeps its target.
 // A close of the tab during the read of its file leaves the tab in view as it is, and the result is false.
 export async function select($: EngineInterface, path: string) {
-  // The tab in view is read only for the tab of the target.
-  changeTarget({ kind: 'select', path, shown: path === target.path ? await readShown($) : '' })
+  // The tab is compared with the target before the read of the tab in view, which is read only for the tab of the target.
+  const wasTarget = path === target.path
+  changeTarget({ kind: 'select', path, wasTarget, shown: wasTarget ? await readShown($) : '' })
   band.top = path
   await rereadDocument($, path)
   if (!(await readDocs($)).some(one => one.path === path)) return false

@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { command, engine, FOLDER, fullPane, kept, NOTES, ring, rowsOf, scroll, show, START, topOf } from './helpers'
+import { command, engine, FOLDER, fullPane, inView, kept, NOTES, PLAN, ring, rowsOf, scroll, show, START, topOf } from './helpers'
 
 // The order of the reads of the tools and of the selector. The person and Claude Code act while the mod waits for a read,
 // so a read that moves before a check or a decision changes what the mod does.
@@ -93,4 +93,50 @@ test('view with heading and line during a resume with a missing file gives the i
   lost = true
   await $.session.load({})
   expect(done).toEqual({ deny: 'sidecar: give `heading` or `line`, not the two.' })
+})
+
+// A press on the tab of the kept target compares the tab with the target before it reads the tab in view. A show with a
+// place during that read keeps a new target: the press does not end it.
+test('a press on the tab in view keeps the target of a show with a place that comes during the read of the tab in view', async ($, on) => {
+  const text = '# Doc\n\nNotes\n\n## Later\n\nText.'
+  const seen = engine(on, { [NOTES]: text, [PLAN]: text })
+  const at = (path: string, title: string) => $.tool.run({ tool: 'mcp__sidecar__show', tool_use_id: 'call', path, title, heading: 'Later' } as never)
+  let act = false
+  let release = () => {}
+  let arrived = () => {}
+  const wait = new Promise<void>(ok => (release = ok))
+  const pending = new Promise<void>(ok => (arrived = ok))
+  on('state.get', async (_, e, next) => {
+    const read = await next(e)
+    if (act && e.key === 'shown') {
+      act = false
+      arrived()
+      await wait
+    }
+    return read
+  })
+  await $.session.start(START)
+  await at(NOTES, 'Notes')
+  const ui = await $.ui.mount(fullPane(100))
+  await ui.post({ rows: 10 }, { in: 'ruler 0' })
+  await ui.post({ rows: 20 }, { in: 'ruler 1' })
+  await ui.post({ rows: 31 }, { in: 'pane-ruler' })
+  expect(await topOf(ui)).toBe(11)
+  act = true
+  const press = ui.post({ press: 'show', path: NOTES }, { in: 'tab-row' })
+  await pending
+  expect((await at(PLAN, 'Plan')).result).toBe('The display area shows "Plan" at the heading "Later".')
+  const states: unknown[] = []
+  let draw = () => {}
+  const drawn = new Promise<void>(ok => (draw = ok))
+  seen.duringRead = async () => {
+    seen.duringRead = async () => {}
+    states.push([await inView(ui), await topOf(ui)])
+    draw()
+  }
+  release()
+  await press
+  await drawn
+  expect(states).toEqual([[['Plan'], 11]])
+  await ui.unmount()
 })

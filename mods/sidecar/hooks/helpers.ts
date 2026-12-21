@@ -261,14 +261,16 @@ export type Target = { path: string; line: number; text: string; call: number }
 // The events that change the kept target:
 // - `place`: a call with a place keeps a new target. Each call is a new request, also for the same target.
 // - `text`: the text of the tab `path` is now `text`. A different text ends the target of that tab.
-// - `select`: the tab `path` comes into view, and `shown` was the tab in view. A different tab ends the target, also a
-//   return to the tab of the target from a different tab. `shown` counts only when `path` is the tab of the target.
+// - `select`: the tab `path` comes into view. `wasTarget` is whether `path` was the tab of the target before the
+//   read of the tab in view, and `shown` was the tab in view. A different tab ends the target, also a return to the tab
+//   of the target from a different tab. `shown` counts only when `wasTarget` is true. The caller compares before the
+//   read: a newer target that a call keeps during the read stays.
 // - `close`: a close of a tab. In the band each close ends the target. The pane keeps the target of the tab in view.
 // - `end`: the person moved the view, a call with no place, an open of the selector, or a place that became wrong.
 export type TargetEvent =
   | { kind: 'place'; path: string; line: number; text: string }
   | { kind: 'text'; path: string; text: string }
-  | { kind: 'select'; path: string; shown: string }
+  | { kind: 'select'; path: string; wasTarget: boolean; shown: string }
   | { kind: 'close'; isInBand: boolean }
   | { kind: 'end' }
 
@@ -278,7 +280,7 @@ export function targetAfter(target: Target, event: TargetEvent): Target {
   switch (event.kind) {
     case 'place': return { path: event.path, line: event.line, text: event.text, call: target.call + 1 }
     case 'text': return target.path !== event.path || target.text === event.text ? target : ended
-    case 'select': return event.path !== target.path || event.path !== event.shown ? ended : target
+    case 'select': return !event.wasTarget || event.path !== event.shown ? ended : target
     case 'close': return event.isInBand ? ended : target
     default: return ended
   }
