@@ -389,3 +389,22 @@ test('Q8 R9: a script group joins the run of the calls before it once the script
   expect(await linesOf(first)).toEqual(['Read 1 file, ran 1 command'])
   expect(await shown(row)).toBe('hidden')
 })
+
+test('Q8 R9: a live group whose last call is Poll (it waits for a dispatched script) draws as stock, then folds when the nested calls arrive', async ($, on) => {
+  engine(on, [said('user', 'Go.'), inFlight(['x1', 'REPL'], ['r1', 'Read', { file_path: 'README.md' }], ['x2', 'REPL'], ['p1', 'Poll'])])
+  await quietOn($)
+  const calls = [['x1', 'REPL', { code: '...' }], ['r1', 'Read', { file_path: 'README.md' }], ['x2', 'REPL', { code: '...' }], ['p1', 'Poll', {}]] as [string, string, unknown][]
+  const waiting = group('grp', calls, { running: ['p1'] })
+  // Poll joins the group before it runs: isRunning false, no output.
+  const idle = { ...waiting.props, isActive: true, calls: waiting.props.calls.map(call => (call.tool_use_id === 'p1' ? { ...call, isRunning: false } : call)) }
+  const row = await $.ui.mount({ ...waiting, props: idle })
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  await row.redraw({ ...waiting.props, isActive: true })
+  expect((await row.find({ type: 'Text' }))?.text).toBe('stock ToolGroup grp')
+  // The sleep ends: Poll has its output and the nested Bash of the second script joins the group.
+  const ended = group('grp', [...calls, ['b1', 'Bash', { command: 'sleep 10' }]])
+  await row.redraw({ ...ended.props, isActive: true })
+  expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])
+  await row.redraw({ ...ended.props, isActive: false })
+  expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])
+})

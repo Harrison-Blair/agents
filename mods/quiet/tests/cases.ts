@@ -220,6 +220,20 @@ export const CASES: Case[] = [
     draws: { a1: line("Running 1 search, running 1 agent, using 1 tool"), m1: none, g1: none },
   },
   {
+    name: "Q8 R5: Poll of Claude Code (it waits for a dispatched script) has no row of its own and does not count, open or ended",
+    harness: "claude",
+    items: [
+      { kind: "call", id: "x1", tool: "REPL", input: { code: "..." } },
+      { kind: "call", id: "r1", tool: "Read", input: { file_path: "a.ts" } },
+      { kind: "call", id: "x2", tool: "REPL", input: { code: "..." } },
+      { kind: "call", id: "p1", tool: "Poll", input: {} },
+      { kind: "call", id: "p2", tool: "Poll", input: {} },
+      { kind: "call", id: "b1", tool: "Bash", input: { command: "sleep 10" } },
+    ],
+    open: ["p2"],
+    draws: { x1: none, r1: line("Read 1 file, ran 1 command"), x2: none, p1: none, p2: none, b1: none },
+  },
+  {
     name: "Q8 R5: an open question draws as stock, and an open REPL call has no line of its own",
     harness: "claude",
     items: [

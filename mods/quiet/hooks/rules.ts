@@ -55,14 +55,16 @@ const PATH_KEYS: Record<Harness, Record<string, string>> = {
 };
 
 /**
- * Tools whose call has no row of its own while the rows are folded: the Code Mode tool of Claude Code runs
- * other tools, and those nested calls draw and count as their own rows. Such a call is not in a run.
+ * Tools whose call has no row of its own while the rows are folded: the Code Mode tool of Claude Code (REPL) runs
+ * other tools, and those nested calls draw and count as their own rows; Poll waits for a script that REPL
+ * dispatched. Such a call is not in a run and does not count (the stock line of Claude Code does not count Poll).
  */
-const NO_ROW: Record<Harness, ReadonlySet<string>> = { claude: new Set(["REPL"]), pi: new Set() };
+const NO_ROW: Record<Harness, ReadonlySet<string>> = { claude: new Set(["REPL", "Poll"]), pi: new Set() };
 
 /**
  * Code Mode of Claude Code: the nested calls of a script reach the live group only when the script ends.
- * So a live group whose last call has no row of its own (REPL) holds a script that runs.
+ * So a live group whose last call has no row of its own (REPL, or Poll that waits for a dispatched script)
+ * holds a script that runs.
  */
 export function holdsRunningScript(harness: Harness, calls: ReadonlyArray<{ tool: string }>, isActive: boolean): boolean {
   const last = calls[calls.length - 1];
