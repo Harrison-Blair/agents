@@ -2422,3 +2422,21 @@ test("S9: U+007F and the C1 controls of a path show as escapes", async () => {
   assert.deepEqual(row?.cells.slice(0, 2), ["T\\u0080", "/d/a\\u007fb\\u0085c\\u009f.md"]);
   assert.equal(closedRowsOf([{ path: "/d/a\u0085.md", title: "T", shown: 0 }], { unix: undefined, windows: undefined }, "a\\u0085").length, 1);
 });
+
+// The fixes of the third review of PR 5.
+
+test("rename reads only the entry of its path: an unreadable entry of a different document does not stop it", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pi-sidecar-store-"));
+  const { Store, entryFileOf } = await import("../pi/sidecar/store.ts");
+  const store = new Store(folder);
+  await store.remember("/p/a.md", "A", 1);
+  await store.remember("/p/b.md", "B", 2);
+  const stop = failOn("readFile", join(folder, entryFileOf("/p/b.md")));
+  try {
+    await store.rename("/p/a.md", "A renamed");
+  } finally {
+    stop();
+  }
+  assert.deepEqual(await store.get("/p/a.md"), { path: "/p/a.md", title: "A renamed", shown: 1 });
+  rmSync(folder, { recursive: true, force: true });
+});

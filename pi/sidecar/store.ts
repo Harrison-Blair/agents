@@ -107,7 +107,7 @@ export class Store {
 
   // A rename of a tab: the entry of the document gets the title, and keeps its time.
   async rename(path: string, title: string) {
-    const one = (await this.read()).find((entry) => entry.path === path);
+    const one = await this.get(path);
     if (one) await this.remember(path, title, one.shown);
   }
 
