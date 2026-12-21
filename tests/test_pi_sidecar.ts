@@ -7,15 +7,34 @@ import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { CASES } from "../mods/sidecar/tests/cases.ts";
 import { test } from "node:test";
 
 // The width of a text is its code points: it differs from cellsOf of the library for a combining mark, as the
 // visibleWidth of Pi does. A test below also loads the visibleWidth of an installed Pi.
 // The key events of the tests: a key name, a key name with ":repeat" for a held key, and with ":release" for the release
 // that a terminal with the Kitty keyboard protocol reports.
+// The files of a test that are not on disk (`piFiles`, by path): the stub of node:fs gives them to the extension.
+const FS = (name: string, sync: boolean) => `
+  import * as real from "${name}";
+  export * from "${name}";
+  export default real;
+  export ${sync ? "function readFileSync" : "async function readFile"}(path, ...rest) {
+    const text = globalThis.piFiles?.[path];
+    if (text !== undefined) return text;
+    return real.${sync ? "readFileSync" : "readFile"}(path, ...rest);
+  }
+`;
 const modules = new Map([
-  ["@earendil-works/pi-coding-agent", "export const getAgentDir = () => globalThis.piAgentDir;"],
+  ["@earendil-works/pi-coding-agent", "export const getAgentDir = () => globalThis.piAgentDir; export const getMarkdownTheme = () => ({});"],
   ["@earendil-works/pi-tui", `
+    export const truncateToWidth = (text, width) => [...text].slice(0, width).join("");
+    export const stripTerminalSequences = (text) => text;
+    export const wrapTextWithAnsi = (text) => [text];
+    export class Markdown {
+      constructor(text) { this.text = text; }
+      render() { return this.text.split("\\n"); }
+    }
     export const matchesKey = (data, key) => data.replace(/:(repeat|release)$/, "") === key;
     export const isKeyRelease = (data) => data.endsWith(":release");
     export const visibleWidth = (text) => [...text].length;
@@ -23,6 +42,10 @@ const modules = new Map([
 ]);
 const hooks = registerHooks({
   resolve(specifier, context, next) {
+    // Only the modules of the extension read the files of a test.
+    if ((specifier === "node:fs" || specifier === "node:fs/promises") && context.parentURL?.includes("/pi/sidecar/")) {
+      return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(FS(specifier, specifier === "node:fs"))}` };
+    }
     const source = modules.get(specifier);
     if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
     return next(specifier, context);
@@ -30,6 +53,19 @@ const hooks = registerHooks({
 });
 const { default: register } = await import("../pi/sidecar/index.ts");
 hooks.deregister();
+
+// The check of the arguments of a tool against its schema: validateToolArguments of the installed Pi, which also turns
+// "3" into 3 for a whole number. CI installs no Pi package: there the check gives the arguments as they are.
+const piInstall = join(homedir(), ".pi", "agent", "install");
+const piVersion = existsSync(join(piInstall, "current-version")) ? readFileSync(join(piInstall, "current-version"), "utf8").trim() : "";
+const piAi = join(piInstall, "releases", piVersion, "node_modules", "@earendil-works", "pi-ai", "dist", "index.js");
+const validate: (tool: unknown, call: { name: string; arguments: unknown }) => unknown = piVersion !== "" && existsSync(piAi)
+  ? (await import(pathToFileURL(piAi).href)).validateToolArguments
+  : (_tool, call) => call.arguments;
+
+// The files of the documents of a test, by path. They are not on disk.
+let piFiles: Record<string, string> = {};
+Object.defineProperty(globalThis, "piFiles", { get: () => piFiles });
 
 const AGENT = mkdtempSync(join(tmpdir(), "pi-sidecar-"));
 (globalThis as Record<string, unknown>).piAgentDir = AGENT;
@@ -183,11 +219,12 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
   },
 };
 
-const plain = { fg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text };
+const plain = { fg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
 const marked = {
   fg: (color: string, text: string) => `<${color}>${text}</>`,
   bold: (text: string) => `<b>${text}</>`,
   strikethrough: (text: string) => `<s>${text}</>`,
+  style: (text: string) => text,
 };
 
 type Options = {
@@ -203,19 +240,32 @@ type Options = {
   others?: number[];
   // The extension, by default with the stubs of the Pi packages.
   extension?: typeof register;
+  // The entries of the session before the start: a resume.
+  entries?: unknown[];
 };
 type Handler = (event: unknown, ctx: unknown) => unknown;
+type Tool = {
+  name: string;
+  parameters: unknown;
+  prepareArguments?(args: unknown): unknown;
+  execute(id: string, params: unknown, signal: unknown, onUpdate: unknown, ctx: unknown): Promise<{ content: { text: string }[] }>;
+};
 type Widget = { render(width: number): string[]; handleMouse(event: object): unknown };
 
 // A Pi session with the extension. The test gets the band folder from the system prompt, as the agent does, and writes
 // `files` there. The test runs the read of each second itself: it awaits the callback of the interval.
 async function start(options: Options = {}) {
-  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register } = options;
+  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [] } = options;
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { description: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
+  const tools = new Map<string, Tool>();
+  // The entries of the session. The active branch is all of them.
+  const branch: unknown[] = [...entries];
   extension({
     on(name: string, handler: Handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); },
     registerCommand(name: string, command: never) { commands.set(name, command); },
+    registerTool(tool: Tool) { tools.set(tool.name, tool); },
+    appendEntry(customType: string, data: unknown) { branch.push({ type: "custom", customType, data }); },
   } as never);
   const emit = async (name: string, event: unknown = {}) => {
     const results = [];
@@ -244,7 +294,7 @@ async function start(options: Options = {}) {
     onTerminalInput(handler: typeof input) { input = handler; return () => { input = undefined; }; },
     notify(text: string) { notes.push(text); },
   };
-  const ctx = { mode, cwd, ui, sessionManager: { getSessionFile: () => (session ? join(AGENT, `${id}.jsonl`) : undefined), getSessionId: () => id } };
+  const ctx = { mode, cwd, ui, sessionManager: { getSessionFile: () => (session ? join(AGENT, `${id}.jsonl`) : undefined), getSessionId: () => id, getBranch: () => branch } };
   const realSet = globalThis.setInterval;
   globalThis.setInterval = ((callback: () => Promise<void>, ms: number) => {
     reader = callback;
@@ -300,6 +350,27 @@ async function start(options: Options = {}) {
       await commands.get("band")?.handler(args, ctx);
       return notes.at(-1);
     },
+    tools,
+    branch,
+    // A call of a tool through the steps of Pi: the preparation of the arguments, the check against the schema, and the
+    // run. An error of a step is the error result of the call.
+    async call(name: string, args: Record<string, unknown>) {
+      const tool = tools.get(name) as Tool;
+      try {
+        const prepared = tool.prepareArguments ? tool.prepareArguments(args) : args;
+        const checked = validate(tool, { name, arguments: prepared });
+        const result = await tool.execute("call", checked, undefined, undefined, ctx);
+        return { isError: false, text: result.content.map((one) => one.text).join("") };
+      } catch (error) {
+        return { isError: true, text: (error as Error).message };
+      }
+    },
+    // The tabs and the tab in view of the last entry of the extension.
+    kept() {
+      const last = branch.findLast((one) => (one as { customType?: string }).customType === "sidecar-docs") as { data: { tabs: unknown[]; shown: string } } | undefined;
+      return last?.data;
+    },
+    redraw: (width = columns) => widget?.render(width) ?? [],
   };
 }
 
@@ -581,12 +652,13 @@ test("two projects with one session id have two band folders; a long or non-Lati
   assert.ok(key.length <= 57, key);
   assert.equal(long.lines().length, 3);
 });
-test("with no session file (pi --no-session) there is no band folder, no band and no prompt line; in print mode there is no band", async () => {
+test("with no session file (pi --no-session) there is no band folder and no prompt line, and the band shows only documents; in print mode there is no band", async () => {
   const none = await start({ session: false });
   assert.equal(none.folder, undefined);
-  assert.equal(none.hasWidget(), false);
-  assert.equal(none.hasInput(), false);
-  assert.equal(none.hasReader(), false);
+  assert.deepEqual(none.lines(), []);
+  piFiles = { "/d/notes.md": "# Notes\n\nText." };
+  assert.equal((await none.call("sidecar_show", { path: "/d/notes.md", title: "Notes" })).isError, false);
+  assert.match(none.lines()[0] ?? "", /Notes/);
   const print = await start({ mode: "print", files: { "a.md": "# A\n- [ ] a\n" } });
   assert.ok(print.folder);
   assert.equal(print.hasWidget(), false);
@@ -600,16 +672,18 @@ test("the end of the session stops the reads and the keys", async () => {
   assert.deepEqual(band.cleared, ["timer"]);
   assert.equal(band.hasInput(), false);
 });
-test("Pi gets the skill tasks from the one copy in the mod", async () => {
+test("Pi gets the skills tasks and pane from the one copy in the mod", async () => {
   const band = await start();
   const [found] = (await band.emit("resources_discover", { cwd: CWD, reason: "startup" })) as { skillPaths: string[] }[];
-  assert.equal(found?.skillPaths.length, 1);
-  const skill = join(found!.skillPaths[0]!, "SKILL.md");
-  assert.equal(skill, join(import.meta.dirname, "..", "mods", "sidecar", "skills", "tasks", "SKILL.md"));
-  // A checkout with CRLF line ends gives the same text.
-  const text = readFileSync(skill, "utf8").replace(/\r\n/g, "\n");
-  assert.match(text, /^---\nname: tasks\n/);
-  assert.match(text, /\n## Pi\n/);
+  assert.equal(found?.skillPaths.length, 2);
+  for (const [at, name] of ["tasks", "pane"].entries()) {
+    const skill = join(found!.skillPaths[at]!, "SKILL.md");
+    assert.equal(skill, join(import.meta.dirname, "..", "mods", "sidecar", "skills", name, "SKILL.md"));
+    // A checkout with CRLF line ends gives the same text.
+    const text = readFileSync(skill, "utf8").replace(/\r\n/g, "\n");
+    assert.match(text, new RegExp(`^---\nname: ${name}\n`));
+    assert.match(text, /\n## Pi\n/);
+  }
 });
 
 // A list of 30 tasks; `doing` are the tasks in progress.
@@ -815,4 +889,267 @@ test("a band of 2 body lines in a dialog still pages and scrolls; with no rows i
   assert.equal(small.key("shift+pageDown"), undefined);
   small.prompt_();
   assert.deepEqual(small.lines().slice(1, 3), body(["□ Task 10", "□ Task 11"]));
+});
+
+// The documents of the tools sidecar_show and sidecar_tabs.
+
+const TOOLS = { show: "sidecar_show", tabs: "sidecar_tabs" };
+
+// The shared cases of the tool contract (mods/sidecar/tests/cases.ts), through the steps of Pi: the preparation of the
+// arguments, the check against the schema, and the run. Pi has no pane: the cases of the band run.
+for (const c of CASES.filter((one) => one.where === "band" && one.harness !== "claude")) {
+  test(`shared: ${c.name}`, async () => {
+    piFiles = c.files;
+    const band = await start();
+    for (const doc of c.before) assert.equal((await band.call("sidecar_show", doc)).isError, false);
+    const done = await band.call(TOOLS[c.call.tool], c.call.input);
+    assert.deepEqual(done.isError ? { error: done.text } : { result: done.text }, c.reply);
+    const kept = band.kept() ?? { tabs: [], shown: "" };
+    assert.deepEqual({ tabs: kept.tabs, view: kept.shown }, c.after);
+  });
+}
+
+const NOTES_DOC = "/d/notes.md";
+const PLAN_DOC = "/d/plan.md";
+const DOCS: Record<string, string> = {
+  [NOTES_DOC]: "# Notes\n\nIntro.\n\n## Checks\n\nText.\n\n## Later\n\nMore.",
+  [PLAN_DOC]: "# Plan\n\nIntro.\n\n## Tasks\n\n- [x] T1 Build :: builder (opus)\n- [~] T2 Review :: reviewer (gpt)\n  - [ ] T2a Fix\n- [ ] T3 Ship\n\nAfter the table.\n\n## Notes\n\nEnd.",
+};
+
+test("Pi refuses line \"3\", line 2.5 and position 1.5 before its schema check turns them into numbers: an error, and no change", async () => {
+  piFiles = DOCS;
+  const band = await start();
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const before = JSON.stringify(band.branch);
+  for (const line of ["3", 2.5]) {
+    assert.deepEqual(await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes", line }), { isError: true, text: "sidecar: give `line` as a whole number from 1 to 11, a line of the document." });
+    assert.deepEqual(await band.call("sidecar_tabs", { action: "view", path: NOTES_DOC, line }), { isError: true, text: "sidecar: give `line` as a whole number from 1 to 11, a line of the document." });
+  }
+  for (const position of [1.5, "1"]) {
+    assert.deepEqual(await band.call("sidecar_tabs", { action: "move", path: NOTES_DOC, position }), { isError: true, text: "sidecar: give `position` as a whole number from 1 to 2, the number of open tabs." });
+  }
+  assert.equal(JSON.stringify(band.branch), before);
+});
+
+test("documents and task lists are tabs of one top line: the document in view is bold with a close mark; a list covers it, and a press on a document or the close mark changes the view", async () => {
+  piFiles = DOCS;
+  const styled = await start({ files: { "a.md": "# A\n- [ ] a1\n" }, rows: 24, theme: marked });
+  await styled.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await styled.call("sidecar_show", { path: PLAN_DOC, title: "Plan: Build" });
+  const top = styled.lines()[0] ?? "";
+  assert.equal(top.replace(/<[^>]*>/g, ""), `╭─ Notes ── Plan: Build ✕ ── A 0/1 ${"─".repeat(33)} ▸ Show completed ─╮`);
+  assert.match(top, /<dim>Notes<\/>.*<b>Plan: Build<\/><dim> ✕<\/>.*<dim>A 0\/1<\/>/);
+  const band = await start({ files: { "a.md": "# A\n- [ ] a1\n" }, rows: 24 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan: Build" });
+  // A press on the task list covers the document. A new read keeps the list in view.
+  band.press("A 0/1");
+  assert.match(band.lines()[1] ?? "", /□ a1/);
+  await band.tick();
+  assert.match(band.lines()[1] ?? "", /□ a1/);
+  // A show puts its document in view again.
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  assert.match(band.lines()[0] ?? "", /Notes ✕/);
+  // The close mark closes the tab in view: its neighbor on the right comes into view, and the session keeps the tabs.
+  band.press("✕");
+  assert.match(band.lines()[0] ?? "", /Plan: Build ✕/);
+  // A press on a document that is not in view shows it.
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  band.press("Plan: Build");
+  assert.match(band.lines()[0] ?? "", /Plan: Build ✕/);
+  assert.deepEqual(band.kept(), { tabs: [{ path: PLAN_DOC, title: "Plan: Build" }, { path: NOTES_DOC, title: "Notes" }], shown: PLAN_DOC });
+});
+
+test("a plan draws its task section as the plan table of the mod, with the text below the table; other titles draw the text", async () => {
+  piFiles = DOCS;
+  const band = await start({ rows: 40 });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan: Build" });
+  const body = band.lines().slice(1, -1).map((line) => line.trimEnd());
+  assert.deepEqual(body, [
+    " Plan", "", " Intro.", "", " Tasks", "",
+    "   Task                                                                   Agent    Mod…",
+    " ✔ T1 Build                                                               builder  opus",
+    " ● T2 Review                                                              reviewer gpt",
+    "   □ T2a Fix",
+    " □ T3 Ship",
+    "", " After the table.", "", " Notes", "", " End.",
+  ]);
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Not a plan" });
+  assert.ok(band.lines().some((line) => line.includes("- [x] T1 Build :: builder (opus)")));
+});
+
+test("a place puts its heading at the first row until the person scrolls; a target near the end stops at the end; list gives the headings on the screen", async () => {
+  const long = Array.from({ length: 6 }, (_, at) => `## Part ${at + 1}\n\n${Array.from({ length: 6 }, (__, line) => `Line ${at + 1}.${line + 1}`).join("\n\n")}`).join("\n\n");
+  piFiles = { "/d/long.md": `${long}\n\n## End\n\nLast.` };
+  const band = await start({ rows: 24 });
+  const body = () => band.lines().slice(1, -1).map((line) => line.trim());
+  assert.equal((await band.call("sidecar_show", { path: "/d/long.md", title: "Long", heading: "Part 3" })).text, 'The band above the prompt shows "Long" at the heading "Part 3".');
+  assert.equal(body()[0], "Part 3");
+  // A redraw at a new width keeps the target.
+  band.redraw(60);
+  assert.equal(body()[0], "Part 3");
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /On the screen: "Part 3"\. Cut at the bottom: a section continues below the view\.$/);
+  // The person scrolls: the target ends, and a redraw keeps the position of the person.
+  assert.deepEqual(band.key("shift+pageDown"), { consume: true });
+  const moved = body()[0];
+  assert.notEqual(moved, "Part 3");
+  band.redraw(60);
+  assert.equal(body()[0], moved);
+  // A target near the end stops at the end: the last row of the document is the last row of the body.
+  await band.call("sidecar_tabs", { action: "view", path: "/d/long.md", heading: "End" });
+  assert.equal(body().at(-1), "Last.");
+  assert.notEqual(body()[0], "End");
+  assert.equal((await band.call("sidecar_tabs", { action: "view", path: "/d/long.md", line: 1 })).text, "The band above the prompt shows the tab /d/long.md at the heading \"Part 1\".");
+  assert.equal(body()[0], "Part 1");
+});
+
+test("a change of the file of a shown document draws the new text at the next read and at a write by the agent, also with no show", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sidecar-docs-"));
+  const path = join(dir, "live.md");
+  writeFileSync(path, "# Live\n\nOne.");
+  piFiles = {};
+  const band = await start();
+  await band.call("sidecar_show", { path, title: "Live" });
+  assert.ok(band.lines().some((line) => line.includes("One.")));
+  writeFileSync(path, "# Live\n\nTwo.");
+  await band.tick();
+  assert.ok(band.lines().some((line) => line.includes("Two.")));
+  writeFileSync(path, "# Live\n\nThree.");
+  await band.emit("tool_result", { toolName: "write", input: { path } });
+  assert.ok(band.lines().some((line) => line.includes("Three.")));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a Mermaid block draws as a colored diagram through drawDocument; a diagram that is too wide shows its fence at 56 columns and draws at 120", async () => {
+  const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliett", "Kilo", "Lima", "Mike"];
+  piFiles = {
+    "/d/flow.md": "# Flow\n\n```mermaid\nflowchart LR\n A --> B\n style B stroke:#ff0000\n```",
+    "/d/seq.md": `# Seq\n\n\`\`\`mermaid\nsequenceDiagram\n${names.map((name) => ` participant ${name}`).join("\n")}\n Alpha->>Mike: hello\n\`\`\``,
+  };
+  const styles: unknown[] = [];
+  const theme = { ...plain, style: (text: string, style: unknown) => (styles.push(style), text) };
+  const band = await start({ rows: 60, columns: 56, theme });
+  await band.call("sidecar_show", { path: "/d/flow.md", title: "Flow" });
+  assert.ok(band.lines().some((line) => /│ +A +├─►│ +B +│/.test(line)), band.lines().join("\n"));
+  assert.ok(styles.some((style) => JSON.stringify(style).includes('"r":255,"g":0,"b":0')));
+  await band.call("sidecar_show", { path: "/d/seq.md", title: "Seq" });
+  assert.ok(band.lines().some((line) => line.includes("sequenceDiagram")));
+  const wide = band.redraw(120);
+  assert.ok(!wide.some((line) => line.includes("sequenceDiagram")) && wide.some((line) => line.includes("Alpha")), wide.join("\n"));
+});
+
+test("a resume and /tree bring back the tabs of the active branch; the neighbor of a tab whose file is gone comes into view", async () => {
+  piFiles = DOCS;
+  const entry = (tabs: string[], shown: string) => ({ type: "custom", customType: "sidecar-docs", data: { tabs: tabs.map((path) => ({ path, title: path })), shown } });
+  const band = await start({ entries: [entry([NOTES_DOC, "/d/gone.md", PLAN_DOC], "/d/gone.md")], files: { "a.md": "# A\n- [ ] a1\n" } });
+  assert.deepEqual(JSON.parse((await band.call("sidecar_tabs", { action: "list" })).text.split("\n").length.toString()), 4);
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, new RegExp(`2\\. "${PLAN_DOC}", ${PLAN_DOC} \\(in view\\)`));
+  // A press on the task list covers the document. /tree moves to a branch with other entries, and its document in view
+  // is in view.
+  band.press("A 0/1");
+  assert.match(band.lines()[1] ?? "", /□ a1/);
+  band.branch.splice(0, band.branch.length, entry([NOTES_DOC], NOTES_DOC));
+  await band.emit("session_tree", { newLeafId: "x", oldLeafId: "y" });
+  assert.match(band.lines()[0] ?? "", /\/d\/notes\.md ✕/);
+  assert.doesNotMatch(band.lines()[0] ?? "", /plan/);
+  assert.equal(band.lines()[1]?.trim(), "Notes");
+});
+
+test("with the installed Pi, each line of a document in the band is at most the width: Burmese text, a styled emoji, a plan table and a diagram", { skip: installed ? false : "no installed Pi" }, async () => {
+  const packages = join(install, "releases", version, "node_modules", "@earendil-works");
+  const url = (name: string) => pathToFileURL(join(packages, name, "dist", "index.js")).href;
+  const real = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: url("pi-tui") };
+      if (specifier === "@earendil-works/pi-coding-agent") return { shortCircuit: true, url: url("pi-coding-agent") };
+      return next(specifier, context);
+    },
+  });
+  const { drawDocument } = await import("../pi/mermaid-render/index.ts?installed-band");
+  const { Band } = await import("../pi/sidecar/band.ts?installed-band");
+  const { initTheme } = await import(url("pi-coding-agent"));
+  const { theme } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme", "theme.js")).href);
+  const { visibleWidth } = await import(url("pi-tui"));
+  real.deregister();
+  initTheme("dark");
+  const text = [
+    "# မြန်မာ စာရင်း", "", "မြန်မာ language support and testing for labels in the plan table and dialog.", "", "x".repeat(85) + "`❤`\uFE0F", "",
+    "## Tasks", "", "- [~] မြန်မာ language support and testing for labels :: builder (opus-5-5)", "- [ ] English task :: reviewer (gpt)", "",
+    "| Name | မြန်မာ |", "| --- | --- |", "| 한국어 | မြန်မာ language support |", "",
+    "```mermaid", "flowchart TD", " A[မြန်မာ မြန်မာ မြန်မာ] --> B[မြန်မာ]", "```",
+  ].join("\n");
+  const style = {
+    frame: (line: string) => theme.fg("borderMuted", line),
+    dim: (line: string) => theme.fg("dim", line),
+    bold: (line: string) => theme.bold(line),
+    strikethrough: (line: string) => theme.strikethrough(line),
+    color: (name: "success" | "warning", line: string) => theme.fg(name, line),
+    widthOf: visibleWidth,
+    document: (line: string, width: number) => drawDocument(line, width, theme),
+  };
+  for (const columns of [88, 40, 20]) {
+    const band = new Band("");
+    band.docs.show({ path: "/d/b.md", title: "Plan: မြန်မာ" }, text, undefined);
+    for (const top of [0, 10, 20]) {
+      if (top > 0) band.docs.scroll(10);
+      const lines = band.lines(columns, 30, style);
+      assert.ok(lines.length > 3);
+      for (const line of lines) assert.ok(visibleWidth(line) <= columns, `${columns}: ${JSON.stringify(line)}`);
+    }
+  }
+});
+
+test("a change of the tab in view puts the document at its top: a press, a key, a show or a view with no place, and a close", async () => {
+  const long = (name: string) => Array.from({ length: 8 }, (_, at) => `## ${name} ${at + 1}\n\n${name} line ${at + 1}.`).join("\n\n");
+  piFiles = { "/d/one.md": long("One"), "/d/two.md": long("Two") };
+  const band = await start({ rows: 24 });
+  const first = () => band.lines()[1]?.trim();
+  await band.call("sidecar_show", { path: "/d/one.md", title: "One" });
+  await band.call("sidecar_show", { path: "/d/two.md", title: "Two" });
+  assert.equal(first(), "Two 1");
+  band.key("shift+pageDown");
+  assert.notEqual(first(), "Two 1");
+  // alt+[ shows One at its top, and alt+] shows Two at its top again.
+  band.key("alt+[");
+  assert.equal(first(), "One 1");
+  band.key("shift+pageDown");
+  band.key("alt+]");
+  assert.equal(first(), "Two 1");
+  band.key("shift+pageDown");
+  // A show and a view with no place of an open tab.
+  await band.call("sidecar_show", { path: "/d/two.md", title: "Two" });
+  assert.equal(first(), "Two 1");
+  band.key("shift+pageDown");
+  await band.call("sidecar_tabs", { action: "view", path: "/d/one.md" });
+  assert.equal(first(), "One 1");
+  // A close of the tab in view: its neighbor comes into view at its top.
+  band.key("shift+pageDown");
+  await band.call("sidecar_tabs", { action: "view", path: "/d/two.md" });
+  band.key("shift+pageDown");
+  await band.call("sidecar_tabs", { action: "close", path: "/d/two.md" });
+  assert.equal(first(), "One 1");
+});
+
+test("the session gets an entry of the tabs at each change of the tabs or of the tab in view, also by a key or a click, and at no other time", async () => {
+  piFiles = DOCS;
+  const band = await start({ files: { "a.md": "# A\n- [ ] a1\n" } });
+  const count = () => band.branch.length;
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  assert.equal(count(), 2);
+  // alt+[ puts Notes in view: a resume shows Notes. The keys work after the first draw.
+  band.lines();
+  band.key("alt+[");
+  assert.equal(count(), 3);
+  assert.equal(band.kept()?.shown, NOTES_DOC);
+  // A scroll, a press on a task list and a list of the tabs change no kept value.
+  band.key("shift+pageDown");
+  band.press("A 0/1");
+  await band.call("sidecar_tabs", { action: "list" });
+  assert.equal(count(), 3);
+  // A click on a document tab.
+  band.press("Plan");
+  assert.equal(count(), 4);
+  assert.equal(band.kept()?.shown, PLAN_DOC);
 });

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join, sep } from "node:path";
 import { firstOf, listTopAfter, pageOf } from "../../mods/sidecar/hooks/helpers.ts";
+import { Docs } from "./documents.ts";
 import {
   bandCommandOf,
   bandViewOf,
@@ -18,9 +19,12 @@ import {
   moreTexts,
   partFrom,
   partOf,
+  planTableOf,
   readLists,
   type Row,
   rowsInBand,
+  TABLE_HEADER,
+  type TableLine,
   taskLineOf,
   toggledHide,
   topCellsOf,
@@ -36,6 +40,8 @@ export type Style = {
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
   // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
   widthOf(text: string): number;
+  // The lines of a Markdown document for a width: drawDocument of pi/mermaid-render. Each line is at most the width.
+  document(text: string, width: number): string[];
 };
 
 // The characters of the readable part of a project key.
@@ -114,6 +120,8 @@ export type Kept = { view: string; hidden: string[] | null; isExpanded: boolean 
 // The band. `folder` is the band folder, or '' when the session has no band folder (no session file).
 export class Band {
   lists: List[] = [];
+  // The documents of the tool `sidecar_show`. They are tabs of the top line before the task lists.
+  readonly docs = new Docs();
   // The path of the list in view.
   view = "";
   // While the band is hidden (/band), the paths of the lists at the last read, else null.
@@ -145,14 +153,18 @@ export class Band {
     ({ view: this.view, hidden: this.hidden, isExpanded: this.isExpanded } = kept);
   }
 
-  // Whether the band shows: it has lists, and /band did not hide it.
+  // Whether the band shows: it has lists or documents, and /band did not hide it.
   isShown() {
-    return this.hidden === null && this.lists.length > 0;
+    return this.hidden === null && (this.lists.length > 0 || this.docs.tabs.length > 0);
   }
+
+  // Whether the band had a document in view and no row for it at its last draw.
+  isTooShort = false;
 
   // Read the lists and keep the view. It gives whether the band changed. While the band is hidden, a new list shows it.
   async read() {
-    if (this.folder === "") return false;
+    const isText = await this.docs.read();
+    if (this.folder === "") return isText;
     const found = await listsIn(this.folder);
     const before = JSON.stringify([this.lists, this.view, this.hidden]);
     const view = listInViewOf(found, this.view, this.folder + sep);
@@ -161,12 +173,23 @@ export class Band {
     this.view = view;
     if (this.hidden !== null) this.hidden = hideAfterRead(this.hidden, found.map((one) => one.path));
     this.lists = found;
-    return JSON.stringify([this.lists, this.view, this.hidden]) !== before;
+    return isText || JSON.stringify([this.lists, this.view, this.hidden]) !== before;
+  }
+
+  // What the band shows: the document in view, else the list in view. `index` is the name in view in the top line.
+  private shownView() {
+    const { tabs, shown, covered } = this.docs;
+    return bandViewOf(tabs, shown, this.lists, this.view, covered);
   }
 
   // The index of the list in view.
   private index() {
-    return bandViewOf([], "", this.lists, this.view, false).index;
+    return Math.max(0, this.shownView().index - this.docs.tabs.length);
+  }
+
+  // A show puts its document in view, and shows the band again after /band hid it.
+  showDocument() {
+    this.hidden = null;
   }
 
   // Put the list `path` in view, at the part around its task in focus. A list that a read removed is skipped.
@@ -176,19 +199,35 @@ export class Band {
     this.start = null;
   }
 
-  // The list before (`by` -1) or after (`by` 1) the list in view comes into view.
+  // The name before (`by` -1) or after (`by` 1) the name in view of the top line comes into view: a document or a list.
   step(by: number) {
     if (!this.isShown() || !this.isDrawn) return false;
-    const index = this.index();
-    const next = firstOf(index + by, this.lists.length, 1);
-    // At the first or the last list, the key changes nothing: the list keeps its scroll.
-    if (next !== index) this.select((this.lists[next] as List).path);
+    const index = this.shownView().index;
+    const plain = this.docs.tabs.length;
+    const next = firstOf(index + by, plain + this.lists.length, 1);
+    // At the first or the last name, the key changes nothing: the document or the list keeps its scroll.
+    if (next !== index) this.pressName(next);
     return true;
   }
 
-  // A scroll of `by` rows, within the rows of the list in view and the body of the last draw.
+  // A press on the name `at` of the top line: a document comes into view at its top, or a task list comes into view.
+  // With documents, a task list covers the document in view.
+  private pressName(at: number) {
+    const plain = this.docs.tabs.length;
+    if (at < plain) {
+      this.docs.press((this.docs.tabs[at] as { path: string }).path);
+      return;
+    }
+    const list = this.lists[at - plain];
+    if (!list) return;
+    this.select(list.path);
+    if (plain > 0) this.docs.covered = true;
+  }
+
+  // A scroll of `by` rows, within the rows of the document or the list in view and the body of the last draw.
   scroll(by: number) {
     if (!this.isShown() || !this.isDrawn) return false;
+    if (this.shownView().isDocument) return this.docs.scroll(by);
     const rows = rowsInBand(this.lists[this.index()] as List, this.isExpanded).length;
     this.start = listTopAfter(this.start ?? this.drawnStart, rows, this.bodyLines, by);
     return true;
@@ -196,7 +235,7 @@ export class Band {
 
   // A scroll of one page. One page keeps two rows of the page before it.
   page(by: number) {
-    return this.scroll(by * pageOf(this.bodyLines));
+    return this.scroll(by * pageOf(this.shownView().isDocument ? this.docs.viewRows() : this.bodyLines));
   }
 
   // A press at the column `x` of the top line. It gives whether the press hit a target. The click after it does the work.
@@ -217,7 +256,7 @@ export class Band {
 
   // The command /band: the line for the person.
   command(args: string) {
-    const answer = bandCommandOf(args, this.lists.length, 0, false);
+    const answer = bandCommandOf(args, this.lists.length, this.docs.tabs.length, false);
     if (answer !== "toggle") return answer;
     this.hidden = toggledHide(this.hidden, this.lists.map((one) => one.path));
     return hideLineOf(this.hidden);
@@ -227,8 +266,16 @@ export class Band {
   lines(width: number, rows: number, style: Style) {
     this.targets = [];
     const body = rows - 2;
+    const view = this.shownView();
+    this.isTooShort = this.isShown() && view.isDocument && body < 1;
     this.isDrawn = this.isShown() && body >= 1;
     if (!this.isDrawn) return [];
+    const bottom = paintOf(fit([[`╰${"─".repeat(Math.max(0, width - 2))}╯`, style.frame]], width, style.widthOf));
+    if (view.isDocument) {
+      const fill = (line: string, columns: number) => line + " ".repeat(Math.max(0, columns - style.widthOf(line)));
+      const drawer = { text: (text: string, columns: number) => style.document(text, columns), table: (rows: Row[], columns: number) => tableLines(rows, columns, style) };
+      return [this.topLine(view.index, width, style), ...this.docs.lines(width, body, drawer, fill), bottom];
+    }
     const index = this.index();
     const list = this.lists[index] as List;
     const shown = rowsInBand(list, this.isExpanded);
@@ -251,11 +298,11 @@ export class Band {
     };
     const plain = (text: string) => side([[cutTo(text, inner, widthOf), asIs]]);
     return [
-      this.topLine(index, width, style),
+      this.topLine(view.index, width, style),
       ...(more.up === "" ? [] : [plain(more.up)]),
-      ...shown.slice(part.start, part.end).map((row) => side(rowPieces(row, widths, inner, style))),
+      ...shown.slice(part.start, part.end).map((row) => side(rowPieces(taskLineOf(row), widths, inner, style))),
       ...(more.down === "" ? [] : [plain(more.down)]),
-      paintOf(fit([frame(`╰${"─".repeat(Math.max(0, width - 2))}╯`)], width, widthOf)),
+      bottom,
     ];
   }
 
@@ -264,15 +311,30 @@ export class Band {
   // the cut keeps, at the columns where it shows.
   private topLine(index: number, width: number, style: Style) {
     const { widthOf } = style;
-    const cells = topCellsOf(this.lists.map(labelOf), 0, index, width, { isExpanded: this.isExpanded });
+    const docs = this.docs.tabs;
+    const plain = docs.length;
+    const names = [...docs.map((one) => one.title), ...this.lists.map(labelOf)];
+    const cells = topCellsOf(names, plain, index, width, this.lists.length > 0 ? { isExpanded: this.isExpanded } : undefined);
+    const isDocument = index < plain;
     const cellText = (cell: (typeof cells)[number]) =>
-      cell.kind === "frame" ? cell.text : cell.kind === "name" || cell.kind === "more" || cell.kind === "control" ? cell.label : "";
+      cell.kind === "frame" ? cell.text : cell.kind === "close" ? " ✕" : cell.kind === "name" || cell.kind === "more" || cell.kind === "control" ? cell.label : "";
+    // A press on the document in view changes nothing.
+    const pressOf = (at: number) => (at === index && isDocument ? () => {} : () => this.pressName(at));
     const fill = Math.max(0, width - cells.reduce((sum, cell) => sum + widthOf(cellText(cell)), 0));
     const pieces: Piece[] = cells.map((cell) => {
       const text = cell.kind === "fill" ? "─".repeat(fill) : cellText(cell);
       if (cell.kind === "name" || cell.kind === "more") {
-        const path = (this.lists[cell.at] as List).path;
-        return [text, cell.kind === "name" && cell.isView ? style.bold : style.dim, () => this.select(path)];
+        // The press keeps the path of the name that the band drew: a read can change the lists before the click.
+        const path = cell.at < plain ? (docs[cell.at] as { path: string }).path : (this.lists[cell.at - plain] as List).path;
+        const press = cell.at < plain ? pressOf(cell.at) : () => {
+          const at = this.lists.findIndex((one) => one.path === path);
+          if (at >= 0) this.pressName(plain + at);
+        };
+        return [text, cell.kind === "name" && cell.isView ? style.bold : style.dim, press];
+      }
+      if (cell.kind === "close") {
+        const path = (docs[cell.at] as { path: string }).path;
+        return [text, style.dim, () => this.docs.close(path)];
       }
       if (cell.kind === "control") {
         const toggle = () => {
@@ -298,10 +360,10 @@ export class Band {
 // The pieces of a row of a task list between the side borders, `inner` columns: the mark, the task, the agent and the
 // model, as the Claude Code band draws it. Each column starts at the same column in each row. 1 column is before the
 // agent column and before the model column. A value that is too long ends with "…". The style is only on the values.
-function rowPieces(row: Row, widths: { agent: number; model: number }, inner: number, style: Style): Piece[] {
-  const { indent, glyph, style: rowStyle, values } = taskLineOf(row);
+function rowPieces(line: TableLine, widths: { agent: number; model: number }, inner: number, style: Style, isDim = false): Piece[] {
+  const { indent, glyph, style: rowStyle, values } = line;
   const paint = (text: string) => {
-    let out = text;
+    let out = isDim ? style.dim(text) : text;
     if (rowStyle.strikethrough) out = style.strikethrough(out);
     if (rowStyle.bold) out = style.bold(out);
     return rowStyle.color ? style.color(rowStyle.color, out) : out;
@@ -317,4 +379,17 @@ function rowPieces(row: Row, widths: { agent: number; model: number }, inner: nu
   const column = (text: string, width: number): Piece[] => (width === 0 ? [] : [[" ", asIs], ...value(text, width)]);
   const room = Math.max(0, inner - style.widthOf(indent + glyph) - 1 - (widths.agent > 0 ? widths.agent + 1 : 0) - (widths.model > 0 ? widths.model + 1 : 0));
   return [[indent, asIs], [glyph, mark], [" ", asIs], ...value(values[0], room), ...column(values[1], widths.agent), ...column(values[2], widths.model)];
+}
+
+// The plan table of a plan document, `width` columns: a dim header row, then one row for each task line, with the marks
+// and the styles of the band (`planTableOf` of list.ts).
+function tableLines(rows: Row[], width: number, style: Style) {
+  const { widths, lines } = planTableOf(rows, width);
+  const header: TableLine = { indent: "", glyph: " ", style: { bold: false, strikethrough: false }, values: TABLE_HEADER };
+  const line = (pieces: Piece[]) => {
+    const cut = fit(pieces, width, style.widthOf);
+    const room = Math.max(0, width - cut.reduce((sum, [text]) => sum + style.widthOf(text), 0));
+    return paintOf([...cut, [" ".repeat(room), asIs]]);
+  };
+  return [line(rowPieces(header, widths, width, style, true)), ...lines.map((one) => line(rowPieces(one, widths, width, style)))];
 }

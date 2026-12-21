@@ -1,13 +1,15 @@
 ---
 name: pane
-description: Show plans and their overviews, reviews and reports in the pane automatically, even without Interrogate or Dispatch. Load this skill for these documents or when USER requests the pane. Length alone never requires the pane. Also load it before a call to mcp__sidecar__show or mcp__sidecar__tabs.
+description: Show plans and their overviews, reviews and reports in the pane automatically, even without Interrogate or Dispatch. Load this skill for these documents or when USER requests the pane. Length alone never requires the pane. Also load it before a call to mcp__sidecar__show or mcp__sidecar__tabs (Claude Code), or to sidecar_show or sidecar_tabs (Pi).
 ---
 
 # Pane
 
-The mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab.
+In Claude Code, the mod `sidecar` has a pane beside the chat. The pane shows each Markdown document in a tab. Pi has no pane: the band above the prompt shows the documents. The section "Pi" gives the rules for Pi.
 
-## Where a document shows
+This skill names the tools as Claude Code names them. In Pi, `mcp__sidecar__show` is `sidecar_show`, and `mcp__sidecar__tabs` is `sidecar_tabs`.
+
+## Claude Code: where a document shows
 
 - The pane shows the documents while Claude Code puts the pane in the dock beside the chat, or in the seat that `/sidecar` asked for.
 - In each other state, the band above the prompt shows the documents. Examples are a terminal narrower than the dock and a closed pane.
@@ -84,3 +86,16 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 - `mcp__sidecar__tabs` controls the tabs. Its description gives each action.
 - The action `list` gives the open tabs.
 - The action `close` with a `path` closes one tab. The file stays on disk.
+
+## Pi
+
+- Pi has no pane. The band above the prompt shows the documents. The documents are tabs in the top line, before the task lists.
+- `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code, and give the same replies. The actions `open_pane` and `close_pane` change nothing.
+- Put a new document in the folder from the description of `sidecar_show`.
+- A place puts the target heading at the first row of the document. The top line of the band stays above it.
+- After a draw, the action `list` gives the headings on the screen and the cuts, as the pane does. Before the first draw, `list` says that the part on the screen is not known.
+- USER scrolls the document with Shift+PageUp and Shift+PageDown. In fullscreen mode, the mouse wheel over the band also scrolls it.
+- Alt+[ and Alt+] show the tab before or after the tab in view.
+- In fullscreen mode, a click on ✕ closes the document in view, and a click on a tab shows that document.
+- The band reads the file of each tab each second, and after each call of `write` or `edit`.
+- A resume and `/tree` bring back the tabs of the active branch of the session.
