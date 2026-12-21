@@ -85,6 +85,12 @@ You also get these parts:
 | Theme | Adds Urple, a dark Claude Code theme with high contrast. | Run `/theme` and choose "Urple from hb". |
 | Instructions | Gives Claude Code, Codex, and Pi the rules in [global/AGENTS.md](global/AGENTS.md). | Setup turns them on. |
 | Questions in Pi | Lets Pi ask you a question with options to choose from. | Setup turns it on. |
+| Quiet mode | In Claude Code and Pi, each run of tool calls shows as one line, such as "Read 2 files, edited 1 file, ran 2 commands". A text of the agent ends a run. Press ctrl+o to see every row. | Run `/quiet`. Run it again to turn it off. Each agent remembers the choice. |
+
+Quiet mode has two limits in Pi:
+
+- Pi draws the images of a tool result, such as a read of a PNG file, outside the tool row. The image stays visible.
+- While quiet mode is on, an HTML export (`/export`) shows the count line as the call header of a tool. This applies to each tool other than `read`, `edit`, and `bash`. The export keeps the output of each tool.
 
 ## Plan and delegate
 

@@ -19,6 +19,11 @@
       "name": "sidecar",
       "source": "./mods/sidecar",
       "description": "Show plans and long documents in tabs beside the chat and unfinished tasks above the prompt."
+    },
+    {
+      "name": "quiet",
+      "source": "./mods/quiet",
+      "description": "Fold each run of tool rows into one count line; ctrl+o shows every row."
     }
   ]
 }

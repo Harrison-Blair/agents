@@ -41,7 +41,7 @@ Run these checks before committing relevant changes:
 
 ```sh
 python3 -B -m unittest discover -s tests -v
-node --test tests/test_ask_user_question.ts tests/test_pi_statusline.ts tests/test_pi_mermaid.ts tests/test_pi_autopull.ts
+node --test tests/test_ask_user_question.ts tests/test_pi_statusline.ts tests/test_pi_mermaid.ts tests/test_pi_autopull.ts tests/test_pi_quiet.ts
 python3 -B scripts/validate_repo.py
 bash -n scripts/setup.sh
 sh -n scripts/setup.sh
@@ -50,6 +50,8 @@ claude plugin validate .
 claude plugin validate plugins/hb
 claude plugin validate mods/mermaid-render
 claude plugin test mods/mermaid-render
+claude plugin validate mods/quiet
+claude plugin test mods/quiet
 claude plugin validate mods/sidecar
 claude plugin test mods/sidecar
 git diff --check
@@ -149,6 +151,13 @@ The skill has the name `tasks`, not `band`. Claude Code refuses a command of a m
 The skill `pane` of `sidecar` is in `mods/sidecar/skills/pane/SKILL.md`. It gives the agent the rules of the pane.
 Change the form of a list file or of a plan row in the skill and in `list.ts` together.
 Do not add a `prompt.compose` hook to `sidecar`. Managed settings can make Claude Code skip that hook of a plugin.
+The `quiet` plugin and the Pi extension `pi/quiet` use the rules in `mods/quiet/hooks/rules.ts`. This module imports nothing.
+`pi/quiet/logic.ts` imports the rules by a relative path. It imports no Pi package, because CI installs no Pi package.
+`pi/quiet/index.ts` connects `logic.ts` to Pi.
+The shared cases are in `mods/quiet/tests/cases.ts`. `claude plugin test` and `tests/test_pi_quiet.ts` run them.
+Change a rule and its cases together.
+The `quiet` plugin changes only the drawing. Do not add a `tool.call` or `tool.run` hook to `quiet`.
+Such a hook stops the move of a `WebFetch` or `WebSearch` call to the background. It also stops the live output of a tool.
 Change the colors in `plugins/hb/themes/urple.json` only together with the tests in `tests/test_theme.py`.
 Those tests keep the contrast limits and the color distances of the theme.
 Preserve local skills, unrelated configuration, and other live clones' installations.
