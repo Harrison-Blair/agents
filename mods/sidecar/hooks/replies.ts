@@ -37,16 +37,20 @@ export const CLAUDE_FACTS: HarnessFacts = {
   ],
 }
 
-// Pi has no pane: the band above the prompt shows the documents, and Pi measures the band.
+// Pi has no pane: the band above the prompt shows the documents, and the full window of /sidecar shows them while it is
+// open. Pi measures the band and the full window.
 export const PI_FACTS: HarnessFacts = {
-  area: 'the band above the prompt',
-  controls: 'the tabs',
-  plus: '',
-  listScreen: ' After a draw of the band, also the headings on the screen.',
+  area: 'the band above the prompt, or the full window of `/sidecar` while it is open',
+  controls: 'the tabs and the full window',
+  plus: ' The "+" name of the full window opens the list of closed documents: it is not a tab of this tool.',
+  listScreen: ' After a draw, also the headings on the screen.',
   lastClose: '',
-  renamed: '',
+  renamed: ' The list of closed documents shows it too.',
   viewHeading: '',
-  pane: ['- `open_pane`, `close_pane`: this harness has no pane. The actions change nothing.'],
+  pane: [
+    '- `open_pane`: open the full window of `/sidecar`. It shows the tabs and the list of closed documents.',
+    '- `close_pane`: close the full window. The band above the prompt shows the documents. The tabs stay.',
+  ],
 }
 
 // The description of the tool `show` says what the tool does, and gives the document folder of the project and the
@@ -320,12 +324,15 @@ export function openPaneReply(paneNote: string) {
 
 export const CLOSE_PANE_REPLY = 'The pane is closed. The tabs stay.'
 
-// The reply of `open_pane` and `close_pane` in a harness with no pane, as Pi: the band shows the documents.
-export const NO_PANE_REPLY = 'This harness has no pane: the band above the prompt shows the documents. The tabs stay.'
+// The full window of /sidecar in Pi takes the place of the pane: the pane replies of `show`, `view` and `list` apply
+// while it is open, with this sentence in the place of the note of the pane. `open_pane` opens it and `close_pane` closes
+// it.
+export const WINDOW_OPEN = 'The full window of `/sidecar` is open.'
+export const WINDOW_CLOSED_REPLY = 'The full window of `/sidecar` is closed. The band above the prompt shows the documents. The tabs stay.'
 
 // The part of the document on the screen: the headings whose first row is in view, and the cuts of the view. Undefined
 // when the pane or the band (`where`) did not measure the document, or is not on the screen.
-export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; isCutAtBottom: boolean } | undefined, where: 'pane' | 'band' = 'pane') {
+export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; isCutAtBottom: boolean } | undefined, where: 'pane' | 'band' | 'full window' = 'pane') {
   if (!screen) return `The part of the document on the screen is not known: the ${where} did not measure it.`
   return [
     `On the screen: ${screen.headings.length === 0 ? 'no heading' : screen.headings.map(one => JSON.stringify(one)).join(', ')}.`,
