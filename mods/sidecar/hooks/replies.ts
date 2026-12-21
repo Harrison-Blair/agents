@@ -134,15 +134,8 @@ export function showTextError(path: string, text: string | undefined) {
   return ''
 }
 
-// The reason that the input of the tool `tabs` is wrong, or '' when it is right. An error changes nothing. `readTabs`
-// gives the open tabs: the check calls it only for a `path` that is text. `isOneLine` is the check of a title, and
-// `wrongPlace` gives the place error of the file of a tab.
-export async function tabsError(
-  input: Record<string, unknown>,
-  readTabs: () => Promise<{ path: string }[]>,
-  isOneLine: (title: string) => boolean,
-  wrongPlace: (path: string) => Promise<string>,
-) {
+// The reason that the fields of the input of the tool `tabs` are wrong, before a look at the tabs, or ''.
+function tabsFieldError(input: Record<string, unknown>) {
   const names = Object.keys(ACTIONS).map(one => `\`${one}\``).join(', ')
   if (typeof input.action !== 'string' || !(input.action in ACTIONS)) return `give \`action\` as one of ${names}.`
   const { fields, hasPlace } = ACTIONS[input.action] as { fields: string[]; hasPlace?: true }
@@ -151,22 +144,51 @@ export async function tabsError(
   const extra = Object.keys(input).filter(one => one !== 'action' && !fields.includes(one) && !(hasPlace && PLACE.includes(one)))
   if (extra.length > 0) return `the action \`${input.action}\` takes ${takes}, not ${extra.map(one => `\`${one}\``).join(', ')}.`
   for (const one of fields) if (input[one] === undefined) return `the action \`${input.action}\` needs ${send}.`
+  if (fields.includes('path') && typeof input.path !== 'string') return 'give `path` as text.'
+  return ''
+}
+
+// The reason that the rest of the input is wrong, after `tabsFieldError`: `tabs` are the open tabs, `isOneLine` is the
+// check of a title, and `wrongPlace` gives the place error of the file of an open tab.
+function tabsRestError(input: Record<string, unknown>, tabs: { path: string }[], isOneLine: (title: string) => boolean, wrongPlace: (path: string) => string) {
+  const { fields, hasPlace } = ACTIONS[input.action as string] as { fields: string[]; hasPlace?: true }
   if (fields.includes('path')) {
-    if (typeof input.path !== 'string') return 'give `path` as text.'
-    const tabs = await readTabs()
     if (!tabs.some(one => one.path === input.path)) return `no open tab has the path ${input.path}. Call the action \`list\` for the paths of the open tabs.`
     const position = input.position
     if (fields.includes('position') && (typeof position !== 'number' || !Number.isInteger(position) || position < 1 || position > tabs.length)) {
       return `give \`position\` as a whole number from 1 to ${tabs.length}, the number of open tabs.`
     }
     if (hasPlace && placeIn(input)) {
-      const wrong = await wrongPlace(input.path)
+      const wrong = wrongPlace(input.path as string)
       if (wrong) return wrong
     }
   }
   if (fields.includes('title') && (typeof input.title !== 'string' || input.title.trim() === '')) return 'give `title` as text that is not empty.'
   if (fields.includes('title') && !isOneLine(input.title as string)) return ONE_LINE
   return ''
+}
+
+// The reason that the input of the tool `tabs` is wrong, or '' when it is right. An error changes nothing. `tabs` are the
+// open tabs. A harness that checks the input before it runs the tool, as Pi does, calls this check with no wait.
+export function tabsErrorOf(input: Record<string, unknown>, tabs: { path: string }[], isOneLine: (title: string) => boolean, wrongPlace: (path: string) => string) {
+  return tabsFieldError(input) || tabsRestError(input, tabs, isOneLine, wrongPlace)
+}
+
+// The same check for a harness that reads the tabs and the place error with a wait, as Claude Code does. `readTabs` gives
+// the open tabs: the check calls it only for a `path` that is text. `wrongPlace` gives the place error of the file of a tab.
+export async function tabsError(
+  input: Record<string, unknown>,
+  readTabs: () => Promise<{ path: string }[]>,
+  isOneLine: (title: string) => boolean,
+  wrongPlace: (path: string) => Promise<string>,
+) {
+  const wrong = tabsFieldError(input)
+  if (wrong) return wrong
+  const needsTabs = (ACTIONS[input.action as string] as { fields: string[] }).fields.includes('path')
+  const tabs = needsTabs ? await readTabs() : []
+  const isTab = tabs.some(one => one.path === input.path)
+  const place = isTab && (ACTIONS[input.action as string] as { hasPlace?: true }).hasPlace && placeIn(input) ? await wrongPlace(input.path as string) : ''
+  return tabsRestError(input, tabs, isOneLine, () => place)
 }
 
 // The state of the band above the prompt: whether a person sees the session, whether /band hid the band, whether the
@@ -253,10 +275,13 @@ export function openPaneReply(paneNote: string) {
 
 export const CLOSE_PANE_REPLY = 'The pane is closed. The tabs stay.'
 
+// The reply of `open_pane` and `close_pane` in a harness with no pane, as Pi: the band shows the documents.
+export const NO_PANE_REPLY = 'This harness has no pane: the band above the prompt shows the documents. The tabs stay.'
+
 // The part of the document on the screen: the headings whose first row is in view, and the cuts of the view. Undefined
-// when the pane did not measure the document or is not on the screen.
-export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; isCutAtBottom: boolean } | undefined) {
-  if (!screen) return 'The part of the document on the screen is not known: the pane did not measure it.'
+// when the pane or the band (`where`) did not measure the document, or is not on the screen.
+export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; isCutAtBottom: boolean } | undefined, where: 'pane' | 'band' = 'pane') {
+  if (!screen) return `The part of the document on the screen is not known: the ${where} did not measure it.`
   return [
     `On the screen: ${screen.headings.length === 0 ? 'no heading' : screen.headings.map(one => JSON.stringify(one)).join(', ')}.`,
     ...(screen.isCutAtTop ? ['Cut at the top: the view starts inside a section.'] : []),
@@ -265,12 +290,13 @@ export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; is
 }
 
 // The reply of the action `list`: short text for a model. `where` says what shows the documents:
-// - `band`: the band (`band` is its state). The band has no list of closed documents, and it does not say which part
-//   of the document is on the screen.
+// - `band`: the band (`band` is its state). The band has no list of closed documents. A harness that measures the band
+//   view, as Pi does, gives the screen note (`screen`). Claude Code scrolls the band, so its band does not say which
+//   part of the document is on the screen.
 // - `none`: no tab is open and no person sees the session.
 // - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note.
 export type ListPlace =
-  | { where: 'band'; band: BandState }
+  | { where: 'band'; band: BandState; screen?: string }
   | { where: 'none'; band: BandState }
   | { where: 'pane'; paneNote: string; isPicking: boolean; screen: string }
 
@@ -281,7 +307,7 @@ export function listReply(tabs: { path: string; title: string }[], shown: string
     return [
       `${bandNote(place.band) || 'The band above the prompt shows the documents.'} The open tabs, in the order of the band:`,
       ...lines(path => path === shown && !place.band.isListInView),
-      'The band does not say which part of the document is on the screen.',
+      ...(place.screen === undefined ? ['The band does not say which part of the document is on the screen.'] : place.band.isListInView ? [] : [place.screen]),
     ].join('\n')
   }
   // No person sees a session with no screen: the reply gives no instructions for a person.
