@@ -43,6 +43,12 @@ function countRow($: EngineInterface, e: RenderInput, draw: Extract<Draw, { kind
   )
 }
 
+// A row that takes no space.
+function hidden($: EngineInterface, e: RenderInput) {
+  const { Box } = $.ui.resolve(e)
+  return <Box display="none" />
+}
+
 // One module environment holds the state of one session; a reload starts it again.
 let quiet = false
 // The rows of $.session.messages(), and the calls and texts of the main loop that it does not hold yet.
@@ -160,16 +166,14 @@ export const register: Register = on => {
     const draw = drawOf($, e.props.tool_use_id, e.props.tool, e.props.input)
     if (draw.kind === 'stock') return next(e)
     if (draw.kind === 'line') return countRow($, e, draw)
-    const { Box } = $.ui.resolve(e)
-    return <Box display="none" />
+    return hidden($, e)
   })
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     await ensureLoaded($)
     if (!quiet || e.props.isExpanded) return next(e)
     if (drawOf($, e.props.tool_use_id, e.props.tool, undefined).kind === 'stock') return next(e)
-    const { Box } = $.ui.resolve(e)
-    return <Box display="none" />
+    return hidden($, e)
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
@@ -188,7 +192,6 @@ export const register: Register = on => {
     const found = e.props.calls.map(call => drawOf($, call.tool_use_id!, call.tool, call.input))
     const line = found.find(draw => draw.kind === 'line')
     if (line?.kind === 'line') return countRow($, e, line)
-    const { Box } = $.ui.resolve(e)
-    return found.every(draw => draw.kind === 'none') ? <Box display="none" /> : next(e)
+    return found.every(draw => draw.kind === 'none') ? hidden($, e) : next(e)
   })
 }
