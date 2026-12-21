@@ -38,7 +38,7 @@ const TASKS_HEADING = '## Tasks'
 const SECTION_END = /^ {0,3}#{1,2}(?:[ \t]|$)/
 // A fence: 3 or more backticks or tildes after blank characters of any count, so that a fence in a list item stays a
 // fence. A fence closes only at a fence of the same character that is at least as long, with nothing after it but
-// blank characters. This is the fence rule of mermaid-render (`fence` and the close check in its hooks/register.tsx).
+// blank characters. This is the fence rule of mermaid-render (`fence` and the close check in its hooks/model.ts).
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/s
 
 // Each control character draws as one space. A tab is a control character.
