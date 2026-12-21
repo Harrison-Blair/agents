@@ -1,6 +1,6 @@
 # Parity of sidecar in Claude Code and Pi
 
-The mod `mods/sidecar` runs in Claude Code. The Pi extension `pi/sidecar` gives the same features in Pi.
+The mod `mods/sidecar` runs in Claude Code. The Pi extension `pi/sidecar` will give the same features in Pi.
 This table lists each feature with its form in Claude Code, its form in Pi, and its test.
 A row with a difference gives the reason for the difference.
 
@@ -11,7 +11,7 @@ Rules:
 3. Put the logic that needs no harness API in the shared library of `mods/sidecar/hooks`: `helpers.ts`, `replies.ts`, and `list.ts`.
 4. Add a case to `mods/sidecar/tests/cases.ts` for each check and each reply of the tools.
 
-The Pi extension does not exist yet. "Planned in PR n" names the pull request of the stack that adds the Pi form.
+PR 2 of the stack adds the Pi extension. "Planned in PR n" names the pull request of the stack that adds the Pi form.
 
 ## Shared code
 
@@ -26,6 +26,7 @@ The Pi extension does not exist yet. "Planned in PR n" names the pull request of
 | Feature | Claude Code | Pi | Test |
 | --- | --- | --- | --- |
 | Task lists of the band folder, read each second | The band above the prompt | Planned in PR 2: a widget above the prompt | `band.test.tsx` |
+| A list file with a `plan:` line shows the task rows of that plan, and each read reads the plan again | Yes | Planned in PR 2 | `band.test.tsx` |
 | Band folder | `band` in the scratchpad directory of the session | Planned in PR 2: `<Pi agent folder>/sidecar/<project key>/<session id>/band`. Difference: Pi has no scratchpad directory. | `band.test.tsx` |
 | Top line: names with counts, the name in view in bold, `+n` | `topCellsOf` of `list.ts` | Planned in PR 2 | `band.test.tsx` |
 | "Show completed" | A press on the control | Planned in PR 2 | `band.test.tsx` |
@@ -38,12 +39,14 @@ The Pi extension does not exist yet. "Planned in PR n" names the pull request of
 | Feature | Claude Code | Pi | Test |
 | --- | --- | --- | --- |
 | Tools `show` and `tabs` | `mcp__sidecar__show`, `mcp__sidecar__tabs` | Planned in PR 4: `sidecar_show`, `sidecar_tabs`, with the same inputs, checks, and replies | `tests/cases.test.tsx`, `tool.test.tsx` |
-| Where the documents show | The pane beside the chat from 110 columns in fullscreen, else the band | Planned in PR 4. Difference: Pi has no docked pane. The band shows the documents at each width. | `inband.test.tsx` |
+| Where the documents show | The pane beside the chat while the pane has a seat. Claude Code gives the pane a seat in the dock of a fullscreen terminal from 110 columns, for a pane that the person opened. A pane that nobody asked for can wait also at 120 columns. While the pane has no seat, the band shows the documents. Examples: the person closed the pane, the pane waits for room, or the pane is above the prompt. | Planned in PR 4. Difference: Pi has no docked pane. The band shows the documents at each width. | `inband.test.tsx` |
+| Documents and task lists are tabs of one top line. The document in view has a close mark. | Yes | Planned in PR 4 | `inband.test.tsx` |
 | Document drawing: headings, tables, Mermaid diagrams | The component `document` of `mermaid-render` | Planned in PR 3 and PR 4: the document drawer of `pi/mermaid-render` | `document.test.tsx` |
 | Plan table of a document whose title starts with "Plan: " | `planTableOf` of `list.ts` | Planned in PR 4 | `band.test.tsx`, `document.test.tsx` |
 | Places: `heading` and `line`, the kept target | Yes | Planned in PR 4 | `place.test.tsx` |
 | Live text: a read of the file each second, and after a write or an edit | Yes | Planned in PR 4 | `document.test.tsx`, `inband.test.tsx` |
-| Replies say what the person sees | `replies.ts` | Planned in PR 4: the same texts | `tests/cases.test.tsx`, `tool.test.tsx` |
+| Replies say what the person sees | `replies.ts` | Planned in PR 4: the same texts, except the reply of `list` in the band | `tests/cases.test.tsx`, `tool.test.tsx` |
+| The reply of `list` in the band | The band does not say which part of the document is on the screen. Claude Code scrolls the band, and the mod does not measure the view. | Planned in PR 4. Difference: Pi draws the band and measures the view. So after a draw, `list` gives the headings on the screen and the cuts, as the pane does. Before the first measure, the reply says that the part on the screen is not known. | `tests/cases.test.tsx` (Claude Code case) |
 | Tabs come back after a resume | The kept values of the conversation | Planned in PR 4: entries of the active branch of the session | `conversation.test.tsx` |
 
 ## Scroll
@@ -59,7 +62,7 @@ The Pi extension does not exist yet. "Planned in PR n" names the pull request of
 
 | Feature | Claude Code | Pi | Test |
 | --- | --- | --- | --- |
-| `/sidecar` | Opens the pane, or the full window below 110 columns | Planned in PR 5: a full-window overlay | `selector.test.tsx` |
+| `/sidecar` | Opens the pane in the dock of a fullscreen terminal from 110 columns. Below 110 columns, or on the main screen, it asks for the full placement. | Planned in PR 5: a full-window overlay | `selector.test.tsx`, `inband.test.tsx` |
 | List of closed documents, with search | The "+" tab of the pane | Planned in PR 5 | `search.test.tsx`, `selector.test.tsx` |
 | Store of the documents of a project | One list in the store of the mod | Planned in PR 5. Difference: one file for each document, so that two sessions do not write the same file. | `selector.test.tsx` |
 | Move of a tab | A drag in the tab row | Planned in PR 5. Difference: keys in the full window. Pi has no drag. | `tab-row.test.tsx` |

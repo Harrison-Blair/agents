@@ -217,8 +217,9 @@ export const CASES: Case[] = [
   },
   // tabs: each action.
   {
-    name: 'list gives the tabs in the order of the band and the tab in view',
-    where: 'band', files: FILES, before: [notes, other],
+    // Pi measures its band view, so its reply in the band can give the headings on the screen (PARITY.md).
+    name: 'list gives the tabs in the order of the band and the tab in view (Claude Code)',
+    where: 'band', harness: 'claude', files: FILES, before: [notes, other],
     call: { tool: 'tabs', input: { action: 'list' } },
     reply: { result: [
       'The band above the prompt shows the documents. The open tabs, in the order of the band:',
