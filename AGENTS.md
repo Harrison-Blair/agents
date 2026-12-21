@@ -132,8 +132,10 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings.
   It also holds the tab state and the scroll and target math. Each tab-state function takes the state and gives the state after one change.
   It also holds the changes of the kept target of a place (`targetAfter`) and the rows of the list of closed documents.
+  It also holds the place procedure of the tools `show` and `view` (`placeTargetOf`).
   This module imports nothing.
 - `replies.ts`: the tool contract. It holds the descriptions and the schemas of the tools, the check of each input, and the text of each reply and notice.
+  The descriptions share their text. The facts of each harness in them are in `CLAUDE_FACTS` and `PI_FACTS`.
   This module imports nothing.
 - `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
   It also holds the search text of the selector, the rows of each part of a document, and the kept target of a place.

@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { isOneLine, lastTopOf, renamedIn, screenOf, sectionsOf, targetOf } from './helpers'
+import { documentFactsOf, isOneLine, lastTopOf, placeTargetOf, renamedIn, screenOf } from './helpers'
 import {
   bandNote, CLOSE_PANE_REPLY, closeReply, moveReply, openPaneReply, paneNoteOf, placeErrorOf, placeIn, placeWords, renameReply,
   screenNote, SHOW_SCHEMA, showDescription, TABS_DESCRIPTION, TABS_SCHEMA, TABS_SEARCH_HINT, tabsError, viewChangedError, viewGoneReply,
@@ -37,17 +37,9 @@ async function placeNote($: EngineInterface, band: BandState) {
 // The keys of the call that Claude Code puts beside the input of the tool.
 export const RESERVED = ['tool', 'tool_use_id', 'agentId', 'requestMeta']
 
-function sectionsOfText(text: string) {
-  const lines = text.split(/\r?\n/)
-  return { lines, sections: sectionsOf(lines, codeLinesOf(lines)) }
-}
-
 // The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
 export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
-  return placeErrorOf(input, () => {
-    const { lines, sections } = sectionsOfText(text)
-    return { lineCount: lines.length, headings: sections.map(one => one.heading) }
-  })
+  return placeErrorOf(input, () => documentFactsOf(text, codeLinesOf))
 }
 
 // Keep the target of the place of a call for the tab `path` with the text `text`, and give the words of the reply for the
@@ -58,11 +50,10 @@ export function keepTarget(path: string, text: string, place: { heading: string 
     changeTarget({ kind: 'end' })
     return ''
   }
-  const { sections } = sectionsOfText(text)
   // The check of the place gives '' only for a place that the text has.
-  const one = sections[targetOf(sections, place)] as { start: number; heading?: string }
-  changeTarget({ kind: 'place', path, line: one.start, text })
-  return placeWords(one)
+  const { event, section } = placeTargetOf(path, text, place, codeLinesOf)
+  changeTarget(event)
+  return placeWords(section)
 }
 
 // One action of the tool. Each action uses the code of the person's action, and takes no keyboard.
