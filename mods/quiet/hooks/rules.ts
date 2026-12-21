@@ -103,8 +103,9 @@ const RUNNING_WORDS: Words = {
   other: ["using", "tool", "tools"],
 };
 
+// Only an own key counts: a tool can have the name of a member of Object ("toString").
 function categoryOf(harness: Harness, tool: string): Category {
-  return CATEGORIES[harness][tool] ?? "other";
+  return Object.hasOwn(CATEGORIES[harness], tool) ? CATEGORIES[harness][tool]! : "other";
 }
 
 /** True for a call that never joins a run: its row draws as stock. */
