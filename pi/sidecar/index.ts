@@ -207,6 +207,8 @@ export default function (pi: ExtensionAPI) {
   // The pane beside the chat: the tree of the split while the pane is open, the pane, its last width, the component that
   // had the keys before the pane took them, and the styles of the theme of the band.
   let split: Split | undefined;
+  // A resume opened the pane below 110 columns: the visit to "+" starts at the frame that shows the pane.
+  let isVisitWaiting = false;
   let pane: (Component & { capturesViewportInput: boolean }) | undefined;
   let paneWidth = 0;
   let prompt: Component | null = null;
@@ -613,9 +615,18 @@ export default function (pi: ExtensionAPI) {
       .then(endWindow);
   };
 
-  // The pane takes the keys from the prompt, or from a dialog in its place, and gives them back to it. Pi can remove that
-  // component while the pane has the keys (the search of the transcript closes): then the prompt editor gets them. Both Pi
-  // screens mount the transcript first, then the sections of the input dock.
+  // The pane takes the keys from the prompt, or from a dialog in its place, and gives them back to that component while it
+  // is still in the input dock, also nested in a dialog (the settings give the keys to their list). Pi can remove it while
+  // the pane has the keys (the search of the transcript closes): then the component in the place of the prompt gets them,
+  // a dialog or the prompt editor. Both Pi screens mount the transcript first, then the sections of the input dock.
+  // `promptSlot` is the section of the dock that had the prompt editor at the last frame that showed it.
+  let promptSlot: Container | undefined;
+  const dockOf = () => (tui ? (tui.children.slice(1) as Container[]) : []);
+  const notePromptSlot = () => {
+    promptSlot = dockOf().find((section) => section.children.some((one) => "getText" in one)) ?? promptSlot;
+  };
+  const isIn = (node: Component, one: Component): boolean =>
+    node === one || ((node as Partial<Container>).children ?? []).some((child) => isIn(child, one));
   const takeKeys = () => {
     if (!tui || !pane || tui.getFocusedComponent() === pane) return;
     prompt = tui.getFocusedComponent();
@@ -624,8 +635,11 @@ export default function (pi: ExtensionAPI) {
   };
   const giveBackKeys = () => {
     if (!tui || !pane || tui.getFocusedComponent() !== pane) return;
-    const dock = (tui.children.slice(1) as Container[]).flatMap((section) => section.children);
-    tui.setFocus(prompt && dock.includes(prompt) ? prompt : (dock.find((one) => "getText" in one) ?? null));
+    notePromptSlot();
+    const dock = dockOf();
+    const target = prompt && dock.some((section) => isIn(section, prompt as Component)) ? prompt : promptSlot?.children[0];
+    if (!target) return;
+    tui.setFocus(target);
     redraw();
   };
 
@@ -684,16 +698,27 @@ export default function (pi: ExtensionAPI) {
     giveBackKeys();
     if (tui && rootOf(tui) === split) (tui as TuiAltScreen).setLayoutRoot(split[SPLIT]);
     split = undefined;
+    isVisitWaiting = false;
     band.isPicking = false;
     band.docs.unmeasure();
     redraw();
   };
 
-  // Open the pane, and start a visit to "+" when "+" is in view: the visit reads the list of closed documents.
-  const showPane = (ctx?: ExtensionContext, isAnyWidth = false) => {
+  // Open the pane. A pane that was not on the screen starts a visit to "+" when "+" is in view: the visit reads the list of
+  // closed documents. A pane on the screen keeps its visit (its search text and its chosen row), except for a resume and
+  // /tree (`isNewVisit`). A pane that waits for a wider terminal starts the visit at the frame that shows it.
+  const showPane = (ctx?: ExtensionContext, isAnyWidth = false, isNewVisit?: boolean) => {
+    const isVisit = isNewVisit ?? !isSplit();
     if (!openSplit(ctx, isAnyWidth)) return false;
-    settle(false, false);
+    if (!isVisit) return true;
+    if (isSplit()) settle(false, false);
+    else isVisitWaiting = true;
     return true;
+  };
+  const startWaitingVisit = () => {
+    if (!isVisitWaiting || !isSplit()) return;
+    isVisitWaiting = false;
+    settle(false, false);
   };
 
   // A resume and /tree: the pane opens when the active branch kept it open, with "+" in view when the branch kept it so,
@@ -702,7 +727,7 @@ export default function (pi: ExtensionAPI) {
     const docs = keptDocsOf(ctx);
     if (docs?.pane === true) {
       band.isPicking = docs.picking === true;
-      showPane(undefined, true);
+      showPane(undefined, true, true);
     } else closeSplit();
     kept = JSON.stringify(keptNow());
     redraw();
@@ -762,7 +787,9 @@ export default function (pi: ExtensionAPI) {
         render(width: number) {
           // Pi draws the band in each frame. When the frame hides the pane (fewer than 110 columns, a change of the mode),
           // the pane gives the keys back, so the next key goes to the prompt and the chat takes PageUp and PageDown.
+          notePromptSlot();
           if (!isSplit()) giveBackKeys();
+          startWaitingVisit();
           // A dialog in the place of the prompt has the keyboard. The prompt editor has `getText`. The pane is no dialog.
           const focus = screen.getFocusedComponent();
           const isDialog = focus !== null && focus !== undefined && focus !== pane && !("getText" in focus);

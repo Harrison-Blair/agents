@@ -3120,6 +3120,36 @@ test("F3: the keys go back to the prompt editor when Pi removed the component th
   assert.equal(band.focused(), dialog);
 });
 
+test("F3: the keys go back to a component nested in a dialog in the place of the prompt; when Pi removed the component, the dialog gets them, never nothing", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  band.frame();
+  const { row, pane } = splitParts(band);
+  const slot = band.tui.children[4] as { children: object[] };
+  // The settings: Pi puts the selector in the place of the prompt and gives the keys to its list.
+  const list = { handleInput() {} };
+  slot.children = [{ children: [{ render: () => [] }, list], render: () => [] }];
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus(list);
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), list, back);
+  }
+  // A question in the place of the prompt, and the search of the transcript over it: Pi closes the search while the pane
+  // has the keys.
+  const question = { handleInput() {}, render: () => [] };
+  slot.children = [question];
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus({ handleInput() {} });
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), question, back);
+  }
+});
+
 test("F4: a click on the top line of the pane acts only after a press on the top line: a drag from ✕ and a later click in the body close nothing", async () => {
   piFiles = DOCS;
   const band = await start({ fullscreen: true, columns: 120 });
@@ -3148,6 +3178,37 @@ test("F5: open_pane and a resume with \"+\" in view read the list of closed docu
   await until(() => splitParts(band).pane.render(60).some((line) => line.includes("Notes")));
   const resumed = await start({ fullscreen: true, columns: 120, cwd, entries: [{ type: "custom", customType: "sidecar-docs", data: { tabs: [], shown: "", pane: true, picking: true } }] });
   await until(() => splitParts(resumed).pane.render(60).some((line) => line.includes("Notes")));
+});
+
+test("review 2: a resume of an open \"+\" below 110 columns reads the list of closed documents when the pane shows at 120 columns", async () => {
+  piFiles = DOCS;
+  const cwd = "/w/narrow-plus";
+  const first = await start({ fullscreen: true, columns: 120, cwd });
+  await first.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const data = { tabs: [{ path: PLAN_DOC, title: "Plan" }], shown: PLAN_DOC, pane: true, picking: true };
+  const band = await start({ fullscreen: true, columns: 100, cwd, entries: [{ type: "custom", customType: "sidecar-docs", data }] });
+  band.tui.terminal.columns = 120;
+  band.frame();
+  await until(() => splitParts(band).pane.render(60).some((line) => line.includes("notes.md")));
+});
+
+test("review 2: open_pane on a pane on the screen keeps the visit to \"+\": the search text stays, and Enter opens the same document", async () => {
+  piFiles = { ...DOCS, "/d/readme.md": "# Readme\n\nText." };
+  const cwd = "/w/keep-visit";
+  const first = await start({ fullscreen: true, columns: 120, cwd });
+  await first.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await first.call("sidecar_show", { path: "/d/readme.md", title: "Readme" });
+  const band = await start({ fullscreen: true, columns: 120, cwd });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const { pane } = splitParts(band);
+  clickPane(pane, "+");
+  await until(() => pane.render(60).some((line) => line.includes("readme.md")));
+  for (const one of "Not") pane.handleInput(one);
+  assert.ok(!pane.render(60).some((line) => line.includes("readme.md")));
+  await band.call("sidecar_tabs", { action: "open_pane" });
+  assert.ok(!pane.render(60).some((line) => line.includes("readme.md")));
+  pane.handleInput("enter");
+  await until(() => band.kept()?.tabs.some((one) => (one as { path: string }).path === NOTES_DOC) === true);
 });
 
 test("F6: /tree between two branches with an open pane restores \"+\" or the document in view of the new branch", async () => {
