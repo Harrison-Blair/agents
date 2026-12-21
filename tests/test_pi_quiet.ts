@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { layout } from "../mods/quiet/hooks/rules.ts";
-import { CASES } from "../mods/quiet/tests/cases.ts";
+import { layout, Runs } from "../mods/quiet/hooks/rules.ts";
+import { CASES, RUNS_CASES } from "../mods/quiet/tests/cases.ts";
 import { itemsOfEntries, type PiMessage, readQuiet, Tracker, writeQuiet } from "../pi/quiet/logic.ts";
 
 // ---- Shared cases (also run by mods/quiet/tests/rules.test.ts) ----
@@ -13,6 +13,20 @@ import { itemsOfEntries, type PiMessage, readQuiet, Tracker, writeQuiet } from "
 for (const c of CASES) {
   test(`shared: ${c.name}`, () => {
     assert.deepEqual(Object.fromEntries(layout(c.harness, c.items)), c.draws);
+  });
+}
+
+for (const c of RUNS_CASES) {
+  test(`shared: ${c.name}`, () => {
+    const runs = new Runs(c.harness);
+    for (const step of c.steps) {
+      if (step.stored) runs.setStored(step.stored);
+      if (step.clear) runs.clearPending();
+      for (const item of step.add ?? []) runs.add(item);
+      assert.deepEqual(runs.recompute(new Set(step.visible)).sort(), step.changed);
+      const draws = runs.items().flatMap((item) => (item.kind === "call" && runs.draw(item.id) ? [[item.id, runs.draw(item.id)]] : []));
+      assert.deepEqual(Object.fromEntries(draws), step.draws);
+    }
   });
 }
 

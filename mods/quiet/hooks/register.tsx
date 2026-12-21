@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, RenderInput, SessionMessage } from 'claude-code'
 
-import { type Draw, type Item, layout } from './rules'
+import { type Draw, type Item, Runs } from './rules'
 
 // Quiet mode: /quiet folds each run of tool rows into one count line ("Read 2 files, edited 1 file, ran 2 commands").
 // The row or calls-only group that holds the first call of a run draws the line; each other row of the run, each
@@ -21,8 +21,6 @@ function itemsOf(messages: readonly SessionMessage[]): Item[] {
   return items
 }
 
-const keyOf = (draws: Map<string, Draw>) => JSON.stringify([...draws])
-
 // The count line, with the blank line above and the indent of a stock group line.
 function countRow($: EngineInterface, e: RenderInput, text: string) {
   const { Box, Text } = $.ui.resolve(e)
@@ -36,36 +34,25 @@ function countRow($: EngineInterface, e: RenderInput, text: string) {
 // One module environment holds the state of one session; a reload starts it again.
 let quiet = false
 // The rows of $.session.messages(), and the calls and texts of the main loop that it does not hold yet.
-let stored: Item[] = []
-let live: Item[] = []
+let runs = new Runs('claude')
 // The calls of each group that is not calls-only: such a group draws as stock and ends the run.
 const stockCalls = new Set<string>()
-let draws = new Map<string, Draw>()
 let loading: Promise<void> | undefined
 
 // Recompute the runs; redraw the hooked rows when a drawing changed.
 function relayout($: EngineInterface) {
-  const ids = new Set(stored.flatMap(item => (item.kind === 'call' ? [item.id] : [])))
-  const pending = live.filter(item => item.kind === 'visible' || !ids.has(item.id))
-  const items = [...stored, ...pending].map((item): Item =>
-    item.kind === 'call' && stockCalls.has(item.id) ? { kind: 'visible' } : item)
-  const next = layout('claude', items)
-  const changed = keyOf(next) !== keyOf(draws)
-  draws = next
-  if (changed && quiet) $.ui.invalidate('ui.render')
+  if (runs.recompute(stockCalls).length > 0 && quiet) $.ui.invalidate('ui.render')
 }
 
 async function readStored($: EngineInterface) {
-  stored = itemsOf(await $.session.messages())
+  runs.setStored(itemsOf(await $.session.messages()))
 }
 
 // A new conversation is bound (a start, a resume, a clear): read its rows and redraw.
 async function rebind($: EngineInterface) {
   loading = undefined
-  stored = []
-  live = []
+  runs = new Runs('claude')
   stockCalls.clear()
-  draws = new Map()
   await ensureLoaded($)
   $.ui.invalidate('ui.render')
 }
@@ -81,11 +68,11 @@ function ensureLoaded($: EngineInterface) {
 
 // What the row of a call draws. A call that the tracker has not seen yet joins the end of the session.
 function drawOf($: EngineInterface, id: string, tool: string, input: unknown): Draw {
-  if (!draws.has(id)) {
-    live.push({ kind: 'call', id, tool, input })
+  if (runs.draw(id) === undefined) {
+    runs.add({ kind: 'call', id, tool, input })
     relayout($)
   }
-  return draws.get(id) ?? { kind: 'stock' }
+  return runs.draw(id) ?? { kind: 'stock' }
 }
 
 export const register: Register = on => {
@@ -120,27 +107,27 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return yield* next(e)
     await ensureLoaded($)
     await readStored($)
-    live = []
+    runs.clearPending()
     relayout($)
     const texts = new Set<number>()
     const stream = next(e)
     for await (const chunk of stream) {
       if (chunk.kind === 'text' && chunk.text.trim() !== '' && !texts.has(chunk.index)) {
         texts.add(chunk.index)
-        live.push({ kind: 'visible' })
+        runs.add({ kind: 'visible' })
         relayout($)
       } else if (chunk.kind === 'tool') {
-        live.push({ kind: 'call', id: chunk.id, tool: chunk.name })
+        runs.add({ kind: 'call', id: chunk.id, tool: chunk.name })
         relayout($)
       }
       yield chunk
     }
     const result = await stream.result
     // The inputs arrive whole with the result: they give the paths of the reads and edits.
-    const calls = live.filter(item => item.kind === 'call')
+    const calls = runs.pendingCalls()
     result.toolUses.forEach((use, index) => {
       const call = calls[index]
-      if (call?.kind === 'call' && call.tool === use.name) call.input = use.input
+      if (call?.tool === use.name) call.input = use.input
     })
     relayout($)
     return result

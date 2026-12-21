@@ -2,7 +2,7 @@
 // index.ts connects the tracker to the session events and to the tool rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Draw, type Item, layout, runsOf } from "../../mods/quiet/hooks/rules.ts";
+import { type Draw, type Item, Runs } from "../../mods/quiet/hooks/rules.ts";
 
 
 // The parts of Pi's messages and entries that the tracker reads.
@@ -67,7 +67,7 @@ export class Tracker {
   quiet: boolean;
   private committed: Item[] = [];
   private streaming: Item[] = [];
-  private started: Item[] = [];
+  private runs = new Runs("pi");
   private rows = new Map<object, Row>();
   private owners = new Map<string, object>();
   // Ids whose row the next render with a new state object takes over (after a session event).
@@ -75,8 +75,6 @@ export class Tracker {
   // Secondary renders by state object, to wake a rebuilt row after a session event.
   private others = new Map<object, { id: string; invalidate: () => void }>();
   private retired = new WeakSet<object>();
-  private draws = new Map<string, Draw>();
-  private firsts = new Map<string, string>();
 
   constructor(quiet = false) {
     this.quiet = quiet;
@@ -89,7 +87,7 @@ export class Tracker {
   reset(entries: readonly PiEntry[]): void {
     this.committed = itemsOfEntries(entries);
     this.streaming = [];
-    this.started = [];
+    this.runs.clearPending();
     const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
     for (const [id, state] of [...this.owners]) {
       if (ids.has(id)) {
@@ -123,8 +121,8 @@ export class Tracker {
   /** A tool starts. A call that another tool made (a codemode script) has no row of its own. */
   toolStart(event: ToolStart): void {
     if (event.parentToolCallId !== undefined) return;
-    if (this.items().some((item) => item.kind === "call" && item.id === event.toolCallId)) return;
-    this.started.push({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
+    if (this.runs.has(event.toolCallId)) return;
+    this.runs.add({ kind: "call", id: event.toolCallId, tool: event.toolName, input: event.args });
     this.update();
   }
 
@@ -167,10 +165,10 @@ export class Tracker {
     const row = this.rows.get(state);
     const clicked = row !== undefined && row.expanded !== expanded;
     this.rows.set(state, { id, invalidate, expanded, shown: row?.shown });
-    if (!this.draws.has(id)) {
-      this.started.push({ kind: "call", id, tool, input: args });
+    if (this.runs.draw(id) === undefined) {
+      this.runs.add({ kind: "call", id, tool, input: args });
       this.update(state);
-    } else if (clicked && this.firsts.get(id) === id) {
+    } else if (clicked && this.runs.first(id) === id) {
       // A click on the count line unfolds the run, a second click folds it.
       this.update(state);
     }
@@ -184,14 +182,6 @@ export class Tracker {
     return this.drawOf(id).kind === "stock";
   }
 
-  /** Every item in the order of the screen. */
-  items(): Item[] {
-    const items = [...this.committed, ...this.streaming];
-    const known = new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
-    this.started = this.started.filter((item) => item.kind === "call" && !known.has(item.id));
-    return [...items, ...this.started];
-  }
-
   private expanded(id: string | undefined): boolean {
     const state = id === undefined ? undefined : this.owners.get(id);
     return state !== undefined && (this.rows.get(state)?.expanded ?? false);
@@ -203,16 +193,15 @@ export class Tracker {
    */
   private drawOf(id: string): Draw {
     if (!this.quiet) return { kind: "stock" };
-    const draw = this.draws.get(id) ?? { kind: "stock" };
+    const draw = this.runs.draw(id) ?? { kind: "stock" };
     if (draw.kind === "stock") return draw;
-    return this.expanded(this.firsts.get(id)) ? { kind: "stock" } : draw;
+    return this.expanded(this.runs.first(id)) ? { kind: "stock" } : draw;
   }
 
   /** Recompute the runs, then invalidate each live row whose drawing changed (not the row that asks). */
   private update(asking?: object): void {
-    const items = this.items();
-    this.draws = layout("pi", items);
-    this.firsts = new Map(runsOf(items).flatMap((run) => run.map((id) => [id, run[0]!] as const)));
+    this.runs.setStored([...this.committed, ...this.streaming]);
+    this.runs.recompute();
     for (const [state, row] of [...this.rows]) {
       if (state === asking) continue;
       const draw = key(this.drawOf(row.id));

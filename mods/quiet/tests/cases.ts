@@ -18,6 +18,21 @@ const stock = { kind: "stock" } as const;
 const line = (text: string) => ({ kind: "line", text }) as const;
 const text = { kind: "visible" } as const;
 
+/**
+ * One step of a Runs case: set the stored rows, clear the pending rows, add pending rows, then recompute with the
+ * calls in `visible` as visible rows. `changed` is the sorted ids that recompute answers; `draws` every drawing.
+ */
+export type RunsStep = {
+  stored?: CaseItem[];
+  clear?: true;
+  add?: CaseItem[];
+  visible?: string[];
+  changed: string[];
+  draws: Record<string, CaseDraw>;
+};
+
+export type RunsCase = { name: string; harness: "claude" | "pi"; steps: RunsStep[] };
+
 export const CASES: Case[] = [
   {
     name: "R1: a run counts distinct files and each command (Claude Code)",
@@ -148,5 +163,47 @@ export const CASES: Case[] = [
     harness: "claude",
     items: [text, text],
     draws: {},
+  },
+];
+
+const bash = (id: string): CaseItem => ({ kind: "call", id, tool: "Bash", input: { command: "ls" } });
+
+export const RUNS_CASES: RunsCase[] = [
+  {
+    name: "A call that the transcript does not hold yet joins the end; once stored, it counts once",
+    harness: "claude",
+    steps: [
+      { stored: [text, bash("b1")], changed: ["b1"], draws: { b1: line("Ran 1 command") } },
+      { add: [bash("b2")], changed: ["b1", "b2"], draws: { b1: line("Ran 2 commands"), b2: none } },
+      { stored: [text, bash("b1"), bash("b2"), text], changed: [], draws: { b1: line("Ran 2 commands"), b2: none } },
+    ],
+  },
+  {
+    name: "A pending text ends the run, and a cleared pending call stops counting",
+    harness: "claude",
+    steps: [
+      { stored: [text, bash("b1")], add: [text, bash("b2")], changed: ["b1", "b2"], draws: { b1: line("Ran 1 command"), b2: line("Ran 1 command") } },
+      { clear: true, changed: ["b2"], draws: { b1: line("Ran 1 command") } },
+    ],
+  },
+  {
+    name: "Calls that draw as a visible row (a group that is not calls-only) end the run and draw nothing of their own",
+    harness: "claude",
+    steps: [
+      {
+        stored: [text, { kind: "call", id: "r1", tool: "Read", input: { file_path: "a" } }, { kind: "call", id: "e1", tool: "Edit", input: { file_path: "a" } }],
+        changed: ["e1", "r1"],
+        draws: { r1: line("Read 1 file, edited 1 file"), e1: none },
+      },
+      { visible: ["r1"], changed: ["e1", "r1"], draws: { e1: line("Edited 1 file") } },
+    ],
+  },
+  {
+    name: "Pi: a row that Pi draws before its message joins the end of the run",
+    harness: "pi",
+    steps: [
+      { stored: [text, { kind: "call", id: "b1", tool: "bash" }], changed: ["b1"], draws: { b1: line("Ran 1 command") } },
+      { add: [{ kind: "call", id: "r1", tool: "read", input: { path: "a" } }], changed: ["b1", "r1"], draws: { b1: line("Read 1 file, ran 1 command"), r1: none } },
+    ],
   },
 ];

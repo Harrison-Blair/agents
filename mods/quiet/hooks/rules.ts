@@ -113,6 +113,78 @@ export function countLine(harness: Harness, calls: ReadonlyArray<{ id: string; t
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.text}` : draw.kind);
+const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
+
+/**
+ * The rows of one conversation in the order of the screen, and what each call draws.
+ * Both harnesses keep one: each converts its own messages to items.
+ */
+export class Runs {
+  private stored: Item[] = [];
+  private pending: Item[] = [];
+  private draws = new Map<string, Draw>();
+  private firsts = new Map<string, string>();
+
+  private readonly harness: Harness;
+
+  constructor(harness: Harness) {
+    this.harness = harness;
+  }
+
+  /** The rows that the transcript holds. */
+  setStored(items: readonly Item[]): void {
+    this.stored = [...items];
+  }
+
+  /** A row that the transcript does not hold yet: it joins the end. A call that the transcript holds later counts once. */
+  add(item: Item): void {
+    this.pending.push(item);
+  }
+
+  clearPending(): void {
+    this.pending = [];
+  }
+
+  /** The calls that the transcript does not hold yet; a harness can complete their input. */
+  pendingCalls(): Extract<Item, { kind: "call" }>[] {
+    return this.pending.flatMap((item) => (item.kind === "call" ? [item] : []));
+  }
+
+  has(id: string): boolean {
+    return callIds(this.items()).has(id);
+  }
+
+  /** Every row in the order of the screen. */
+  items(): Item[] {
+    const ids = callIds(this.stored);
+    return [...this.stored, ...this.pending.filter((item) => item.kind === "visible" || !ids.has(item.id))];
+  }
+
+  /** What the call draws while quiet mode is on and its row is folded; undefined for an unknown call. */
+  draw(id: string): Draw | undefined {
+    return this.draws.get(id);
+  }
+
+  /** The first call of the run of the call. */
+  first(id: string): string | undefined {
+    return this.firsts.get(id);
+  }
+
+  /**
+   * Recompute the runs. The calls in `visible` draw as a visible row (a Claude Code group that is not
+   * calls-only). Returns the ids of the calls whose drawing changed since the last recompute.
+   */
+  recompute(visible: ReadonlySet<string> = new Set()): string[] {
+    const items = this.items().map((item): Item => (item.kind === "call" && visible.has(item.id) ? { kind: "visible" } : item));
+    const next = layout(this.harness, items);
+    const changed = [...new Set([...this.draws.keys(), ...next.keys()])].filter((id) => keyOf(this.draws.get(id)) !== keyOf(next.get(id)));
+    this.draws = next;
+    this.firsts = new Map(runsOf(items).flatMap((run) => run.map((id) => [id, run[0]!] as const)));
+    return changed;
+  }
+}
+
 /** The ids of the calls of each run, in order. A visible row or a question ends a run. */
 export function runsOf(items: readonly Item[]): string[][] {
   const runs: string[][] = [];
