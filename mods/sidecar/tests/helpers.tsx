@@ -186,7 +186,7 @@ export function engine(on: On, files: Record<string, string>, isPlaced = true, h
     seen.reads.push(path)
     await seen.duringRead()
     const text = files[path]
-    return text === undefined ? { deny: 'no such file' } : { value: text }
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
   })
   if (hasMockClock) return seen
   on('clock.now', () => ({ value: seen.now }))

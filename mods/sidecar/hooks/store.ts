@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Entry } from '../types/index.d.ts'
-import { closedOf, documentFolderOf, isTabShape } from './helpers'
+import { closedOf, documentFolderOf, isEntryShape } from './helpers'
 import { readDocs, updateChoices } from './state'
 
 // The list of the documents of the project in the store of the mod: its key, its entries, and the choices of the selector.
@@ -16,7 +16,7 @@ async function storeKey($: EngineInterface) {
 function entriesOf(value: unknown): Entry[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new Error('sidecar: the store has no list of documents')
-  return value.filter(one => isTabShape(one) && typeof one.shown === 'number')
+  return value.filter(one => isEntryShape(one))
 }
 
 export async function changeList($: EngineInterface, change: (list: Entry[]) => Entry[]) {
@@ -33,13 +33,21 @@ export async function remember($: EngineInterface, path: string, title: string) 
   await changeList($, list => [{ path, title, shown }, ...list.filter(one => one.path !== path)])
 }
 
+// A read that failed because the file is not there. Claude Code ends the text of the error with the code of the system:
+// "failed: ENOENT" for a file that is not there, "failed: ENOTDIR" for a path below a file, and "failed: EACCES" for a file
+// with no read permission (a live probe of Claude Code 2.1.334 and 2.1.354). Each other error is no sign that the file is
+// gone, as in Pi.
+export function isMissing(failure: unknown) {
+  return failure instanceof Error && /: (?:ENOENT|ENOTDIR)$/.test(failure.message)
+}
+
 // The selector lists the documents of the project that are not open as tabs.
-// A document whose file cannot be read leaves the list of the project.
+// A document whose file is not there leaves the list of the project. A file that is there but cannot be read keeps its row.
 export async function listChoices($: EngineInterface) {
   const tabs = await readDocs($)
   const list = closedOf(entriesOf(await $.store.get(await storeKey($))), tabs)
-  const files = await Promise.all(list.map(async one => ({ one, text: await $.fs.read(one.path).catch(() => undefined) })))
-  const gone = new Set(files.filter(each => each.text === undefined).map(each => each.one.path))
+  const files = await Promise.all(list.map(async one => ({ one, isGone: await $.fs.read(one.path).then(() => false, isMissing) })))
+  const gone = new Set(files.filter(each => each.isGone).map(each => each.one.path))
   if (gone.size > 0) await changeList($, all => all.filter(one => !gone.has(one.path)))
   await updateChoices($, () => list.filter(one => !gone.has(one.path)))
 }

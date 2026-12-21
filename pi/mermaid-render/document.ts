@@ -7,8 +7,8 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf } from "../../mods/mermaid-render/hooks/model.ts";
-import type { Drawing, Look, Part } from "../../mods/mermaid-render/hooks/model.ts";
+import { errorLine, headingLook, headingTextOf, partsOf, runsOf, tableLinesOf, unknownPart } from "../../mods/mermaid-render/hooks/model.ts";
+import type { Drawing, Look, TablePart } from "../../mods/mermaid-render/hooks/model.ts";
 
 const SCRIPT = join(realpathSync(dirname(fileURLToPath(import.meta.url))), "..", "..", "mods", "mermaid-render", "scripts", "display.py");
 
@@ -137,7 +137,7 @@ export function documentLines(text: string, width: number, kit: Kit) {
   };
   // The Markdown of Pi draws each cell for the width of its column. It can break a line again, so the height of a row
   // is the count of the lines of its tallest drawn cell. Each border is a `│` on each of those lines.
-  const table = (part: Extract<Part, { names: string[] }>) =>
+  const table = (part: TablePart) =>
     tableLinesOf(part).flatMap((line) => {
       if ("rule" in line) return [line.rule];
       const columns = line.cells.map((cell, at) => {
@@ -149,24 +149,30 @@ export function documentLines(text: string, width: number, kit: Kit) {
         `│${columns.map((lines, at) => ` ${fill(lines[row] ?? "", part.widths[at] as number)} `).join("│")}│`);
     });
   const blocks = partsOf(text, width).map((part) => {
-    if ("level" in part) {
-      const look = headingLook(part.level);
-      const lines = kit.wrap(headingTextOf(part.title), width).map((line) => kit.paint(line, look));
-      return { lines: lines.length > 0 ? lines : [""], isTight: part.isTight };
+    switch (part.kind) {
+      case "heading": {
+        const look = headingLook(part.level);
+        const lines = kit.wrap(headingTextOf(part.title), width).map((line) => kit.paint(line, look));
+        return { lines: lines.length > 0 ? lines : [""], isTight: part.isTight };
+      }
+      case "diagram": {
+        const fence = () => ({ lines: trimmed(kit.markdown(part.fenced, width), kit), isTight: false });
+        const drawing = drawingOf(part.source, width - part.indent);
+        if ("reason" in drawing) return fence();
+        const indent = " ".repeat(part.indent);
+        const lines = drawing.lines.map((line) =>
+          indent + line.flatMap((chunk) => runsOf(chunk, drawing.styles)).map(([text, look]) => kit.paint(text, look)).join(""));
+        // The script and Pi can measure a character differently, for example a Burmese letter. A drawing that Pi
+        // measures wider than the width shows its fence.
+        return lines.some((line) => kit.widthOf(line) > width) ? fence() : { lines, isTight: false };
+      }
+      case "table":
+        return { lines: table(part), isTight: false };
+      case "text":
+        return { lines: trimmed(kit.markdown(part.text, width), kit), isTight: false };
+      default:
+        return unknownPart(part);
     }
-    if ("source" in part) {
-      const fence = () => ({ lines: trimmed(kit.markdown(part.fenced, width), kit), isTight: false });
-      const drawing = drawingOf(part.source, width - part.indent);
-      if ("reason" in drawing) return fence();
-      const indent = " ".repeat(part.indent);
-      const lines = drawing.lines.map((line) =>
-        indent + line.flatMap((chunk) => runsOf(chunk, drawing.styles)).map(([text, look]) => kit.paint(text, look)).join(""));
-      // The script and Pi can measure a character differently, for example a Burmese letter. A drawing that Pi
-      // measures wider than the width shows its fence.
-      return lines.some((line) => kit.widthOf(line) > width) ? fence() : { lines, isTight: false };
-    }
-    if ("names" in part) return { lines: table(part), isTight: false };
-    return { lines: trimmed(kit.markdown(part.text, width), kit), isTight: false };
   });
   const out: string[] = [];
   for (const [at, { lines, isTight }] of blocks.entries()) {

@@ -4,7 +4,7 @@
 // row (`rowAfter`), and the scroll (`rowTopOf`, `rowInViewOf`, `pageOf`, `lastTopOf`, `ROW_LINES`). It imports no Pi
 // package.
 import { closedOf, closedRowsOf, lastTopOf, pageOf, ROW_LINES, rowAfter, rowInViewOf, rowStartOf, rowTopOf, SELECTOR_COLUMNS, selectorWidthsOf } from "../../mods/sidecar/hooks/helpers.ts";
-import { cutTo } from "../../mods/sidecar/hooks/list.ts";
+import { cutTo, graphemesOf, padTo } from "../../mods/sidecar/hooks/list.ts";
 import { LABELS } from "../../mods/sidecar/hooks/replies.ts";
 import type { Entry } from "./store.ts";
 
@@ -16,11 +16,10 @@ export type PickStyle = { widthOf(text: string): number; dim(text: string): stri
 
 // The lines of a text in a column of `width` columns: at most `count` lines, and the last line ends with "…" when the
 // text continues. A line breaks between two characters as the person sees them (graphemes).
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function wrapTo(text: string, width: number, count: number, widthOf: (text: string) => number) {
   const lines: string[] = [];
   let line = "";
-  let rest = [...graphemes.segment(text)].map((one) => one.segment);
+  let rest = graphemesOf(text);
   while (rest.length > 0 && lines.length < count) {
     const next = rest[0] as string;
     if (line !== "" && widthOf(line + next) > width) {
@@ -107,8 +106,7 @@ export class Picker {
   // Each visit to the list starts at its top, with no search text, as in Claude Code.
   reset() {
     this.text = "";
-    this.row = 0;
-    this.top = 0;
+    this.toTop();
     this.isRowWanted = false;
     this.isLoaded = false;
     this.visit++;
@@ -122,12 +120,16 @@ export class Picker {
   // A new search text starts at the first row: Enter opens the first row that the search keeps.
   type(text: string) {
     this.text += text;
-    this.row = 0;
-    this.top = 0;
+    this.toTop();
   }
 
   erase() {
-    this.text = [...graphemes.segment(this.text)].map((one) => one.segment).slice(0, -1).join("");
+    this.text = graphemesOf(this.text).slice(0, -1).join("");
+    this.toTop();
+  }
+
+  // The first row is the chosen row, at the top of the view.
+  private toTop() {
     this.row = 0;
     this.top = 0;
   }
@@ -151,7 +153,7 @@ export class Picker {
   // `ROW_LINES` lines for each row. With no document of the project, "No documents" is in the center, with no field.
   lines(tabs: { path: string }[], homes: Homes, width: number, viewRows: number, style: PickStyle) {
     const { widthOf } = style;
-    const pad = (line: string) => line + " ".repeat(Math.max(0, width - widthOf(line)));
+    const pad = (line: string) => padTo(line, width, widthOf);
     const center = (text: string, count: number) => {
       const cut = cutTo(text, width, widthOf);
       const line = pad(" ".repeat(Math.max(0, Math.floor((width - widthOf(cut)) / 2))) + style.dim(cut));
@@ -164,7 +166,7 @@ export class Picker {
     if (rows.length === 0) return [field, ...center(LABELS.noMatch, viewRows - 1)];
     const widths = selectorWidthsOf(width);
     const gap = " ".repeat(SELECTOR_COLUMNS.gap);
-    const cellsLine = (cells: string[]) => cells.map((cell, at) => cell + " ".repeat(Math.max(0, (widths[at] as number) - widthOf(cell)))).join(gap);
+    const cellsLine = (cells: string[]) => cells.map((cell, at) => padTo(cell, widths[at] as number, widthOf)).join(gap);
     const header = pad(cutTo(cellsLine(LABELS.columns.map((one, at) => cutTo(one, widths[at] as number, widthOf))), width, widthOf));
     // The keys keep the chosen row in view. After a scroll, the chosen row is a row that is completely in view. When a
     // complete row cannot fit, the first line of the chosen row, with its title, is in view.

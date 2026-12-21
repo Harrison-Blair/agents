@@ -4,25 +4,24 @@
 import { readFile } from "node:fs/promises";
 import {
   closedIn,
-  documentFactsOf,
   isTabShape,
   isTargetOf,
   lastTopOf,
   movedIn,
   movedTop,
+  type Place,
   placeTargetOf,
   renamedIn,
   restoredIn,
   screenOf,
-  sectionsOf,
   shownIn,
   startsOf,
   type Target,
   type TargetEvent,
   targetAfter,
 } from "../../mods/sidecar/hooks/helpers.ts";
-import { codeLinesOf, documentParts, type Row } from "../../mods/sidecar/hooks/list.ts";
-import { placeErrorOf, placeWords } from "../../mods/sidecar/hooks/replies.ts";
+import { documentParts, type Row } from "../../mods/sidecar/hooks/list.ts";
+import { placeWords } from "../../mods/sidecar/hooks/replies.ts";
 
 // A tab: the path of its file and its title.
 export type Doc = { path: string; title: string };
@@ -30,16 +29,8 @@ export type Doc = { path: string; title: string };
 // The state of the documents that the session keeps (index.ts writes it as an entry of the session).
 export type KeptDocs = { tabs: Doc[]; shown: string };
 
-// A place of a call: a heading or a line.
-export type Place = { heading: string } | { line: number };
-
-// The reason that the place of a call is wrong for the document `text`, or '' when the document has the place.
-export function placeError(text: string, input: { heading?: unknown; line?: unknown }) {
-  return placeErrorOf(input, () => documentFactsOf(text, codeLinesOf));
-}
-
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
-export type Drawer = {
+type Drawer = {
   text(text: string, width: number): string[];
   table(rows: Row[], width: number): string[];
 };
@@ -110,7 +101,7 @@ export class Docs {
       this.change({ kind: "end" });
       return "";
     }
-    const { event, section } = placeTargetOf(path, text, place, codeLinesOf);
+    const { event, section } = placeTargetOf(path, text, place);
     this.change(event);
     return placeWords(section);
   }
@@ -180,7 +171,7 @@ export class Docs {
     let isChanged = false;
     for (const { path } of this.tabs) {
       const text = await readFile(path, "utf8").catch(() => undefined);
-      if (text === undefined || text === this.texts[path] || !this.tabs.some((one) => one.path === path)) continue;
+      if (text === undefined || text === this.texts[path] || !this.has(path)) continue;
       this.texts[path] = text;
       this.change({ kind: "text", path, text });
       isChanged = true;
@@ -191,8 +182,8 @@ export class Docs {
   // A scroll of `by` rows of the document in view by the person. The kept target ends. The bounds of the last draw apply
   // to each scroll, so the scrolls before a draw add up. It gives whether the band took the scroll.
   scroll(by: number) {
-    const measure = this.measure;
-    if (!measure || measure.path !== this.shown) return false;
+    const measure = this.measureInView();
+    if (!measure) return false;
     this.change({ kind: "end" });
     this.row = movedTop(this.row, measure.contentRows, measure.rows, by);
     return true;
@@ -200,14 +191,19 @@ export class Docs {
 
   // The rows of the view at the last draw, or 0.
   viewRows() {
-    return this.measure?.path === this.shown ? this.measure.rows : 0;
+    return this.measureInView()?.rows ?? 0;
+  }
+
+  // The measure of the last draw when it is the measure of the tab in view, else undefined.
+  private measureInView() {
+    return this.measure?.path === this.shown ? this.measure : undefined;
   }
 
   // The headings on the screen and the cuts of the view, from the last draw. Undefined before the first draw of the
   // document in view.
   screen() {
-    const measure = this.measure;
-    if (!measure || !this.isMeasured || measure.path !== this.shown) return undefined;
+    const measure = this.measureInView();
+    if (!measure || !this.isMeasured) return undefined;
     return screenOf(measure.parts, measure.top, measure.rows);
   }
 
@@ -226,7 +222,7 @@ export class Docs {
     // two columns: the document takes each column.
     const margin = width >= 3 ? " " : "";
     const inner = width - 2 * margin.length;
-    const parts = documentParts(doc.title, text, sectionsOf);
+    const parts = documentParts(doc.title, text);
     const drawn = parts.map((part) => (part.kind === "table" ? drawer.table(part.rows, inner) : drawer.text(part.text, inner)));
     const gaps = parts.map((part) => part.gap);
     const starts = startsOf(gaps, drawn.map((one) => one.length)) as number[];

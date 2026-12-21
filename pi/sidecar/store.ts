@@ -3,7 +3,7 @@
 // files, so a write cannot drop the entry of the other session. It imports no Pi package.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { hashOf, isTabShape } from "../../mods/sidecar/hooks/helpers.ts";
+import { hashOf, isEntryShape } from "../../mods/sidecar/hooks/helpers.ts";
 
 // An entry: the path of the document, its title, and the time of its last show.
 export type Entry = { path: string; title: string; shown: number };
@@ -58,17 +58,8 @@ export class Store {
       throw error;
     });
     const entries = await eachLimited(names.filter((name) => name.endsWith(".json")), READS, async (name) => {
-      const text = await readFile(join(this.folder, name), "utf8").catch((error) => {
-        if (isMissing(error)) return undefined;
-        throw error;
-      });
-      if (text === undefined) return undefined;
-      try {
-        const one = JSON.parse(text) as Entry;
-        return isTabShape(one) && typeof one.shown === "number" && entryFileOf(one.path) === name ? one : undefined;
-      } catch {
-        return undefined;
-      }
+      const one = await this.entryIn(join(this.folder, name));
+      return one && entryFileOf(one.path) === name ? one : undefined;
     });
     return entries.filter((one): one is Entry => one !== undefined).sort((a, b) => b.shown - a.shown);
   }
@@ -92,14 +83,21 @@ export class Store {
 
   // The entry of a path as the store has it now, or undefined when the store has no entry for it.
   async get(path: string): Promise<Entry | undefined> {
-    const text = await readFile(join(this.folder, entryFileOf(path)), "utf8").catch((error) => {
+    const one = await this.entryIn(join(this.folder, entryFileOf(path)));
+    return one?.path === path ? one : undefined;
+  }
+
+  // The entry in the file `file`, or undefined for a file that is not there, that has no JSON, or that has no entry shape.
+  // Each other error of the system stops the read.
+  private async entryIn(file: string): Promise<Entry | undefined> {
+    const text = await readFile(file, "utf8").catch((error) => {
       if (isMissing(error)) return undefined;
       throw error;
     });
     if (text === undefined) return undefined;
     try {
       const one = JSON.parse(text) as Entry;
-      return isTabShape(one) && typeof one.shown === "number" && one.path === path ? one : undefined;
+      return isEntryShape(one) ? one : undefined;
     } catch {
       return undefined;
     }

@@ -11,7 +11,7 @@ import { access, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closedOf, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
-import { BAND_COMMAND, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
+import { BAND_COMMAND, graphemesOf, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
 import {
   bandNote,
   closeReply,
@@ -28,14 +28,15 @@ import {
   windowClosedReply,
   windowNote,
   windowViewReply,
+  placeError,
   placeIn,
   renameReply,
   screenNote,
   SHOW_SCHEMA,
   showDescription,
   showInputError,
+  showFileError,
   showReply,
-  showTextError,
   TABS_SCHEMA,
   tabsDescription,
   tabsErrorOf,
@@ -46,8 +47,8 @@ import {
   viewReply,
 } from "../../mods/sidecar/hooks/replies.ts";
 import { drawDocument } from "../mermaid-render/index.ts";
-import { Band, bandFolderOf, bandRowsOf, type Kept, projectKeyOf } from "./band.ts";
-import { type KeptDocs, type Place, placeError } from "./documents.ts";
+import { Band, bandFolderOf, bandRowsOf, type Kept, projectFolderOf } from "./band.ts";
+import type { KeptDocs } from "./documents.ts";
 import type { Homes } from "./picker.ts";
 import { eachLimited, type Entry, isMissing, READS, Store } from "./store.ts";
 
@@ -103,13 +104,17 @@ function styleOf(theme: Theme) {
   };
 }
 
+// The text of an error.
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // A key that types text in the search field: a printable key of the keyboard protocol of the terminal, or one character
 // that the person sees, with no control character.
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function typedOf(data: string) {
   const decoded = decodePrintableKey(data);
   if (decoded !== undefined) return decoded;
-  return [...graphemes.segment(data)].length === 1 && !/\p{Cc}/u.test(data) ? data : undefined;
+  return graphemesOf(data).length === 1 && !/\p{Cc}/u.test(data) ? data : undefined;
 }
 
 // The kept tabs of the active branch of the session: the last entry of the extension on the branch.
@@ -151,7 +156,7 @@ export default function (pi: ExtensionAPI) {
   const windowState = () => band.windowState((windowTerminal ?? tui?.terminal)?.rows ?? Number.MAX_SAFE_INTEGER);
   // A failure of the store during a work of the person: the full window and the chat show it, and Pi stays.
   const report = (error: unknown) => {
-    band.notice = storeNotice(error instanceof Error ? error.message : String(error));
+    band.notice = storeNotice(messageOf(error));
     uiContext?.ui.notify(band.notice, "error");
     redraw();
   };
@@ -169,7 +174,7 @@ export default function (pi: ExtensionAPI) {
     try {
       await work;
     } catch (error) {
-      fail(toolError(storeError(error instanceof Error ? error.message : String(error))));
+      fail(toolError(storeError(messageOf(error))));
     }
   };
   // The state of the band for the replies of the tools. Pi has no collapse and no survey: the band stays above a dialog.
@@ -205,27 +210,22 @@ export default function (pi: ExtensionAPI) {
       const wrong = showInputError(input.path, input.title, isOneLine, isDocument);
       if (wrong) fail(wrong);
       const path = input.path as string;
-      const text = textOf(path);
-      const wrongText = showTextError(path, text);
-      if (wrongText) fail(wrongText);
-      const wrongPlace = placeError(text as string, input);
-      if (wrongPlace) fail(toolError(wrongPlace));
+      const wrongFile = showFileError(path, textOf(path), input);
+      if (wrongFile) fail(wrongFile);
       return args as never;
     },
     async execute(_id, params) {
       const input = params as unknown as { path: string; title: string; heading?: string; line?: number };
       const text = await readFile(input.path, "utf8").catch(() => undefined);
-      const wrongText = showTextError(input.path, text);
-      if (wrongText) fail(wrongText);
+      const wrongFile = showFileError(input.path, text, input);
+      if (wrongFile) fail(wrongFile);
       const shownText = text as string;
-      const wrongPlace = placeError(shownText, input);
-      if (wrongPlace) fail(toolError(wrongPlace));
       // The entry of the store first: a failed write changes no tab.
       const shown = Date.now();
       await saved(store.remember(input.path, input.title, shown));
       band.picker.upsert({ path: input.path, title: input.title, shown });
       const wasPicking = band.isPicking;
-      const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input) as Place | undefined);
+      const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input));
       band.showDocument();
       band.isPicking = false;
       keepDocs();
@@ -293,7 +293,7 @@ export default function (pi: ExtensionAPI) {
           const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
           // The person can close the tab during the read.
           if (!docs.has(input.path)) return reply(viewGoneReply(input.path));
-          const place = placeIn(input) as Place | undefined;
+          const place = placeIn(input);
           const wrong = place ? placeError(text, input) : "";
           docs.texts[input.path] = text;
           // The tab comes into view before the check of the place, as in Claude Code: also when the place is wrong.
@@ -331,13 +331,13 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
-  // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
-  // replaces an older one that ends later.
   // The visit to "+" of an Enter on a list with no row yet, before the first read of the visit. The read opens its chosen
   // row only in that visit. A later key (also a change of the search text) or a failed read cancels the Enter. A return
   // to "+" is a new visit.
   let heldEnter: number | undefined;
+  // The documents of the list of closed documents: the entries of the store. A closed document whose file is gone leaves
+  // the list of the project, as in Claude Code. The checks run only for "+", at most `READS` at the same time. A newer read
+  // replaces an older one that ends later.
   let reads = 0;
   const readChoices = async () => {
     const at = ++reads;
@@ -420,7 +420,6 @@ export default function (pi: ExtensionAPI) {
 
   // /sidecar and `open_pane`: the full window of /sidecar over the screen. It shows the band at full height, with a "+"
   // name for the list of closed documents. Escape closes it.
-  // The window opens or closes: the next draw measures a different surface.
   const endWindow = () => {
     band.isInWindow = false;
     band.isPicking = false;
@@ -510,9 +509,10 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    documentFolder = join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "documents");
+    const project = projectFolderOf(getAgentDir(), ctx.cwd);
+    documentFolder = join(project, "documents");
     // The entries of the list of closed documents are beside the documents, in their own folder.
-    store = new Store(join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "store"));
+    store = new Store(join(project, "store"));
     const sessionFile = ctx.sessionManager.getSessionFile();
     band = new Band(sessionFile ? bandFolderOf(getAgentDir(), ctx.cwd, ctx.sessionManager.getSessionId()) : "");
     const kept = keptBands.get(band.folder);

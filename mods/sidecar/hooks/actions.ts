@@ -1,12 +1,12 @@
 import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
 import { closedIn, closedRowsOf, isTabShape, isTargetOf, lastIn, movedIn, restoredIn, targetTopOf } from './helpers'
-import { goneNotice, restoreNotice } from './replies'
+import { goneNotice, restoreNotice, storeNotice } from './replies'
 import {
   band, changeTarget, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
   updateChoices, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
-import { changeList, listChoices, remember } from './store'
+import { changeList, isMissing, listChoices, remember } from './store'
 
 // The tab actions of the sidecar part: show, close, move, and open tabs, the selector, and the pane.
 
@@ -67,20 +67,27 @@ export async function openTab($: EngineInterface, path: string, title: string, t
   band.top = path
 }
 
-// A press on a row of the selector opens its document as a tab at the right end, in view.
+// A press on a row of the selector opens its document as a tab at the right end, in view. A row whose file is not there
+// opens nothing: it leaves the selector and the store, and a notice names it. Each other error of the read opens nothing,
+// keeps the row, and a notice gives the error, as in Pi.
 export async function choose($: EngineInterface, path: string) {
   const one = (await readChoices($)).find(each => each.path === path)
   // Each row of the selector is an entry of `choices`.
   if (!one) throw new Error(`sidecar: the selector has no row for ${path}`)
-  const text = await $.fs.read(path).catch(() => undefined)
-  if (text === undefined) {
-    await changeList($, all => all.filter(each => each.path !== path))
-    await updateChoices($, all => all.filter(each => each.path !== path))
-    $.ui.toast(goneNotice(one.title), { place: 'bar', key: 'gone', timeoutMs: 10000 })
+  const read = await $.fs.read(path).then(text => ({ text }), (failure: unknown) => ({ failure }))
+  if ('failure' in read) {
+    if (isMissing(read.failure)) {
+      await changeList($, all => all.filter(each => each.path !== path))
+      await updateChoices($, all => all.filter(each => each.path !== path))
+      $.ui.toast(goneNotice(one.title), { place: 'bar', key: 'gone', timeoutMs: 10000 })
+    } else {
+      const reason = read.failure instanceof Error ? read.failure.message : String(read.failure)
+      $.ui.toast(storeNotice(reason), { place: 'bar', key: 'read', timeoutMs: 10000 })
+    }
     return false
   }
   tops.delete(path)
-  await openTab($, path, one.title, text, list => lastIn(list, { path, title: one.title }))
+  await openTab($, path, one.title, read.text, list => lastIn(list, { path, title: one.title }))
   return true
 }
 
@@ -102,12 +109,17 @@ export async function readInView($: EngineInterface) {
   await rereadDocument($, await readShown($))
 }
 
+// The entry of the pane in `$.ui.panes()`, or undefined while the pane is closed.
+export async function paneEntryOf($: EngineInterface) {
+  return (await $.ui.panes()).find(one => one.id === PANE)
+}
+
 // The documents show in the band above the prompt while the pane has no seat: the pane is closed, it waits for room, or
 // Claude Code moved it above the prompt of a narrow fullscreen terminal (the mod then seats it again). A pane behind the
 // pane of another mod has its seat.
 export async function isInBand($: EngineInterface) {
   if ((await readDocs($)).length === 0) return false
-  const entry = (await $.ui.panes()).find(one => one.id === PANE)
+  const entry = await paneEntryOf($)
   return !entry || !entry.isPlaced || drawn.isInline
 }
 

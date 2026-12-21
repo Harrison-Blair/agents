@@ -28,13 +28,19 @@ export async function pressTab($: EngineInterface, press: string, path: string) 
   else if (press === 'close') await close($, path)
   // A close keeps the mark that the keys put on another tab (commit 3). A mark on the closed tab goes to the tab in
   // view when the pane draws, and a take of the keyboard with the close marks the tab in view.
-  if ((await placeNow($)) === 'tabs' && press !== 'close') await markInView($)
+  await endPress($, press !== 'close')
+  // The person opened the selector: the keys go to the search field, after the press work.
+  if (press === 'pick') await toField($)
+}
+
+// The end of a press on the tab row or on a row of the selector, after the press work. With the keys in the tab row,
+// the mark goes on what the work put in view, when `isMarkWanted`.
+export async function endPress($: EngineInterface, isMarkWanted: boolean) {
+  if ((await placeNow($)) === 'tabs' && isMarkWanted) await markInView($)
   // The keys are in the tab row, and the mark shows after the first key. A ring move after the press work is not
   // from the click: Claude Code refused the keyboard (text in the prompt, a dialog), and a later move is the person's.
   keys.isMarkShown = false
   keys.isClickTaking = false
-  // The person opened the selector: the keys go to the search field, after the press work.
-  if (press === 'pick') await toField($)
 }
 
 // A press on the tab row or on a row of the selector gives the pane the keyboard, as a press on a button does,
@@ -57,8 +63,8 @@ async function toField($: EngineInterface) {
   if (await hasField($)) await $.ui.focus({ requestId: PANE, key: SEARCH })
 }
 
-// Enter in the search field opens the first row that shows. When nothing opens (no row, or the file of the row is
-// gone), the field shows the text again.
+// Enter in the search field opens the first row that shows. When nothing opens (no row, the file of the row is gone, or
+// the file is there but cannot be read), the field shows the text again.
 export async function openFirst($: EngineInterface, text: string) {
   search.text = text
   const first = (await shownRows($))[0]
