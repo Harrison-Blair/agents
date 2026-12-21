@@ -27,8 +27,8 @@ import { placeWords } from "../../mods/sidecar/hooks/replies.ts";
 export type Doc = { path: string; title: string };
 
 // The state of the documents that the session keeps (index.ts writes it as an entry of the session). `pane` is true while
-// the pane beside the chat is open.
-export type KeptDocs = { tabs: Doc[]; shown: string; pane?: boolean };
+// the pane beside the chat is open, and `picking` while the pane shows the list of closed documents ("+").
+export type KeptDocs = { tabs: Doc[]; shown: string; pane?: boolean; picking?: boolean };
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
 type Drawer = {
@@ -138,16 +138,18 @@ export class Docs {
   }
 
   // A close of a tab: the tab in view goes to its neighbor. In the band, each close ends the kept target, and the band goes
-  // to its top, as in Claude Code.
-  close(path: string) {
+  // to its top, as in Claude Code. In the pane (`isInBand` false), the close of a different tab keeps the view and the
+  // kept target of the tab in view.
+  close(path: string, isInBand = true) {
     // A close mark of a tab that closed before the release changes nothing.
     if (!this.has(path)) return;
+    const isEnd = isInBand || path === this.shown;
     const after = closedIn(this.tabs, this.shown, path);
     this.tabs = after.list;
     this.shown = after.shown;
     delete this.texts[path];
-    this.row = 0;
-    this.change({ kind: "close", isInBand: true });
+    if (isEnd) this.row = 0;
+    this.change({ kind: "close", isInBand: isEnd });
   }
 
   // Whether the tab of `path` is open.

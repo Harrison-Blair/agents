@@ -402,13 +402,14 @@ export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; is
 //   view, as Pi does, gives the screen note (`screen`). Claude Code scrolls the band, so its band does not say which
 //   part of the document is on the screen.
 // - `none`: no tab is open and no person sees the session.
-// - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note.
+// - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note. `screen`
+//   of the pane is null when the pane has no room for the document (Pi).
 // `screen` of the band: undefined when the harness does not measure the band (Claude Code), null when the person cannot see
 // the document now (no screen, a hidden band, no room), else the part of the document on the screen.
 export type ListPlace =
   | { where: 'band'; band: BandState; screen?: string | null }
   | { where: 'none'; band: BandState }
-  | { where: 'pane'; paneNote: string; isPicking: boolean; screen: string }
+  | { where: 'pane'; paneNote: string; isPicking: boolean; screen: string | null }
   | { where: 'window'; window: WindowState; screen: string }
 
 export function listReply(tabs: { path: string; title: string }[], shown: string, place: ListPlace) {
@@ -435,8 +436,8 @@ export function listReply(tabs: { path: string; title: string }[], shown: string
   if (tabs.length === 0) return `${pane} No tab is open.`
   return [
     `${pane} The open tabs, in the order of the row:`,
-    ...lines(path => !place.isPicking && path === shown),
-    ...(place.isPicking ? ['The list of closed documents ("+") is in view.'] : [place.screen]),
+    ...lines(path => !place.isPicking && place.screen !== null && path === shown),
+    ...(place.isPicking ? ['The list of closed documents ("+") is in view.'] : place.screen === null ? [] : [place.screen]),
   ].join('\n')
 }
 

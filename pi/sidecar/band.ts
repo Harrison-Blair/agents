@@ -346,19 +346,20 @@ export class Band {
     return this.shownView(where).isDocument ? this.docs.viewRows() : this.bodyLines;
   }
 
-  // A press at the column `x` of the top line of a surface. It gives whether the press hit a target. The click after it
-  // does the work.
-  down(x: number, where: Where) {
-    this.pressed[where] = this.targets[where].find((one) => one.from <= x && x < one.to);
+  // A press at the column `x` and the row `y` of a surface. It gives whether the press hit a target of the top line (row
+  // 0). The click after it does the work. A press on a different row forgets the target of an older press, so that a
+  // drag (Pi sends no click after it) leaves no target for a later click.
+  down(x: number, y: number, where: Where) {
+    this.pressed[where] = y === 0 ? this.targets[where].find((one) => one.from <= x && x < one.to) : undefined;
     return this.pressed[where] !== undefined;
   }
 
   // The click after a press: a name puts its list in view, `+n` the next hidden list, and the control turns "Show
   // completed" on or off. The target is the target of the press, also after a redraw. It gives whether it did the work.
-  click(x: number, where: Where) {
+  click(x: number, y: number, where: Where) {
     const target = this.pressed[where];
     this.pressed[where] = undefined;
-    if (target === undefined || x < target.from || x >= target.to) return false;
+    if (target === undefined || y !== 0 || x < target.from || x >= target.to) return false;
     target.press();
     return true;
   }
@@ -374,6 +375,9 @@ export class Band {
   // The lines of the band, at most `width` columns wide and at most `rows` rows: the top line, the body and the bottom line.
   // While the full window is open, the band above the prompt draws nothing.
   lines(width: number, rows: number, style: Style) {
+    // The pane shows the documents: the band forgets a press on a task list, so the document in view is in view again when
+    // the documents come back to the band.
+    if (this.isSplit()) this.docs.covered = false;
     if (this.isInWindow) return [];
     this.targets.band = [];
     const body = rows - 2;

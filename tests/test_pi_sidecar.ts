@@ -104,7 +104,12 @@ const modules = new Map([
         return this.entries.filter((entry) => entry.visible?.({ width, height: 1e9 }) ?? true).flatMap((entry) => entry.component.render(width));
       }
     }
-    export class HStack extends Stack {}
+    // An HStack draws its visible entries one below the other too: the tests read their lines, not their columns.
+    export class HStack extends Stack {
+      render(width) {
+        return this.entries.filter((entry) => entry.visible?.({ width, height: 1e9 }) ?? true).flatMap((entry) => entry.component.render(typeof entry.basis === "number" ? entry.basis : width));
+      }
+    }
     export class ScrollView {
       constructor(child, options = {}) { this.child = child; this.primary = options.primary === true; }
       render(width) { return this.child.render(width); }
@@ -455,6 +460,17 @@ async function start(options: Options = {}) {
     mouse: (event: object) => widget?.handleMouse(event),
     wheel: (delta: number, y = 2) => widget?.handleMouse({ type: "wheel", button: "none", x: 4, y, wheelDelta: delta }),
     key: (data: string) => input?.(data),
+    // A frame of Pi: it draws the tree of the screen, also the dock with the band.
+    frame: () => (tui.layoutRoot ? (tui.layoutRoot as { render(width: number): string[] }).render(tui.terminal.columns) : children.flatMap((one) => one.render(tui.terminal.columns))),
+    // A key as Pi gives it: first to the listener of the extension, then to the component with the keys. PageUp and
+    // PageDown go to the chat when that component does not take them (`capturesViewportInput`).
+    chatKeys: [] as string[],
+    type(data: string) {
+      if ((input?.(data) as { consume?: boolean } | undefined)?.consume) return;
+      const target = focus as { capturesViewportInput?: boolean; handleInput?(data: string): void } | null;
+      if ((data === "pageUp" || data === "pageDown") && !target?.capturesViewportInput) this.chatKeys.push(data);
+      else target?.handleInput?.(data);
+    },
     dialog() { focus = {}; },
     prompt_() { focus = editor; },
     async command(args = "", name = "band") {
@@ -3037,16 +3053,163 @@ test("R6: in one frame of the pane and the band, a click on a tab of the pane op
   assert.deepEqual(clickPane(pane, "Plan"), { handled: true, render: true });
 });
 
-test("R6: a key in the pane after the terminal got narrower than 110 columns goes to the prompt, and the prompt keeps the keys", async () => {
+test("R6, F1: a frame that hides the pane gives the keys back: PageUp scrolls the chat at once, and typed text goes to the prompt also after the terminal widens again", async () => {
+  piFiles = DOCS;
+  for (const hide of ["narrow", "mode"]) {
+    const band = await start({ fullscreen: true, columns: 120 });
+    await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+    const { pane } = splitParts(band);
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    assert.equal(band.focused(), pane);
+    if (hide === "narrow") band.tui.terminal.columns = 100;
+    else Object.assign(band.tui, { mode: "regular", layoutRoot: undefined });
+    band.frame();
+    band.type("pageUp");
+    assert.deepEqual(band.chatKeys, ["pageUp"], hide);
+    if (hide === "narrow") band.tui.terminal.columns = 120;
+    else Object.assign(band.tui, { mode: "fullscreen", layoutRoot: band.tree });
+    band.frame();
+    for (const one of "example") band.type(one);
+    assert.equal(band.editor.text, "example", hide);
+    assert.equal(band.kept()?.tabs.length, 1, hide);
+  }
+  // A key that arrives before the frame also goes to the prompt.
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  splitParts(band).pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+  band.tui.terminal.columns = 100;
+  band.type("x");
+  assert.equal(band.focused(), band.editor);
+  assert.equal(band.editor.text, "x");
+});
+
+test("F2: with no room for the body of the pane, list gives no tab in view and no headings", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ fullscreen: true, columns: 120, rows: 30 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  band.frame();
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /\(in view\)[\s\S]*On the screen: "Notes"/);
+  band.tui.terminal.rows = 9;
+  band.frame();
+  assert.equal((await band.call("sidecar_tabs", { action: "list" })).text, [
+    "The terminal has no room for a document in the pane now. The pane shows the document again when the terminal is taller or the prompt is shorter. The open tabs, in the order of the row:",
+    `1. "Notes", ${NOTES_DOC}`,
+  ].join("\n"));
+});
+
+test("F3: the keys go back to the prompt editor when Pi removed the component that had them; a dialog in the place of the prompt gets them back", async () => {
   piFiles = DOCS;
   const band = await start({ fullscreen: true, columns: 120 });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
-  const { pane } = splitParts(band);
+  const { row, pane } = splitParts(band);
+  // The search of the transcript is an overlay: it is not in the dock. Pi closes it while the pane has the keys.
+  for (const back of ["escape", "chat"]) {
+    band.tui.setFocus({ handleInput() {} });
+    pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+    assert.equal(band.focused(), pane);
+    if (back === "escape") band.type("escape");
+    else row.handleMouse({ type: "press", button: "left", x: 5, y: 5, width: 120 });
+    assert.equal(band.focused(), band.editor, back);
+  }
+  const slot = band.tui.children[4] as { children: object[] };
+  const dialog = { handleInput() {} };
+  slot.children = [dialog];
+  band.tui.setFocus(dialog);
   pane.handleMouse({ type: "press", button: "left", x: 5, y: 5 });
+  band.type("escape");
+  assert.equal(band.focused(), dialog);
+});
+
+test("F4: a click on the top line of the pane acts only after a press on the top line: a drag from ✕ and a later click in the body close nothing", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+  const { pane } = splitParts(band);
+  const x = (pane.render(60)[0] ?? "").indexOf("✕");
+  assert.deepEqual(pane.handleMouse({ type: "press", button: "left", x, y: 0 }), { handled: true, render: false });
+  // A drag: Pi sends no click. Then a press and its click in the body, at the column of ✕.
+  pane.handleMouse({ type: "press", button: "left", x, y: 10 });
+  pane.handleMouse({ type: "click", button: "left", x, y: 10 });
+  assert.equal(band.kept()?.tabs.length, 2);
+  // A click on a different row than the press does nothing too.
+  pane.handleMouse({ type: "press", button: "left", x, y: 0 });
+  pane.handleMouse({ type: "click", button: "left", x, y: 3 });
+  assert.equal(band.kept()?.tabs.length, 2);
+});
+
+test("F5: open_pane and a resume with \"+\" in view read the list of closed documents", async () => {
+  piFiles = DOCS;
+  const cwd = "/w/f5";
+  const first = await start({ fullscreen: true, columns: 120, cwd });
+  await first.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  const band = await start({ fullscreen: true, columns: 120, cwd });
+  await band.call("sidecar_tabs", { action: "open_pane" });
+  await until(() => splitParts(band).pane.render(60).some((line) => line.includes("Notes")));
+  const resumed = await start({ fullscreen: true, columns: 120, cwd, entries: [{ type: "custom", customType: "sidecar-docs", data: { tabs: [], shown: "", pane: true, picking: true } }] });
+  await until(() => splitParts(resumed).pane.render(60).some((line) => line.includes("Notes")));
+});
+
+test("F6: /tree between two branches with an open pane restores \"+\" or the document in view of the new branch", async () => {
+  piFiles = DOCS;
+  const tabs = [{ path: NOTES_DOC, title: "Notes" }, { path: PLAN_DOC, title: "Plan" }];
+  const entry = (data: object) => ({ type: "custom", customType: "sidecar-docs", data: { tabs, pane: true, ...data } });
+  const band = await start({ fullscreen: true, columns: 120, entries: [entry({ shown: NOTES_DOC, picking: true })] });
+  const { pane } = splitParts(band);
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /The list of closed documents \("\+"\) is in view\./);
+  band.branch.push(entry({ shown: PLAN_DOC }));
+  await band.emit("session_tree");
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /plan\.md \(in view\)/);
+  assert.match(pane.render(60).join("\n"), /T1 Build/);
+  band.branch.push(entry({ shown: NOTES_DOC, picking: true }));
+  await band.emit("session_tree");
+  assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /\("\+"\) is in view/);
+});
+
+test("F7: a /reload below 110 columns keeps the pane open: at 120 columns the pane is back", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120 });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
   band.tui.terminal.columns = 100;
-  pane.handleInput("a");
-  assert.equal(band.focused(), band.editor);
-  assert.equal(band.editor.text, "a");
+  band.frame();
+  await band.stop("reload");
+  const reloaded = await start({ fullscreen: true, columns: 100, entries: band.branch });
+  assert.match(reloaded.lines()[0] ?? "", /Plan ✕/);
+  reloaded.tui.terminal.columns = 120;
+  assert.deepEqual(reloaded.lines(), []);
+  assert.match(splitParts(reloaded).pane.render(60)[0] ?? "", /Plan ✕/);
+  assert.equal((reloaded.kept() as { pane?: boolean }).pane, true);
+});
+
+test("F9: a press on a task list in the band before the pane opens does not cover the document after the pane closes", async () => {
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS } });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  await band.command("", "sidecar");
+  band.press("Tasks");
+  assert.match(band.lines()[1] ?? "", /Draw the task list/);
+  await band.command("", "sidecar");
+  band.frame();
+  await band.command("", "sidecar");
+  assert.match(band.lines()[0] ?? "", /^╭─ Notes ✕ ── Tasks 1\/3 ─/);
+  assert.doesNotMatch(band.lines().join("\n"), /Draw the task list/);
+});
+
+test("F10: in the pane, the close of a different tab keeps the view of the tab in view; in the band it goes to the top", async () => {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  for (const columns of [120, 100]) {
+    const band = await start({ fullscreen: true, columns, rows: 30 });
+    await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
+    await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes", heading: "Checks" });
+    band.frame();
+    assert.match((await band.call("sidecar_tabs", { action: "list" })).text, /On the screen: "Checks"/);
+    await band.call("sidecar_tabs", { action: "close", path: PLAN_DOC });
+    band.frame();
+    const list = (await band.call("sidecar_tabs", { action: "list" })).text;
+    if (columns === 120) assert.match(list, /On the screen: "Checks"/);
+    else assert.match(list, /On the screen: "Notes"/);
+  }
 });
 
 test("R7: a tree of Pi of a different shape gives the notice and the full window", async () => {
