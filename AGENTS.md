@@ -184,7 +184,8 @@ The band, the plan table of the pane, and the count of the tool `show` use the o
 They also use the one section rule of `list.ts`.
 `list.ts` imports only `helpers.ts`. `band.tsx` imports only `claude-code`, `./list`, and `./table`.
 Only `register.tsx` imports `band.tsx`.
-`register.tsx` gives the documents of `inband.tsx` to the band draw of `band.tsx`. So `band.tsx` does not import a module of the document pane.
+`register.tsx` gives the documents of `inband.tsx` to the band draw of `band.tsx`.
+So `band.tsx` imports no module of the document pane other than `table.tsx`. `table.tsx` holds only the row of a task.
 `band.tsx` declares the atom `covered`: it is true while a press on a task list covers the document in view of the band.
 When the pane takes the documents, the band forgets that press. The document in view is in view again when the documents come back to the band.
 The module of the show handler imports the count of the tasks of a plan from `./list`.

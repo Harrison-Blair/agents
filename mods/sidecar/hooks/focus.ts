@@ -63,8 +63,8 @@ async function toField($: EngineInterface) {
   if (await hasField($)) await $.ui.focus({ requestId: PANE, key: SEARCH })
 }
 
-// Enter in the search field opens the first row that shows. When nothing opens (no row, or the file of the row is
-// gone), the field shows the text again.
+// Enter in the search field opens the first row that shows. When nothing opens (no row, the file of the row is gone, or
+// the file is there but cannot be read), the field shows the text again.
 export async function openFirst($: EngineInterface, text: string) {
   search.text = text
   const first = (await shownRows($))[0]
