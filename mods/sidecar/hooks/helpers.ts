@@ -142,3 +142,170 @@ export function hashOf(text: string) {
   for (let at = 0; at < text.length; at++) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193)
   return hash >>> 0
 }
+
+// The tab state. Each function takes the state and gives the state after the change. A list is in the order of the row.
+
+// A show: the tab of `doc.path` gets the title of `doc`, or a new tab comes at the right end.
+export function shownIn<T extends { path: string }>(list: T[], doc: T) {
+  return list.some(one => one.path === doc.path) ? list.map(one => (one.path === doc.path ? doc : one)) : [...list, doc]
+}
+
+// An open from the list of closed documents: the tab comes at the right end.
+export function lastIn<T extends { path: string }>(list: T[], doc: T) {
+  return [...list.filter(one => one.path !== doc.path), doc]
+}
+
+// A rename: the entry of `path` gets the title `title`.
+export function renamedIn<T extends { path: string; title: string }>(list: T[], path: string, title: string) {
+  return list.map(one => (one.path === path ? { ...one, title } : one))
+}
+
+// A move of the tab `path` to the position `to` (from 0). A tab at a place `at` where `canMove` is false stays.
+export function movedIn<T extends { path: string }>(list: T[], path: string, to: number, canMove: (at: number) => boolean) {
+  const at = list.findIndex(one => one.path === path)
+  if (!canMove(at)) return list
+  const rest = list.filter(one => one.path !== path)
+  return [...rest.slice(0, to), list[at] as T, ...rest.slice(to)]
+}
+
+// A close of the tab `gone`: the tabs that stay, and the tab in view after it. The close of the tab in view shows its
+// neighbor (`neighborOf`).
+export function closedIn<T extends { path: string }>(list: T[], shown: string, gone: string) {
+  const after = list.filter(one => one.path !== gone)
+  return { list: after, shown: gone === shown ? neighborOf(list, after, gone) : shown }
+}
+
+// The tabs after a restart: the kept tabs whose file can be read (`found`), and the tab in view, or its neighbor when its
+// tab did not come back.
+export function restoredIn<T extends { path: string }>(kept: T[], found: T[], shown: string) {
+  return { list: found, shown: found.some(one => one.path === shown) ? shown : neighborOf(kept, found, shown) }
+}
+
+// The scroll and target math of the pane and of the band.
+
+// The last row that can be the first row in view: 0 when the document fits.
+export function lastTopOf(contentRows: number, viewRows: number) {
+  return Math.max(0, contentRows - viewRows)
+}
+
+// The first row in view after a move of `by` rows from `top`, within the rows of the document.
+export function movedTop(top: number, contentRows: number, viewRows: number, by: number) {
+  const last = contentRows - viewRows
+  return Math.max(0, Math.min(last, Math.min(top, last) + by))
+}
+
+// The rows of one scroll step. Only the wheel gives a pointer: it moves the rows that it asks for. A page key asks for the
+// rows of the window, and the view moves one page. Home and End ask for all rows of the pane, and the view moves to an end.
+// `asked` is the rows of the pane and of its window that the scroll gives, and `last` the last first row of the document.
+export function scrollStep(by: number, hasPointer: boolean, asked: { contentRows: number; bodyRows: number }, viewRows: number, last: number) {
+  const rows = Math.abs(by)
+  const step = hasPointer ? rows : rows >= asked.contentRows ? last : rows >= asked.bodyRows ? pageOf(viewRows) : rows
+  return Math.sign(by) * step
+}
+
+// The first tab of a row of `fit` tabs of `count` tabs, from the first tab `first` that a slide or the wheel asks for.
+export function firstOf(first: number, count: number, fit: number) {
+  return Math.max(0, Math.min(first, count - fit))
+}
+
+// The first tab of the row that shows the tab `index` (-1: none), from the first tab `first` of the last draw.
+export function slidFirst(first: number, count: number, fit: number, index: number) {
+  return firstOf(index >= 0 ? Math.max(Math.min(first, index), index - fit + 1) : first, count, fit)
+}
+
+// The first row of the last part of the parts down to a target, from the empty rows above each part and the rows of
+// each part. Undefined with no part, or when a part has no measure.
+export function targetTopOf(gaps: number[], rows: (number | undefined)[]) {
+  const starts = startsOf(gaps, rows)
+  return starts && starts.length > 0 ? starts[starts.length - 1] : undefined
+}
+
+// The headings whose first row is in the view from `top`, and whether the view cuts a part at its top or at its bottom.
+// Undefined when a part has no measure.
+export function screenOf(parts: { gap: number; rows?: number; heading?: string }[], top: number, viewRows: number) {
+  const starts = startsOf(parts.map(one => one.gap), parts.map(one => one.rows))
+  if (!starts) return undefined
+  const bottom = top + viewRows
+  const ends = parts.map((one, at) => (starts[at] as number) + (one.rows as number))
+  return {
+    headings: parts.flatMap((one, at) => (one.heading && (starts[at] as number) >= top && (starts[at] as number) < bottom ? [one.heading] : [])),
+    isCutAtTop: starts.some((start, at) => start < top && (ends[at] as number) > top),
+    isCutAtBottom: starts.some((start, at) => start < bottom && (ends[at] as number) > bottom),
+  }
+}
+
+// The lines of each row of the list of closed documents, and the first row of the row `index`. The search field, the
+// header and the line are the first three rows.
+export const ROW_LINES = 3
+export function rowStartOf(index: number) {
+  return 3 + index * ROW_LINES
+}
+
+// The first row in view that shows the row `row` completely, from the first row in view `top`.
+export function rowTopOf(top: number, row: number, viewRows: number) {
+  return Math.max(Math.min(top, rowStartOf(row)), rowStartOf(row) + ROW_LINES - viewRows)
+}
+
+// The row that the keys choose after a scroll: the row `row` when it is completely in view, else the first row that is
+// completely in view when the row went out above, or the last one when it went out below. `count` rows show.
+export function rowInViewOf(count: number, top: number, viewRows: number, row: number) {
+  const shown = Array.from({ length: count }, (_, index) => index).filter(index => rowStartOf(index) >= top && rowStartOf(index) + ROW_LINES <= top + viewRows)
+  if (shown.length === 0 || shown.includes(row)) return row
+  return rowStartOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
+}
+
+// The kept target of a place: the tab, the first line of the target section, the text of the tab at the call, and the
+// count of the calls with a place. The path is empty when no target is kept.
+export type Target = { path: string; line: number; text: string; call: number }
+
+// The events that change the kept target:
+// - `place`: a call with a place keeps a new target. Each call is a new request, also for the same target.
+// - `text`: the text of the tab `path` is now `text`. A different text ends the target of that tab.
+// - `select`: the tab `path` comes into view. `wasTarget` is whether `path` was the tab of the target before the
+//   read of the tab in view, and `shown` was the tab in view. A different tab ends the target, also a return to the tab
+//   of the target from a different tab. `shown` counts only when `wasTarget` is true. The caller compares before the
+//   read: a newer target that a call keeps during the read stays.
+// - `close`: a close of a tab. In the band each close ends the target. The pane keeps the target of the tab in view.
+// - `end`: the person moved the view, a call with no place, an open of the selector, or a place that became wrong.
+export type TargetEvent =
+  | { kind: 'place'; path: string; line: number; text: string }
+  | { kind: 'text'; path: string; text: string }
+  | { kind: 'select'; path: string; wasTarget: boolean; shown: string }
+  | { kind: 'close'; isInBand: boolean }
+  | { kind: 'end' }
+
+// The kept target after the event. The result is `target` itself when the event does not change it.
+export function targetAfter(target: Target, event: TargetEvent): Target {
+  const ended = { ...target, path: '' }
+  switch (event.kind) {
+    case 'place': return { path: event.path, line: event.line, text: event.text, call: target.call + 1 }
+    case 'text': return target.path !== event.path || target.text === event.text ? target : ended
+    case 'select': return !event.wasTarget || event.path !== event.shown ? ended : target
+    case 'close': return event.isInBand ? ended : target
+    default: return ended
+  }
+}
+
+// Whether a draw of the tab `path` with the text `text` goes to the kept target. A draw with a different text started
+// before the change of the text, which ended the target.
+export function isTargetOf(target: Target, path: string, text: string) {
+  return target.path === path && target.text === text
+}
+
+// The list of closed documents.
+
+// The documents of the project that the list shows: each document that is not an open tab.
+export function closedOf<T extends { path: string }>(documents: T[], tabs: { path: string }[]) {
+  const open = new Set(tabs.map(one => one.path))
+  return documents.filter(one => !open.has(one.path))
+}
+
+// The rows of the list that the search text `text` keeps, each with the texts that it shows: the title, the path, and the
+// date. `homes` gives the home folder of Unix and of Windows: a path with a drive uses the home folder of Windows.
+export function closedRowsOf(choices: { path: string; title: string; shown: number }[], homes: { unix: string | undefined; windows: string | undefined }, text: string) {
+  const rows = choices.map(one => ({
+    path: one.path,
+    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? homes.windows : homes.unix), dateOf(one.shown)],
+  }))
+  return rows.filter(row => isMatch(row.cells, text))
+}

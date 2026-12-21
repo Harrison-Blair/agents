@@ -1,8 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { dateOf, isMatch, isTabShape, neighborOf, placeOf, startsOf } from './helpers'
+import { closedIn, closedRowsOf, isTabShape, isTargetOf, lastIn, movedIn, restoredIn, targetTopOf } from './helpers'
+import { goneNotice, restoreNotice } from './replies'
 import {
-  band, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
+  band, changeTarget, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
   updateChoices, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
 import { changeList, listChoices, remember } from './store'
@@ -40,14 +41,12 @@ async function keepText($: EngineInterface, path: string, text: string) {
 
 // A text `text` of the tab `path` that is not the text of its kept target ends the target.
 function endChangedTarget(path: string, text: string) {
-  if (target.path !== path || target.text === text) return
-  target.path = ''
-  band.wanted = ''
+  if (changeTarget({ kind: 'text', path, text })) band.wanted = ''
 }
 
 // Each open of the selector reads the list again and starts at its top, with no search text.
 export async function pick($: EngineInterface) {
-  target.path = ''
+  changeTarget({ kind: 'end' })
   search.text = ''
   search.shown = ''
   await listChoices($)
@@ -77,22 +76,18 @@ export async function choose($: EngineInterface, path: string) {
   if (text === undefined) {
     await changeList($, all => all.filter(each => each.path !== path))
     await updateChoices($, all => all.filter(each => each.path !== path))
-    $.ui.toast(`Sidecar: the file of "${one.title}" is gone.`, { place: 'bar', key: 'gone', timeoutMs: 10000 })
+    $.ui.toast(goneNotice(one.title), { place: 'bar', key: 'gone', timeoutMs: 10000 })
     return false
   }
   tops.delete(path)
-  await openTab($, path, one.title, text, list => [...list.filter(each => each.path !== path), { path, title: one.title }])
+  await openTab($, path, one.title, text, list => lastIn(list, { path, title: one.title }))
   return true
 }
 
 // The rows of the selector that the search text keeps, each with the texts that it shows: the title, the path, and the date.
 export async function shownRows($: EngineInterface) {
-  const home = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
-  const rows = (await readChoices($)).map(one => ({
-    path: one.path,
-    cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? home.windows : home.unix), dateOf(one.shown)],
-  }))
-  return rows.filter(row => isMatch(row.cells, search.text))
+  const homes = { unix: await $.env.get('HOME'), windows: await $.env.get('USERPROFILE') }
+  return closedRowsOf(await readChoices($), homes, search.text)
 }
 
 // While the pane has its seat and a tab is in view, and while the band draws a document, the mod reads the file of the tab
@@ -145,7 +140,9 @@ export async function isSelectorInView($: EngineInterface, list?: Tab[]) {
 // the tab of the target from a different tab. The tab in view keeps its target.
 // A close of the tab during the read of its file leaves the tab in view as it is, and the result is false.
 export async function select($: EngineInterface, path: string) {
-  if (path !== target.path || path !== (await readShown($))) target.path = ''
+  // The tab is compared with the target before the read of the tab in view, which is read only for the tab of the target.
+  const wasTarget = path === target.path
+  changeTarget({ kind: 'select', path, wasTarget, shown: wasTarget ? await readShown($) : '' })
   band.top = path
   await rereadDocument($, path)
   if (!(await readDocs($)).some(one => one.path === path)) return false
@@ -159,12 +156,7 @@ export async function select($: EngineInterface, path: string) {
 export async function moveTab($: EngineInterface, path: string, to: number, canMove: (at: number) => boolean) {
   // `update` writes also a list that it gives back unchanged: a move over the place of the tab writes nothing.
   if ((await readDocs($)).findIndex(one => one.path === path) === to) return
-  await updateDocs($, list => {
-    const at = list.findIndex(one => one.path === path)
-    if (!canMove(at)) return list
-    const rest = list.filter(one => one.path !== path)
-    return [...rest.slice(0, to), list[at] as Tab, ...rest.slice(to)]
-  })
+  await updateDocs($, list => movedIn(list, path, to, canMove))
 }
 
 // Close the tab `gone`. The file stays on disk. The close of the last tab closes the pane.
@@ -176,19 +168,19 @@ export async function close($: EngineInterface, gone: string) {
   const list = await readDocs($)
   const path = await readShown($)
   const isPicking = await isSelectorInView($, list)
-  const after = list.filter(one => one.path !== gone)
-  if (await isInBand($)) target.path = ''
-  band.top = gone === path ? neighborOf(list, after, gone) : path
+  const after = closedIn(list, path, gone)
+  changeTarget({ kind: 'close', isInBand: await isInBand($) })
+  band.top = after.shown
   // The tab in view goes: its neighbor, whose text is in `texts`, comes into view before the list loses the tab. A draw
   // between the two writes then has the tab row and its stops, so the ring of Claude Code stays on its stop.
-  if (gone === path) await updateShown($, () => neighborOf(list, after, gone))
-  await updateDocs($, now => now.filter(one => one.path !== gone))
+  if (gone === path) await updateShown($, () => after.shown)
+  await updateDocs($, now => closedIn(now, path, gone).list)
   if (isPicking) {
     await listChoices($)
     return
   }
-  if (gone === path) await select($, neighborOf(list, after, gone))
-  if (after.length === 0) await $.ui.close({ id: PANE })
+  if (gone === path) await select($, after.shown)
+  if (after.list.length === 0) await $.ui.close({ id: PANE })
 }
 
 // At the start of a continued conversation, Claude Code gives back the kept values before `session.start`.
@@ -207,8 +199,9 @@ export async function readTabs($: EngineInterface) {
   for (const each of found) endChangedTarget(each.one.path, each.text as string)
   await updateTexts($, () => Object.fromEntries(found.map(each => [each.one.path, each.text as string])))
   const path = await readShown($)
-  if (!list.some(one => one.path === path)) await updateShown($, () => neighborOf(kept, list, path))
-  await updateDocs($, () => list)
+  const restored = restoredIn(kept, list, path)
+  if (!list.some(one => one.path === path)) await updateShown($, () => restored.shown)
+  await updateDocs($, () => restored.list)
   return list
 }
 
@@ -216,11 +209,10 @@ export async function restore($: EngineInterface) {
   const list = await readTabs($)
   if (list.length === 0) return
   putInView($, await readShown($))
-  const count = list.length === 1 ? 'one document' : `${list.length} documents`
   const notice = (text: string) => $.ui.toast(text, { place: 'bar', key: 'restore', timeoutMs: 10000 })
-  if (!(await readOpen($))) return notice(`Sidecar has ${count}. The pane is closed: /sidecar opens it.`)
+  if (!(await readOpen($))) return notice(restoreNotice(list.length, false))
   const opened = await openDocked($)
-  if (!opened.isPlaced) notice(`Sidecar has ${count}. The terminal has no room for the pane: /sidecar shows ${list.length === 1 ? 'it' : 'them'}.`)
+  if (!opened.isPlaced) notice(restoreNotice(list.length, true))
 }
 
 // The pane opens as with /sidecar: with no tab, it shows the selector; else the tab in view, in the row.
@@ -245,11 +237,12 @@ export async function openPane($: EngineInterface, isFull: boolean) {
 // to that section. A change of the text ends the target, and the view keeps its row.
 export function followTarget(path: string, text: string) {
   // A draw with a different text started before the change of the text. The change ended the target (keepText).
-  if (target.path !== path || text !== target.text) return
+  if (!isTargetOf(target, path, text)) return
   if (target.line === 0) return tops.set(path, 0)
+  // Only the parts down to the target count.
   const parts = drawn.parts.slice(0, drawn.parts.findIndex(one => one.line === target.line) + 1)
-  const starts = startsOf(parts.map(one => one.gap), parts.map(one => partRows.get(one.key)))
-  if (starts && starts.length > 0) tops.set(path, starts[starts.length - 1] as number)
+  const top = targetTopOf(parts.map(one => one.gap), parts.map(one => partRows.get(one.key)))
+  if (top !== undefined) tops.set(path, top)
 }
 
 // The end of the hook of a Write or an Edit: when the tool ran with no error, a shown file is read again.

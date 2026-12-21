@@ -401,3 +401,183 @@ export function dialogOf(lists: List[], view: number): Dialog {
   if (more.down !== '') body.push({ kind: 'more', text: more.down })
   return { names: shown.map(at => ({ label: labels[at] as string, isView: at === view })), more: hidden > 0 ? `+${hidden}` : '', body }
 }
+
+// The layout of the top line of the band and of the plan table, as cells with style names. Each harness draws the cells
+// with its own elements.
+
+// The columns of the top line that are not names: "╭─ " before the names, at least " ── " between the names and the
+// control, and " ─╮" after the control.
+export const TOP_FRAME = 3 + 4 + 3
+
+// A cell of the top line: a piece of the frame (in the style `subtle`), a name (the name in view is bold, the others are
+// dim), the close mark of the document in view, `+n` for the hidden names (a press shows the name `at`), the line that
+// fills the free columns, and the control "Show completed" or "Hide completed".
+export type TopCell =
+  | { kind: 'frame'; key: string; text: string }
+  | { kind: 'name'; at: number; label: string; isView: boolean }
+  | { kind: 'close'; at: number }
+  | { kind: 'more'; label: string; at: number }
+  | { kind: 'fill' }
+  | { kind: 'control'; label: string }
+
+// The cells of the top line of the band, `columns` wide. `names` are the titles of the documents (the first `plain`
+// names), then the labels of the task lists. `index` is the name in view. The document in view has a close mark after
+// its title. With no task list (`control` undefined), there is no control. The control is its arrow alone below 34
+// columns, when the top line with the whole control is wider than the frame (the names with their counts and `+n` cannot
+// be cut more than to the counts), and when the whole control leaves no character of the name in view: the name is cut to
+// nothing or to "…" alone.
+export function topCellsOf(names: string[], plain: number, index: number, columns: number, control: { isExpanded: boolean } | undefined) {
+  const isDocument = index < plain
+  const arrow = control?.isExpanded ? '▾' : '▸'
+  const whole = control ? arrow + (control.isExpanded ? ' Hide completed' : ' Show completed') : ''
+  // The close mark and the space before it.
+  const mark = isDocument ? 2 : 0
+  const namesFor = (text: string) => namesOf(names, index, columns - TOP_FRAME - text.length - mark, plain)
+  const first = namesFor(whole)
+  const label = first.labels[index] as string
+  const name = isDocument ? label : label.slice(0, label.lastIndexOf(' '))
+  const fits = columns >= 34 && namesCells(first) <= columns - TOP_FRAME - whole.length - mark && name !== '' && name !== '…'
+  const toggle = !control ? '' : fits ? whole : arrow
+  const { shown, hidden, labels } = namesFor(toggle)
+  const cells: TopCell[] = [{ kind: 'frame', key: 'corner', text: '╭─ ' }]
+  shown.forEach((at, place) => {
+    if (place > 0) cells.push({ kind: 'frame', key: `gap ${place}`, text: ' ── ' })
+    cells.push({ kind: 'name', at, label: labels[at] as string, isView: at === index })
+    if (at === index && isDocument) cells.push({ kind: 'close', at })
+  })
+  if (hidden > 0) cells.push({ kind: 'frame', key: 'gap more', text: ' ── ' }, { kind: 'more', label: `+${hidden}`, at: nextHidden(names.length, shown, index) })
+  cells.push({ kind: 'frame', key: 'fill start', text: ' ' }, { kind: 'fill' })
+  if (control) cells.push({ kind: 'frame', key: 'fill end', text: ' ' }, { kind: 'control', label: toggle })
+  cells.push({ kind: 'frame', key: 'corner end', text: control ? ' ─╮' : '─╮' })
+  return cells
+}
+
+// A line of the plan table and of a task list in the band: the indent and the mark of the task, the task, the agent and
+// the model, and the style of the mark and of the values.
+export type TableLine = {
+  indent: string
+  glyph: string
+  style: { color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }
+  values: [string, string, string]
+}
+
+export function taskLineOf(row: Row): TableLine {
+  const { glyph, color, bold, strikethrough } = MARKS[row.mark]
+  return { indent: '  '.repeat(row.level), glyph, style: { color, bold, strikethrough }, values: [row.text, row.agent, row.model] }
+}
+
+// The header of the plan table. It is dim.
+export const TABLE_HEADER: [string, string, string] = ['Task', 'Agent', 'Model']
+
+// The plan table of `width` columns: the widths of the agent and model columns from all rows, with the cap of the band
+// (`columnsOf`), and one line for each task line.
+export function planTableOf(rows: Row[], width: number) {
+  return { widths: columnsOf(rows, width), lines: rows.map(taskLineOf) }
+}
+
+// The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
+export const BAND_LINES = {
+  hidden: 'the band is hidden. A new list, a new document, or /band shows it again.',
+  shown: 'the band is shown.',
+  none: 'there is no task list.',
+  argument: 'the command /band takes no argument.',
+  collapsed: 'Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
+}
+
+// The description of the command /band.
+export const BAND_COMMAND = 'Hide or show the band of Sidecar above the prompt'
+
+// The decisions of the band. The harness keeps the state and gives it to these functions.
+
+// The list in view after a read of the band folder: the list in view stays, else the next list in the sequence comes in
+// view, else the list before it. `stored` is the path in view, and `prefix` the band folder with its separator: a path
+// in view that is not in this folder counts as no list in view.
+export function listInViewOf(found: List[], stored: string, prefix: string) {
+  const path = stored.startsWith(prefix) ? stored : ''
+  return found.some(one => one.path === path) ? path : (found.find(one => one.path > path) ?? found.at(-1))?.path ?? ''
+}
+
+// The hide of the band after a read: while the band is hidden, the hide gets the paths of this read. A path that the
+// hide did not have (a new list) ends the hide: then the result is null.
+export function hideAfterRead(hide: string[], paths: string[]) {
+  return paths.some(path => !hide.includes(path)) ? null : paths
+}
+
+// What the band shows: the document in view, while the band has documents and no press on a task list covers them, else
+// the list in view. `index` is the name in view in the top line: the documents first, then the task lists.
+export function bandViewOf(tabs: { path: string }[], view: string, lists: List[], listPath: string, isCovered: boolean) {
+  const isDocument = tabs.length > 0 && (lists.length === 0 || !isCovered)
+  const index = isDocument
+    ? Math.max(0, tabs.findIndex(one => one.path === view))
+    : tabs.length + Math.max(0, lists.findIndex(one => one.path === listPath))
+  return { isDocument, index }
+}
+
+// The rows of a task list in the band: with "Show completed" on, each row, else the rows that are not done.
+export function rowsInBand(list: List, isExpanded: boolean) {
+  return isExpanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
+}
+
+// The answer of the command /band: a line of `BAND_LINES` that changes nothing, or `toggle`. With an argument, with no
+// list and no document, or while the band is collapsed, /band changes nothing.
+export function bandCommandOf(args: string, listCount: number, documentCount: number, isCollapsed: boolean) {
+  if (args.trim() !== '') return BAND_LINES.argument
+  if (listCount === 0 && documentCount === 0) return BAND_LINES.none
+  if (isCollapsed) return BAND_LINES.collapsed
+  return 'toggle'
+}
+
+// The hide after /band: a shown band hides with the paths of the lists, a hidden band shows.
+export function toggledHide(hide: string[] | null, paths: string[]) {
+  return hide === null ? paths : null
+}
+
+// The line of /band for the hide after it.
+export function hideLineOf(hide: string[] | null) {
+  return hide === null ? BAND_LINES.shown : BAND_LINES.hidden
+}
+
+// A document is a plan when its title starts with this text.
+export const PLAN_TITLE = 'Plan: '
+
+export function isPlan(title: string) {
+  return title.startsWith(PLAN_TITLE)
+}
+
+// A part of the drawing of a document: a section of the source (its text, the line of the source of its first line, and
+// its heading), or the plan table. `gap` is the empty rows above the part.
+export type DocumentPart =
+  | { kind: 'text'; text: string; gap: number; line: number; heading?: string }
+  | { kind: 'table'; rows: Row[]; gap: number }
+
+// The heading rule of the sections (`sectionsOf` of `helpers.ts`). The caller gives it: this module imports nothing.
+type SectionsOf = (lines: string[], isCode: boolean[]) => { start: number; heading?: string; isTight: boolean }[]
+
+// The sections of `lines` as parts. `lineOf` gives the line of the source of a line of `lines`. The first part has `above`
+// empty rows above it. The drawing has one empty row between two parts, and none above a tight heading. A section of blank
+// lines draws nothing, so it is no part.
+function sectionParts(lines: string[], lineOf: (at: number) => number, above: number, sectionsOf: SectionsOf) {
+  const parts: DocumentPart[] = []
+  sectionsOf(lines, codeLinesOf(lines)).forEach((one, at, all) => {
+    const text = lines.slice(one.start, all[at + 1]?.start ?? lines.length).join('\n')
+    if (text.trim() === '') return
+    const gap = parts.length === 0 ? above : one.isTight ? 0 : 1
+    parts.push({ kind: 'text', text, gap, line: lineOf(one.start), ...(one.heading === undefined ? {} : { heading: one.heading }) })
+  })
+  return parts
+}
+
+// The parts of a document, as the pane and the band draw them. Each heading section is a part. A plan (`isPlan`) with a
+// section `## Tasks` draws that section as a table: the text up to the heading `## Tasks`, the table, the other lines of
+// the section, then the text after the section, with one empty row between these four. Each heading in the other lines of
+// the section is a part, so that a place goes to it.
+export function documentParts(title: string, text: string, sectionsOf: SectionsOf): DocumentPart[] {
+  const parts = isPlan(title) ? planParts(text) : undefined
+  if (!parts) return sectionParts(text.split(/\r?\n/), at => at, 0, sectionsOf)
+  return [
+    ...sectionParts(parts.before.split('\n'), at => at, 0, sectionsOf),
+    { kind: 'table', rows: parts.rows, gap: 1 },
+    ...sectionParts(parts.rest.split('\n'), at => parts.restLines[at] as number, 1, sectionsOf),
+    ...sectionParts(parts.after.split('\n'), at => parts.end + at, 1, sectionsOf),
+  ]
+}

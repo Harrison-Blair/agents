@@ -121,7 +121,12 @@ Do not add a Mermaid renderer to `sidecar`.
 The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 
 - `register.tsx`: the handlers. `hooks/hooks.json` names only this module.
-- `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings. This module imports nothing.
+- `helpers.ts`: pure functions, also the heading rule of a place and the split of a document at its headings.
+  It also holds the tab state and the scroll and target math. Each tab-state function takes the state and gives the state after one change.
+  It also holds the changes of the kept target of a place (`targetAfter`) and the rows of the list of closed documents.
+  This module imports nothing.
+- `replies.ts`: the tool contract. It holds the descriptions and the schemas of the tools, the check of each input, and the text of each reply and notice.
+  This module imports nothing.
 - `state.ts`: the atoms, one read function and one write function for each atom, and the state of the drawing and of the keys.
   It also holds the search text of the selector, the rows of each part of a document, and the kept target of a place.
   It also holds the state of the documents in the band (`band`) and the layout of the terminal (`screen`).
@@ -129,7 +134,7 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `actions.ts`: the tab actions, and the move of the view to the kept target.
   It also holds the rule of the place: the documents show in the band while the pane has no seat (`isInBand`).
 - `focus.ts`: the keyboard focus of the pane.
-- `tool.ts`: the tools `show` and `tabs`, the check of a place, and the headings on the screen.
+- `tool.ts`: the tools `show` and `tabs`: the glue between Claude Code and `replies.ts`, the check of a place, and the headings on the screen.
 - `pane.tsx`: the drawing of the pane, the plan table, one ruler for each heading section, and the posts of its `Client` elements.
   It also gives the parts of a document (`piecesOf`) to the pane and to the band.
 - `inband.tsx`: the documents in the band. It gives the tabs and the drawing of the document in view to `band.tsx`.
@@ -137,14 +142,26 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
 
 A module imports only the modules that are before it in this sequence:
-`helpers.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `inband.tsx`, `register.tsx`.
+`helpers.ts`, `replies.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `inband.tsx`, `register.tsx`.
 `tool.ts` and `pane.tsx` do not import each other. `inband.tsx` does not import `tool.ts`. `pane.tsx` also imports `./list`.
 `tool.ts` also imports `codeLinesOf` from `./list`: a place uses the fence rule of `list.ts`.
 Claude Code reads and writes an atom only in the file that declares the atom. Declare each atom of the document pane in `state.ts`.
+`helpers.ts`, `replies.ts`, and `list.ts` are the shared library of `sidecar`.
+Put each rule, check, reply text, tab-state change, scroll or target math, and layout that needs no harness API in the library.
+A module of the library imports nothing, so Node imports it without Claude Code. The other modules keep only the glue to Claude Code.
+The shared cases of the tools `show` and `tabs` are in `mods/sidecar/tests/cases.ts`. This module imports nothing.
+`mods/sidecar/tests/cases.test.tsx` runs them in `claude plugin test`. Change a check or a reply text and its cases together.
+The Pi extension `pi/sidecar` will give the features of `sidecar` in Pi. `mods/sidecar/PARITY.md` lists each feature in the two harnesses, with its test.
+Change the two harnesses in one pull request.
+If a feature cannot have the same form in a harness, record the difference and its reason in `mods/sidecar/PARITY.md`.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the band and the count of the tasks of a plan.
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
 It also contains the mark and the style of each row state.
+It also contains the layout of the top line of the band and of the plan table, as cells with style names.
+It also contains the decisions of the band: the list in view, the hide, the rows of a task list, and the answer of /band.
+It also contains the parts of a document (`documentParts`): the sections, and the plan table of a plan.
+It also contains the lines and the description of the command /band.
 The band, the plan table of the pane, and the count of the tool `show` use the one task-line rule of `list.ts`.
 They also use the one section rule of `list.ts`.
 `list.ts` imports nothing. `band.tsx` imports only `claude-code` and `./list`.
