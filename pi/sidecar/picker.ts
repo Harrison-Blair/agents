@@ -106,8 +106,7 @@ export class Picker {
   // Each visit to the list starts at its top, with no search text, as in Claude Code.
   reset() {
     this.text = "";
-    this.row = 0;
-    this.top = 0;
+    this.toTop();
     this.isRowWanted = false;
     this.isLoaded = false;
     this.visit++;
@@ -121,12 +120,16 @@ export class Picker {
   // A new search text starts at the first row: Enter opens the first row that the search keeps.
   type(text: string) {
     this.text += text;
-    this.row = 0;
-    this.top = 0;
+    this.toTop();
   }
 
   erase() {
     this.text = graphemesOf(this.text).slice(0, -1).join("");
+    this.toTop();
+  }
+
+  // The first row is the chosen row, at the top of the view.
+  private toTop() {
     this.row = 0;
     this.top = 0;
   }

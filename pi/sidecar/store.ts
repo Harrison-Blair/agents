@@ -58,17 +58,8 @@ export class Store {
       throw error;
     });
     const entries = await eachLimited(names.filter((name) => name.endsWith(".json")), READS, async (name) => {
-      const text = await readFile(join(this.folder, name), "utf8").catch((error) => {
-        if (isMissing(error)) return undefined;
-        throw error;
-      });
-      if (text === undefined) return undefined;
-      try {
-        const one = JSON.parse(text) as Entry;
-        return isEntryShape(one) && entryFileOf(one.path) === name ? one : undefined;
-      } catch {
-        return undefined;
-      }
+      const one = await this.entryIn(join(this.folder, name));
+      return one && entryFileOf(one.path) === name ? one : undefined;
     });
     return entries.filter((one): one is Entry => one !== undefined).sort((a, b) => b.shown - a.shown);
   }
@@ -92,14 +83,21 @@ export class Store {
 
   // The entry of a path as the store has it now, or undefined when the store has no entry for it.
   async get(path: string): Promise<Entry | undefined> {
-    const text = await readFile(join(this.folder, entryFileOf(path)), "utf8").catch((error) => {
+    const one = await this.entryIn(join(this.folder, entryFileOf(path)));
+    return one?.path === path ? one : undefined;
+  }
+
+  // The entry in the file `file`, or undefined for a file that is not there, that has no JSON, or that has no entry shape.
+  // Each other error of the system stops the read.
+  private async entryIn(file: string): Promise<Entry | undefined> {
+    const text = await readFile(file, "utf8").catch((error) => {
       if (isMissing(error)) return undefined;
       throw error;
     });
     if (text === undefined) return undefined;
     try {
       const one = JSON.parse(text) as Entry;
-      return isEntryShape(one) && one.path === path ? one : undefined;
+      return isEntryShape(one) ? one : undefined;
     } catch {
       return undefined;
     }

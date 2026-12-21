@@ -171,7 +171,7 @@ export class Docs {
     let isChanged = false;
     for (const { path } of this.tabs) {
       const text = await readFile(path, "utf8").catch(() => undefined);
-      if (text === undefined || text === this.texts[path] || !this.tabs.some((one) => one.path === path)) continue;
+      if (text === undefined || text === this.texts[path] || !this.has(path)) continue;
       this.texts[path] = text;
       this.change({ kind: "text", path, text });
       isChanged = true;
@@ -182,8 +182,8 @@ export class Docs {
   // A scroll of `by` rows of the document in view by the person. The kept target ends. The bounds of the last draw apply
   // to each scroll, so the scrolls before a draw add up. It gives whether the band took the scroll.
   scroll(by: number) {
-    const measure = this.measure;
-    if (!measure || measure.path !== this.shown) return false;
+    const measure = this.measureInView();
+    if (!measure) return false;
     this.change({ kind: "end" });
     this.row = movedTop(this.row, measure.contentRows, measure.rows, by);
     return true;
@@ -191,14 +191,19 @@ export class Docs {
 
   // The rows of the view at the last draw, or 0.
   viewRows() {
-    return this.measure?.path === this.shown ? this.measure.rows : 0;
+    return this.measureInView()?.rows ?? 0;
+  }
+
+  // The measure of the last draw when it is the measure of the tab in view, else undefined.
+  private measureInView() {
+    return this.measure?.path === this.shown ? this.measure : undefined;
   }
 
   // The headings on the screen and the cuts of the view, from the last draw. Undefined before the first draw of the
   // document in view.
   screen() {
-    const measure = this.measure;
-    if (!measure || !this.isMeasured || measure.path !== this.shown) return undefined;
+    const measure = this.measureInView();
+    if (!measure || !this.isMeasured) return undefined;
     return screenOf(measure.parts, measure.top, measure.rows);
   }
 

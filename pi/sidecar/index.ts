@@ -47,7 +47,7 @@ import {
   viewReply,
 } from "../../mods/sidecar/hooks/replies.ts";
 import { drawDocument } from "../mermaid-render/index.ts";
-import { Band, bandFolderOf, bandRowsOf, type Kept, projectKeyOf } from "./band.ts";
+import { Band, bandFolderOf, bandRowsOf, type Kept, projectFolderOf } from "./band.ts";
 import type { KeptDocs } from "./documents.ts";
 import type { Homes } from "./picker.ts";
 import { eachLimited, type Entry, isMissing, READS, Store } from "./store.ts";
@@ -104,6 +104,11 @@ function styleOf(theme: Theme) {
   };
 }
 
+// The text of an error.
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // A key that types text in the search field: a printable key of the keyboard protocol of the terminal, or one character
 // that the person sees, with no control character.
 function typedOf(data: string) {
@@ -151,7 +156,7 @@ export default function (pi: ExtensionAPI) {
   const windowState = () => band.windowState((windowTerminal ?? tui?.terminal)?.rows ?? Number.MAX_SAFE_INTEGER);
   // A failure of the store during a work of the person: the full window and the chat show it, and Pi stays.
   const report = (error: unknown) => {
-    band.notice = storeNotice(error instanceof Error ? error.message : String(error));
+    band.notice = storeNotice(messageOf(error));
     uiContext?.ui.notify(band.notice, "error");
     redraw();
   };
@@ -169,7 +174,7 @@ export default function (pi: ExtensionAPI) {
     try {
       await work;
     } catch (error) {
-      fail(toolError(storeError(error instanceof Error ? error.message : String(error))));
+      fail(toolError(storeError(messageOf(error))));
     }
   };
   // The state of the band for the replies of the tools. Pi has no collapse and no survey: the band stays above a dialog.
@@ -504,9 +509,10 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    documentFolder = join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "documents");
+    const project = projectFolderOf(getAgentDir(), ctx.cwd);
+    documentFolder = join(project, "documents");
     // The entries of the list of closed documents are beside the documents, in their own folder.
-    store = new Store(join(getAgentDir(), "sidecar", projectKeyOf(ctx.cwd), "store"));
+    store = new Store(join(project, "store"));
     const sessionFile = ctx.sessionManager.getSessionFile();
     band = new Band(sessionFile ? bandFolderOf(getAgentDir(), ctx.cwd, ctx.sessionManager.getSessionId()) : "");
     const kept = keptBands.get(band.folder);
