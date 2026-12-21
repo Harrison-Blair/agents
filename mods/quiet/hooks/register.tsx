@@ -103,15 +103,21 @@ function relayout($: EngineInterface) {
   if (runs.recompute(stockCalls).length > 0 && quiet) $.ui.invalidate('ui.render')
 }
 
+// The end of a call: it leaves the running line, and its hint is not kept.
+function endCall(id: string): boolean {
+  hints.delete(id)
+  return runs.end(id)
+}
+
 async function readStored($: EngineInterface) {
   const messages = await $.session.messages()
   runs.setStored(itemsOf(messages))
-  for (const id of endedOf(messages)) runs.end(id)
+  for (const id of endedOf(messages)) endCall(id)
 }
 
 // A row reports the end of its call: redraw the first row of its run.
 function noteEnded($: EngineInterface, id: string, call: Pick<ToolGroupCall, 'output' | 'isErrored' | 'isInterrupted'>) {
-  if (hasEnded(call) && runs.end(id)) relayout($)
+  if (hasEnded(call) && endCall(id)) relayout($)
 }
 
 // A new conversation is bound (a start, a resume, a clear): read its rows and redraw.
@@ -244,7 +250,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'ToolProgress', props: { kind: 'background_hint' } }, async ($, e, next) => {
     await ensureLoaded($)
     const id = e.props.tool_use_id
-    if (e.props.hint !== '' && hints.get(id) !== e.props.hint) {
+    if (e.props.hint !== '' && !runs.hasEnded(id) && hints.get(id) !== e.props.hint) {
       hints.set(id, e.props.hint)
       $.ui.invalidate('ui.render')
     }

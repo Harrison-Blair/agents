@@ -429,6 +429,22 @@ test('Q8 R10: a run with only open calls draws its running line alone, in the sp
 
 // ---- Q12: the icon and the run-in-background hint of the running line ----
 
+type Node = { type: string; props?: Record<string, unknown>; children?: unknown }
+// The types of the children of the row Box of the running line, in order: one line, side by side.
+async function runningRowOf(ui: { drawn: () => Promise<unknown> }) {
+  const rows: string[][] = []
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (typeof node !== 'object' || node === null) return
+    const { type, props, children } = node as Node
+    const kids = ([] as unknown[]).concat(children ?? props?.children ?? []).filter(kid => typeof kid === 'object' && kid !== null)
+    if (type === 'Box' && props?.flexDirection === 'row') rows.push(kids.map(kid => (kid as Node).type))
+    kids.forEach(walk)
+  }
+  walk(await ui.drawn())
+  return rows
+}
+
 test('Q12 R2: on the terminal the running line starts with the animated icon of Claude Code', async ($, on) => {
   engine(on, SLEEP)
   await quietOn($)
@@ -436,6 +452,7 @@ test('Q12 R2: on the terminal the running line starts with the animated icon of 
   const icons = await first.findAll({ type: 'Client' })
   expect(icons.map(icon => icon.props)).toEqual([expect.objectContaining({ module: 'hooks/spinner.ts', props: SPINNER.claude })])
   expect(await linesOf(first)).toEqual(['Read 2 files', 'Running 1 command…'])
+  expect(await runningRowOf(first)).toEqual([['Client', 'Text']])
 })
 
 test('Q12 R2: on another surface the running line is its text alone', async ($, on) => {
@@ -467,6 +484,7 @@ test('Q12 R3: a pill that comes after the row moves its hint to the end of the r
   expect(seen.invalidations).toBeGreaterThan(before)
   expect(await linesOf(row)).toEqual(['Read 1 file', 'Running 1 command…', ` ${HINT}`])
   expect((await row.findAll({ type: 'Text' })).map(found => [found.props.color, found.props.dimColor])).toEqual([[undefined, true], ['claude', undefined], [undefined, true]])
+  expect(await runningRowOf(row)).toEqual([['Client', 'Text', 'Text']])
   expect(await shown(hint)).toBe('hidden')
   await row.redraw(group('grp', [['r1', 'Read', { file_path: 'a.ts' }], ['b1', 'Bash', { command: 'sleep 10' }]]).props)
   expect(await linesOf(row)).toEqual(['Read 1 file, ran 1 command'])

@@ -1,6 +1,7 @@
 // Tests for pi/quiet/logic.ts and the shared rules. Run: node --test tests/test_pi_quiet.ts
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -575,8 +576,70 @@ test("Q12 R5a: at the end of the turn every open call ends and the clock stops (
   assert.match(rows.draws("empty").empty!, /Running 1 command…/);
   assert.equal(clock.active, 1);
   tracker.agentEnd();
-  assert.doesNotMatch(rows.draws("empty").empty!, /Running/);
+  // The row of the empty id draws nothing; the command counts once.
+  assert.deepEqual(rows.draws("empty", "b1"), { empty: "none", b1: "Ran 1 command" });
+  rows.render("empty");
+  assert.deepEqual(rows.draws("empty", "b1"), { empty: "none", b1: "Ran 1 command" });
   assert.equal(clock.active, 0);
+});
+
+// The extension itself (pi/quiet/index.ts), with stubs of the Pi packages: CI installs no Pi package.
+const PI_STUBS = new Map([
+  ["@earendil-works/pi-coding-agent", "export const getAgentDir = () => globalThis.quietAgentDir;"],
+  [
+    "@earendil-works/pi-tui",
+    `export class Container { children = []; addChild(child) { this.children.push(child); } }
+    export class Box extends Container {}
+    export class Text { constructor(text) { this.text = text; } setText(text) { this.text = text; } }
+    export const getCapabilities = () => ({ images: false });
+    export const getImageDimensions = () => undefined;
+    export const imageFallback = () => "";`,
+  ],
+]);
+
+test("Q12 R5: in the extension, a tick redraws the running line with the next frame and does not call the stock call renderer again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-quiet-"));
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      const source = PI_STUBS.get(specifier);
+      return source ? { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` } : next(specifier, context);
+    },
+  });
+  try {
+    writeQuiet(dir, true);
+    (globalThis as Record<string, unknown>).quietAgentDir = dir;
+    const { default: register } = await import("../pi/quiet/index.ts?q12-tick");
+    type Renderers = { renderCall: (args: unknown, theme: unknown, context: object) => { text?: string } };
+    let wrap: ((name: string, next: () => object) => Renderers) | undefined;
+    const handlers = new Map<string, (event: unknown, ctx?: unknown) => void>();
+    register({ registerToolRenderer: (fn: typeof wrap) => (wrap = fn), registerCommand: () => undefined, on: (name: string, fn: (event: unknown) => void) => handlers.set(name, fn) } as never);
+    handlers.get("session_start")!({}, { sessionManager: { buildContextEntries: () => entries(user("go"), assistant(call("e1", "edit", { path: "a.ts" }))) } });
+    let stockCalls = 0;
+    const edit = wrap!("edit", () => ({ renderCall: () => (stockCalls += 1, { text: "edit a.ts" }) }));
+    const bash = wrap!("bash", () => ({ renderCall: () => ({ text: "$ sleep 10" }) }));
+    const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text, bg: (_color: string, text: string) => text };
+    // A row of Pi: invalidate draws it again at once, as ToolExecutionComponent does.
+    const row = (renderers: Renderers, toolCallId: string) => {
+      const drawn: string[] = [];
+      const context = { toolCallId, state: {}, expanded: false, outputPad: 1, executionStarted: false, argsComplete: false, isPartial: true, isError: false, showImages: false };
+      const draw = () => void drawn.push(renderers.renderCall({}, theme, { ...context, invalidate: draw }).text ?? "");
+      draw();
+      return drawn;
+    };
+    const editRow = row(edit, "e1");
+    handlers.get("tool_execution_start")!({ toolCallId: "b1", toolName: "bash", args: {} });
+    row(bash, "b1");
+    assert.equal(editRow.at(-1), "Edited 1 file\n⠋ Running 1 command…");
+    const before = stockCalls;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.match(editRow.at(-1)!, /^Edited 1 file\n[⠙⠹⠸] Running 1 command…$/);
+    assert.equal(stockCalls, before);
+    handlers.get("tool_execution_end")!({ toolCallId: "b1" });
+    assert.equal(editRow.at(-1), "Edited 1 file, ran 1 command");
+  } finally {
+    hooks.deregister();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---- The stored choice ----
