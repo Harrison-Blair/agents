@@ -154,7 +154,8 @@ function phrase(harness: Harness, calls: readonly Call[], words: Words): string 
 export const keyOf = (draw: Draw | undefined) => (draw === undefined ? "" : draw.kind === "line" ? `line:${draw.count ?? ""}\n${draw.running ?? ""}` : draw.kind);
 // A call without a row of its own (NO_ROW) is not in a run.
 const hasRow = (harness: Harness, item: Item) => item.kind !== "call" || !NO_ROW[harness].has(item.tool);
-const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
+/** The ids of the calls of the items. */
+export const callIds = (items: readonly Item[]) => new Set(items.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
 
 /**
  * The rows of one conversation in the order of the screen, and what each call draws.

@@ -2,7 +2,7 @@
 // index.ts connects the tracker to the session events and to the tool rows.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.ts";
+import { callIds, type Draw, type Item, keyOf, Runs } from "../../mods/quiet/hooks/rules.ts";
 
 
 // The parts of Pi's messages and entries that the tracker reads.
@@ -44,7 +44,7 @@ export function itemsOfMessage(message: PiMessage): Item[] {
 export function endedOfMessage(message: PiMessage): string[] {
   if (message.role === "toolResult") return message.toolCallId === undefined ? [] : [message.toolCallId];
   if (message.role !== "assistant" || (message.stopReason !== "aborted" && message.stopReason !== "error")) return [];
-  return itemsOfMessage(message).flatMap((item) => (item.kind === "call" ? [item.id] : []));
+  return [...callIds(itemsOfMessage(message))];
 }
 
 /**
@@ -109,7 +109,7 @@ export class Tracker {
     this.streaming = [];
     this.runs.clearPending();
     for (const item of this.committed) if (item.kind === "call") this.runs.end(item.id);
-    const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
+    const ids = callIds(this.committed);
     for (const [id, state] of [...this.owners]) {
       if (!ids.has(id)) this.retire(id, state);
     }
