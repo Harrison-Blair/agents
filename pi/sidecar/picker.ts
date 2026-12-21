@@ -1,8 +1,9 @@
 // The list of closed documents of the Pi view of /sidecar: the search text, the chosen row, and the lines, as the
 // selector of the Claude Code pane draws them. The rules come from the shared library: the documents that are not open
-// (`closedOf`), the rows that the search keeps (`closedRowsOf`), and the scroll to the chosen row (`rowTopOf`,
-// `rowInViewOf`, `ROW_LINES`). It imports no Pi package.
-import { closedOf, closedRowsOf, lastTopOf, ROW_LINES, rowInViewOf, rowStartOf, rowTopOf } from "../../mods/sidecar/hooks/helpers.ts";
+// (`closedOf`), the rows that the search keeps (`closedRowsOf`), the columns (`selectorWidthsOf`), the move of the chosen
+// row (`rowAfter`), and the scroll (`rowTopOf`, `rowInViewOf`, `pageOf`, `lastTopOf`, `ROW_LINES`). It imports no Pi
+// package.
+import { closedOf, closedRowsOf, lastTopOf, pageOf, ROW_LINES, rowAfter, rowInViewOf, rowStartOf, rowTopOf, SELECTOR_COLUMNS, selectorWidthsOf } from "../../mods/sidecar/hooks/helpers.ts";
 import { cutTo } from "../../mods/sidecar/hooks/list.ts";
 import { LABELS } from "../../mods/sidecar/hooks/replies.ts";
 import type { Entry } from "./store.ts";
@@ -12,15 +13,6 @@ export type Homes = { unix: string | undefined; windows: string | undefined };
 
 // The styles of the lines: the measure of Pi, the dim text, and the chosen row.
 export type PickStyle = { widthOf(text: string): number; dim(text: string): string; chosen(text: string): string };
-
-// The columns of a row: the title takes 30% of the width, the date 16 columns, and the path the rest. 2 columns are
-// between two columns.
-const DATE = 16;
-const GAP = 2;
-function columnsOf(width: number) {
-  const title = Math.max(1, Math.floor(width * 0.3));
-  return [title, Math.max(1, width - title - DATE - 2 * GAP), DATE];
-}
 
 // The lines of a text in a column of `width` columns: at most `count` lines, and the last line ends with "…" when the
 // text continues. A line breaks between two characters as the person sees them (graphemes).
@@ -53,8 +45,14 @@ export class Picker {
   entries: Entry[] = [];
   // A move of the chosen row by the keys puts the row in view at the next draw.
   private isRowWanted = false;
-  // The lines in view at the last draw.
-  private viewRows = 0;
+
+  // Each visit to the list starts at its top, with no search text, as in Claude Code.
+  reset() {
+    this.text = "";
+    this.row = 0;
+    this.top = 0;
+    this.isRowWanted = false;
+  }
 
   // The rows that the list shows: each document that is not an open tab, and that the search keeps.
   rows(tabs: { path: string }[], homes: Homes) {
@@ -76,13 +74,25 @@ export class Picker {
 
   // The row before (`by` -1) or after (`by` 1) the chosen row, of `count` rows.
   choose(by: number, count: number) {
-    this.row = Math.max(0, Math.min(count - 1, this.row + by));
+    this.row = rowAfter(this.row, by, count);
     this.isRowWanted = true;
   }
 
-  // A scroll of one page (`by` -1 or 1). The chosen row is then a row that is completely in view.
-  page(by: number) {
-    this.top = Math.max(0, this.top + by * Math.max(1, this.viewRows - ROW_LINES));
+  // A scroll of `by` lines (the wheel), or of `by` pages, of `count` rows in `viewRows` lines. The bounds apply at the
+  // event. The chosen row is then a row that is completely in view.
+  scroll(by: number, isPage: boolean, count: number, viewRows: number) {
+    const last = lastTopOf(rowStartOf(count), viewRows);
+    this.top = Math.max(0, Math.min(last, this.top + (isPage ? by * pageOf(viewRows) : by)));
+    this.row = rowInViewOf(count, this.top, viewRows, this.row);
+    this.isRowWanted = false;
+  }
+
+  // The row at the line `line` of the list in view, or undefined for the field, the header, or no row.
+  rowAt(line: number, count: number) {
+    const at = this.top + line - rowStartOf(0);
+    if (at < 0) return undefined;
+    const row = Math.floor(at / ROW_LINES);
+    return row < count ? row : undefined;
   }
 
   // The lines of the list, `width` columns and `viewRows` lines: the search field, the header and its line, then
@@ -95,18 +105,19 @@ export class Picker {
       const line = pad(" ".repeat(Math.max(0, Math.floor((width - widthOf(cut)) / 2))) + style.dim(cut));
       return Array.from({ length: count }, (_, at) => (at === Math.floor((count - 1) / 2) ? line : " ".repeat(width)));
     };
-    this.viewRows = viewRows;
     if (closedOf(this.entries, tabs).length === 0) return center(LABELS.noDocuments, viewRows);
     const field = pad(cutTo(`${LABELS.search}: ${this.text}▏`, width, widthOf));
     const rows = this.rows(tabs, homes);
     if (rows.length === 0) return [field, ...center(LABELS.noMatch, viewRows - 1)];
-    const widths = columnsOf(width);
-    const cellsLine = (cells: string[]) => cells.map((cell, at) => cell + " ".repeat(Math.max(0, (widths[at] as number) - widthOf(cell)))).join(" ".repeat(GAP));
+    const widths = selectorWidthsOf(width);
+    const gap = " ".repeat(SELECTOR_COLUMNS.gap);
+    const cellsLine = (cells: string[]) => cells.map((cell, at) => cell + " ".repeat(Math.max(0, (widths[at] as number) - widthOf(cell)))).join(gap);
     const header = pad(cutTo(cellsLine(LABELS.columns.map((one, at) => cutTo(one, widths[at] as number, widthOf))), width, widthOf));
-    // The keys keep the chosen row in view. After a page key, the chosen row is a row that is completely in view.
+    // The keys keep the chosen row in view. After a scroll, the chosen row is a row that is completely in view. When a
+    // complete row cannot fit, the first line of the chosen row, with its title, is in view.
     const last = lastTopOf(rowStartOf(rows.length), viewRows);
     this.row = Math.min(this.row, rows.length - 1);
-    if (this.isRowWanted) this.top = rowTopOf(this.top, this.row, viewRows);
+    if (this.isRowWanted) this.top = viewRows < ROW_LINES ? rowStartOf(this.row) : rowTopOf(this.top, this.row, viewRows);
     this.isRowWanted = false;
     this.top = Math.min(this.top, last);
     this.row = rowInViewOf(rows.length, this.top, viewRows, this.row);

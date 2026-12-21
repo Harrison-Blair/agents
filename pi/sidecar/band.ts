@@ -41,6 +41,9 @@ export type Style = {
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
   // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
   widthOf(text: string): number;
+  // Pi accepts the line in `width` columns: the width of the line, and the width of the line that the overlay of Pi puts
+  // over the screen, are `width` at most and agree.
+  fits(line: string, width: number): boolean;
   // The lines of a Markdown document for a width: drawDocument of pi/mermaid-render. Each line is at most the width.
   document(text: string, width: number): string[];
 };
@@ -119,15 +122,47 @@ type Target = { from: number; to: number; press: () => void };
 export type Kept = { view: string; hidden: string[] | null; isExpanded: boolean };
 
 // The band. `folder` is the band folder, or '' when the session has no band folder (no session file).
-// Escape codes for a style or a link, and the characters that join the character before them: marks, variation selectors
-// and the zero-width joiner.
-const MARKS_AFTER_CODES = /((?:\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+)([\p{M}\u200D]+)/gu;
+// Escape codes for a style or a link.
+const CODES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
-// A line with each mark before the escape codes in front of it. Pi measures a full line (`visibleWidth`) with no codes, but
-// it puts an overlay over the screen (`compositeTuiLine`) one run between two codes at a time. So "❤", a code and U+FE0F
-// are 2 columns for the measure and 1 column for the overlay. Pi then pads the line to 1 column too many and exits.
-export function joinedMarks(line: string) {
-  return line.replace(MARKS_AFTER_CODES, "$2$1");
+// A line with no escape codes.
+export function plainOf(line: string) {
+  return line.replace(CODES, "");
+}
+
+// A line with each escape code at a boundary between two graphemes. A code inside a grapheme moves to the end of that
+// grapheme. The text and the order of the codes stay. Pi measures a full line with no codes (`visibleWidth`), but it puts
+// an overlay over the screen (`compositeTuiLine`) one run between two codes at a time. A grapheme in two runs has two
+// widths: for example "#", a code, U+FE0F, a code and U+20E3, or "👩", U+200D, a code and "🔬".
+export function alignedToGraphemes(line: string) {
+  const codes: { at: number; code: string }[] = [];
+  let plain = "";
+  let from = 0;
+  for (const match of line.matchAll(CODES)) {
+    plain += line.slice(from, match.index);
+    codes.push({ at: plain.length, code: match[0] });
+    from = (match.index as number) + match[0].length;
+  }
+  if (codes.length === 0) return line;
+  plain += line.slice(from);
+  let out = "";
+  let next = 0;
+  for (const { segment, index } of GRAPHEMES.segment(plain)) {
+    while (next < codes.length && (codes[next] as { at: number }).at <= index) out += (codes[next++] as { code: string }).code;
+    out += segment;
+    while (next < codes.length && (codes[next] as { at: number }).at < index + segment.length) out += (codes[next++] as { code: string }).code;
+  }
+  while (next < codes.length) out += (codes[next++] as { code: string }).code;
+  return out;
+}
+
+// The line that Pi gets: the line with its codes at grapheme boundaries, when the measure of Pi (`fits`) accepts it.
+// Else the text of the line with no style, cut and padded to `width` columns.
+export function finishedLine(line: string, width: number, style: { widthOf(text: string): number; fits(line: string, width: number): boolean }) {
+  const aligned = alignedToGraphemes(line);
+  if (style.fits(aligned, width)) return aligned;
+  const plain = cutTo(plainOf(aligned), width, style.widthOf);
+  return plain + " ".repeat(Math.max(0, width - style.widthOf(plain)));
 }
 
 export class Band {
@@ -144,8 +179,8 @@ export class Band {
   start: number | null = null;
   // The full window of /sidecar is open: it draws the band, and the band above the prompt draws nothing.
   isInWindow = false;
-  // The list of closed documents ("+") is in view in the full window.
-  isPicking = false;
+  // The person or a call put the list of closed documents ("+") in view in the full window.
+  private wantsPicker = false;
   readonly picker = new Picker();
   // A notice of the full window: it is in the place of the line of the keys until the next key.
   notice = "";
@@ -300,7 +335,8 @@ export class Band {
     this.isTooShort = body < 1;
     this.isDrawn = this.isShown() && body >= 1;
     if (!this.isDrawn) return [];
-    return [this.topLine(this.shownView().index, width, style), ...this.bodyOf(width, body, style), this.bottomOf(width, style)];
+    const lines = [this.topLine(this.shownView().index, width, style), ...this.bodyOf(width, body, style), this.bottomOf(width, style)];
+    return lines.map((line) => finishedLine(line, width, style));
   }
 
   private bottomOf(width: number, style: Style) {
@@ -345,15 +381,45 @@ export class Band {
   // The full window of /sidecar: the band at full height. The top line has a "+" name before the documents: it shows
   // the list of closed documents. With no document and no task list, the list is in view.
 
+  // The list of closed documents is in view: the person or a call put it in view, or no document and no task list is
+  // left. The state of each event gives it, also before the next draw.
+  get isPicking() {
+    return this.wantsPicker || (this.docs.tabs.length === 0 && this.lists.length === 0);
+  }
+
+  set isPicking(isPicking: boolean) {
+    this.wantsPicker = isPicking;
+  }
+
   // The index of the name in view in the top line of the full window: 0 is "+".
   private windowIndex() {
-    if (this.docs.tabs.length === 0 && this.lists.length === 0) this.isPicking = true;
     return this.isPicking ? 0 : this.shownView().index + 1;
   }
 
   // The list of closed documents comes into view.
   pick() {
     this.isPicking = true;
+  }
+
+  // After each event: a new visit to "+" starts the list at its top with no search text, and ends the kept target of a
+  // place, as in Claude Code. It gives true for a new visit: the list then reads the store again.
+  settle(wasPicking: boolean) {
+    if (wasPicking || !this.isInWindow || !this.isPicking) return false;
+    this.picker.reset();
+    this.docs.endTarget();
+    return true;
+  }
+
+  // The rows of the body of the full window in a terminal of `rows` rows: the top line, the bottom line and the line of
+  // the keys take 3 rows.
+  static windowBodyOf(rows: number) {
+    return Math.max(0, rows - 3);
+  }
+
+  // The state of the full window for the replies of the tools, in a terminal of `rows` rows.
+  windowState(rows: number) {
+    const isPicking = this.isPicking;
+    return { isTooShort: Band.windowBodyOf(rows) < 1, isPicking, isListInView: !isPicking && !this.shownView().isDocument };
   }
 
   // The name before (`by` -1) or after (`by` 1) the name in view of the top line of the full window comes into view.
@@ -368,9 +434,9 @@ export class Band {
     else this.pressList((this.lists[next - 1 - plain] as List).path);
   }
 
-  // A scroll of `by` rows in the full window, or of one page (`isPage`).
-  windowScroll(by: number, isPage: boolean) {
-    if (this.isPicking) return isPage ? this.picker.page(by) : undefined;
+  // A scroll of `by` rows in the full window, or of `by` pages (`isPage`), in a terminal of `rows` rows.
+  windowScroll(by: number, isPage: boolean, homes: Homes, rows: number) {
+    if (this.isPicking) return this.picker.scroll(by, isPage, this.picker.rows(this.docs.tabs, homes).length, Band.windowBodyOf(rows));
     const view = this.shownView();
     this.scrollBody(isPage ? by * pageOf(view.isDocument ? this.docs.viewRows() : this.bodyLines) : by);
   }
@@ -420,10 +486,11 @@ export class Band {
       : `←→ tab · ⇧←→ move · ↑↓ PgUp PgDn scroll · x close${this.lists.length > 0 ? " · c completed" : ""} · Esc back`;
     const keyLine = this.notice === "" ? style.dim(cutTo(keys, width, style.widthOf)) : style.color("warning", cutTo(this.notice, width, style.widthOf));
     const top = this.topLine(index, width, style, true);
-    if (body < 1) return [top, keyLine].slice(0, rows);
+    if (body < 1) return [top, keyLine].slice(0, rows).map((line) => finishedLine(line, width, style));
     const drawn = this.isPicking ? this.picker.lines(this.docs.tabs, homes, width, body, style) : this.bodyOf(width, body, style);
     const blank = " ".repeat(width);
-    return [top, ...drawn, ...Array.from({ length: body - drawn.length }, () => blank), this.bottomOf(width, style), keyLine].map(joinedMarks);
+    const lines = [top, ...drawn, ...Array.from({ length: body - drawn.length }, () => blank), this.bottomOf(width, style), keyLine];
+    return lines.map((line) => finishedLine(line, width, style));
   }
 
   // The top line from the cells of `topCellsOf`: the names of the lists, `+n`, the line, the control, and the corners.
@@ -457,13 +524,7 @@ export class Band {
         const path = (docs[cell.at - shift] as { path: string }).path;
         return [text, style.dim, () => this.docs.close(path)];
       }
-      if (cell.kind === "control") {
-        const toggle = () => {
-          this.isExpanded = !this.isExpanded;
-          this.start = null;
-        };
-        return [text, style.dim, toggle];
-      }
+      if (cell.kind === "control") return [text, style.dim, () => this.toggleCompleted()];
       return [text, style.frame];
     });
     const end = pieces.at(-1) as Piece;
