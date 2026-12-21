@@ -66,6 +66,10 @@ class WindowsSetupTests(unittest.TestCase):
         # The manifest of the plugin, with no dependency.
         (self.repo / "plugins/hb/.claude-plugin").mkdir()
         (self.repo / "plugins/hb/.claude-plugin/plugin.json").write_text('{"name": "hb"}\n')
+        # The catalog of the clone, with the plugin hb.
+        (self.repo / ".claude-plugin").mkdir()
+        (self.repo / ".claude-plugin/marketplace.json").write_text(
+            '{"name": "harrison-blair", "plugins": [{"name": "hb", "source": "./plugins/hb"}]}\n')
         self.env = dict(os.environ)
         # Git Bash accepts drive-letter paths with forward slashes and uses HOME
         # for the script's machine-local destinations.
@@ -402,7 +406,8 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertTrue(self.is_junction(link))
         self.assertEqual(link.resolve(), (clone / "plugins/hb/skills/shared-one").resolve())
         self.assert_hook_names(clone)
-        self.assertEqual(len(self.claude_calls()), 1)
+        # The install, then the list of the plugins.
+        self.assertEqual(len(self.claude_calls()), 2)
         self.assertIn("Next steps:", result.stdout)
 
     def run_powershell(self, shell, command, folder=None):
@@ -455,9 +460,12 @@ class WindowsSetupTests(unittest.TestCase):
             self.assertFalse((self.claude / "shared-one").exists())
             self.assertTrue(self.is_junction(self.claude / "machine-shared"))
             self.assertEqual((self.claude / "machine-shared").resolve(), local.resolve())
-        self.assertEqual(len(self.claude_calls()), 2)
+        # Each setup ran one install and asked one time for the plugins.
+        calls = self.claude_calls()
+        self.assertEqual(len(calls), 4)
         self.assertTrue(all(call.startswith("plugin install hb --marketplace ")
-                            for call in self.claude_calls()))
+                            for call in calls[::2]))
+        self.assertEqual(calls[1::2], ["plugin list --json"] * 2)
 
     def test_legacy_junction_migration_preserves_targets(self):
         self.run_setup()
@@ -515,7 +523,7 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertTrue((external / "SKILL.md").is_file())
         self.assertTrue((local / "SKILL.md").is_file())
         self.assertTrue((self.repo / "plugins/hb/skills/shared-one/SKILL.md").is_file())
-        self.assertEqual(self.claude_calls()[1:], [
+        self.assertEqual(self.claude_calls()[2:], [
             "plugin marketplace list --json",
             "plugin uninstall hb@harrison-blair --prune -y",
             "plugin marketplace remove harrison-blair",
