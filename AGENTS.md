@@ -114,6 +114,14 @@ Use a stub `claude` command in each test of `scripts/setup.sh`.
 A test must not run the real `claude` command against the installed configuration.
 The CI job `mods` runs `scripts/setup.sh` with the real `claude` command in a temporary home directory.
 The `mermaid-render` plugin bundles its renderer. Keep renderer downloads out of setup.
+`mods/mermaid-render/hooks/model.ts` holds the parsing and the layout of `mermaid-render`: the fences, the parts, the headings, the table widths, and the colors of a diagram.
+This module imports nothing. `register.tsx` keeps the glue to Claude Code.
+The Pi extension `pi/mermaid-render` gives the features of `mermaid-render` in Pi. `mods/mermaid-render/PARITY.md` lists each feature in the two harnesses, with its test.
+`pi/mermaid-render/document.ts` draws a document for a width with `model.ts`. It imports no Pi package.
+`pi/mermaid-render/index.ts` gives it the measure, the Markdown, and the colors of Pi (`drawDocument`).
+In the chat, Pi draws its own diagrams. `pi/mermaid-render/render.py` draws only a `classDiagram` or a `gitGraph` that Pi cannot fit.
+`tests/test_pi_mermaid_render.ts` tests the extension.
+Change the two harnesses in one pull request, or record the difference and its reason in `mods/mermaid-render/PARITY.md`.
 The `sidecar` plugin draws each document with the component `document` of `mermaid-render`.
 The component `document` also gives each heading level its style.
 The prop `id` of the component `document` starts the key of each part. Give each document in one pane its own `id`.
