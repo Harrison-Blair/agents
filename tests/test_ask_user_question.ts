@@ -70,8 +70,10 @@ function ask(text: string, questions = [single, multi], signal?: AbortSignal, se
     children: [
       { children: [rows("transcript")] }, queue, { children: [] }, above, slot, other, { children: [rows("~", "model")] },
     ],
+    overlay: false,
     getFocusedComponent: () => focus,
     setFocus(component: object | null) { focus = component; },
+    hasOverlay() { return this.overlay; },
   };
   const theme = { fg: (_color, s) => s, style: (s) => s };
   const dialogs: string[] = [];
@@ -187,6 +189,31 @@ test("short windows drop descriptions before choices and keep the prompt and hin
   assert.deepEqual(d.dialogs, [""]);
   d.close();
   await d.result;
+});
+
+test("a component beside the chat with the keys does not hold the question; an overlay does", async () => {
+  // The pane of sidecar has the keys: it is in the layout beside the chat, not in the dock.
+  const pane = {};
+  const d = ask("", [single], undefined, pane);
+  d.slot.children = [d.editor];
+  d.tui.overlay = true;
+  assert.deepEqual(d.render(), []);
+  await setImmediate();
+  assert.deepEqual(d.dialogs, []);
+  d.tui.overlay = false;
+  d.render();
+  await setImmediate();
+  assert.deepEqual(d.dialogs, [""]);
+  assert.notEqual(d.tui.getFocusedComponent(), pane);
+  d.close();
+  await d.result;
+});
+
+test("a draft with the keys beside the chat shows the question at once", async () => {
+  const d = ask("Please ", [single], undefined, {});
+  d.slot.children = [d.editor];
+  assert.match(d.render().join("\n"), /Which layout\?/);
+  assert.deepEqual(d.dialogs, []);
 });
 
 test("a selector already open at arrival keeps input until it closes", async () => {
