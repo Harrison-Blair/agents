@@ -47,11 +47,6 @@ export function endedOfMessage(message: PiMessage): string[] {
   return itemsOfMessage(message).flatMap((item) => (item.kind === "call" ? [item.id] : []));
 }
 
-/** The calls that the entries end. */
-export function endedOfEntries(entries: readonly PiEntry[]): string[] {
-  return entries.flatMap((entry) => (entry.type === "message" && entry.message ? endedOfMessage(entry.message) : []));
-}
-
 /**
  * The entries in the order of the screen after a compaction (session_compact). The model context starts with
  * the summary, but Pi draws the summary below the rows that the compaction keeps.
@@ -104,14 +99,16 @@ export class Tracker {
   }
 
   /**
-   * A session starts, or the branch changes: the rows on the screen are these entries.
-   * Rows of calls that the entries do not hold stop counting.
+   * A session starts, or the branch changes, or a compaction ends: the rows on the screen are these entries.
+   * Rows of calls that the entries do not hold stop counting. Each call of the entries has ended, also one
+   * without its result on this branch: Pi blocks /tree while a batch runs, and compacts only between batches
+   * (a manual compaction aborts the run first).
    */
   reset(entries: readonly PiEntry[]): void {
     this.committed = itemsOfEntries(entries);
     this.streaming = [];
     this.runs.clearPending();
-    for (const id of endedOfEntries(entries)) this.runs.end(id);
+    for (const item of this.committed) if (item.kind === "call") this.runs.end(item.id);
     const ids = new Set(this.committed.flatMap((item) => (item.kind === "call" ? [item.id] : [])));
     for (const [id, state] of [...this.owners]) {
       if (!ids.has(id)) this.retire(id, state);

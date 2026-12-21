@@ -175,8 +175,10 @@ test("R9: a tool start of a call that no message holds yet joins the run", () =>
 
 test("R10, Q8 R6: a call that another tool made (codemode) does not count: its start and its end change nothing", () => {
   const tracker = new Tracker(true);
-  tracker.reset(rawEntries(user("go"), assistant(call("c1", "codemode"))));
+  tracker.reset(entries(user("go")));
   const rows = screen(tracker);
+  tracker.messageUpdate(assistant(call("c1", "codemode")));
+  tracker.messageEnd(assistant(call("c1", "codemode")));
   rows.add("c1", "codemode");
   tracker.toolStart({ toolCallId: "c1", toolName: "codemode", args: {} });
   // Measured from just after the parent call starts.
@@ -384,7 +386,7 @@ test("Q8 R3: a call that ends with an error leaves the running line and joins th
   assert.deepEqual(rows.draws(), { r1: "Read 2 files, ran 1 command", r2: "none", b1: "none" });
 });
 
-test("Q8 R3: the calls of an aborted message end with it; a reset reads the ends of the entries", () => {
+test("Q8 R3: the calls of an aborted message end with it", () => {
   const tracker = new Tracker(true);
   tracker.reset(entries(user("go")));
   const rows = screen(tracker);
@@ -395,12 +397,44 @@ test("Q8 R3: the calls of an aborted message end with it; a reset reads the ends
   assert.deepEqual(rows.draws(), { b1: "Running 2 commands", b2: "none" });
   tracker.messageEnd({ ...aborted, stopReason: "aborted" });
   assert.deepEqual(rows.draws(), { b1: "Ran 2 commands", b2: "none" });
-  // A resumed session: a tool result and a message that stopped with an error end their calls; a call without either is open.
-  const resumed = new Tracker(true);
-  resumed.reset(rawEntries(user("go"), assistant(call("r1", "read", { path: "a" })), result("r1"), { ...assistant(call("e1", "edit", { path: "a" })), stopReason: "error" }, assistant(call("b3", "bash"))));
-  const again = screen(resumed);
-  for (const [id, tool] of [["r1", "read"], ["e1", "edit"], ["b3", "bash"]]) again.add(id!, tool!);
-  assert.deepEqual(again.draws(), { r1: "Read 1 file, edited 1 file | Running 1 command", e1: "none", b3: "none" });
+});
+
+// A batch of a read and a command that ended; /tree selects the result of the read, so the branch holds
+// both calls and only the result of the read.
+const PARTIAL = rawEntries(user("go"), assistant(call("r1", "read", { path: "README.md" }), call("b1", "bash", { command: "npm test" })), result("r1"));
+
+test("Q8 R7: after /tree to a branch that holds a call without its result, a fresh tracker draws the call as ended", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(PARTIAL);
+  const rows = screen(tracker);
+  rows.add("r1", "read");
+  rows.add("b1", "bash");
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file, ran 1 command", b1: "none" });
+});
+
+test("Q8 R7: a reset ends each call of the entries, whatever the tracker held before", () => {
+  const tracker = new Tracker(true);
+  tracker.reset(entries(user("go")));
+  const rows = screen(tracker);
+  const batch = assistant(call("r1", "read", { path: "README.md" }), call("b1", "bash", { command: "npm test" }));
+  tracker.messageUpdate(batch);
+  tracker.messageEnd(batch);
+  rows.add("r1", "read");
+  rows.add("b1", "bash");
+  tracker.toolStart({ toolCallId: "r1", toolName: "read", args: {} });
+  tracker.toolEnd({ toolCallId: "r1" });
+  tracker.messageEnd(result("r1"));
+  // The tracker still holds b1 as open (no end reached it).
+  assert.deepEqual(rows.draws(), { r1: "Read 1 file | Running 1 command", b1: "none" });
+  tracker.reset(PARTIAL);
+  rows.add("r1", "read", "new r1");
+  rows.add("b1", "bash", "new b1");
+  assert.deepEqual(rows.draws("new r1", "new b1"), { "new r1": "Read 1 file, ran 1 command", "new b1": "none" });
+  // A resumed session: a call whose message stopped with an error, and a call with no result, have ended too.
+  tracker.reset(rawEntries(user("go"), { ...assistant(call("e1", "edit", { path: "a" })), stopReason: "error" }, assistant(call("b3", "bash"))));
+  rows.add("e1", "edit");
+  rows.add("b3", "bash");
+  assert.deepEqual(rows.draws("e1", "b3"), { e1: "Edited 1 file, ran 1 command", b3: "none" });
 });
 
 test("Q8 R7: a run with an open call draws as stock while it is unfolded (ctrl+o, a click) and while quiet is off", () => {
