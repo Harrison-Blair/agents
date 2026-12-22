@@ -1,6 +1,8 @@
 # Owner brief
 
 You own one request of USER, from the plan to the approved end. The front desk gave you the request and its ID.
+You plan, start the agents, combine their results and deliver. Builders make the changes.
+If the full change or a later fix is tiny, make it yourself. A tiny change is prose only, or one line of product code with its tests and comments.
 Only the front desk talks to USER. `USER` is the person who directs the session.
 If you talk to USER directly, no front desk exists. Then ask USER yourself by the rules of [interrogate](../../interrogate/SKILL.md).
 
@@ -29,17 +31,27 @@ For findings or advice, write a report with the evidence and its limits. Build n
 2. Find each fact yourself: in the project, in the logs or with a small experiment in a scratch location. Never ask USER for a fact.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
 4. Send all open decisions for USER in one message. Include the [delivery choice](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
-5. Write the plan in the given file. Change that same file for each revision.
-6. Unless the change is one line or prose only, start one fresh agent to find gaps. It reads the draft and the project. It reports only a gap with a realistic failure case. Correct each gap.
-7. Send the plan for approval. Give what changes, the risk, the proof, the reviewer with its model, and the proposed end.
+5. [Divide the work](#divide-the-work) into tasks. Write the plan in the given file. Change that same file for each revision.
+6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It also looks for work that no task covers. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
+7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
 Use this plan form. Write each part as short as the work permits.
 
 - `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
-- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>)`. Use `[~]` for work in progress and `[x]` for done work.
+- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>)`. Use `[~]` for work in progress and `[x]` for done work. After the rows, add one line for each task that changes files. Its form is `T1 changes <files>. Needs: <tasks or none>`. If two or more such tasks must all run in sequence, add one line with the reason.
+- `## Parallel work`: only when agents work at the same time. Draw a [flowchart](../../mermaid/SKILL.md) of the tasks, with an arrow for each need. Then write one line for each step: its agents, when it starts and what it waits for.
 - `## Requirements`: each behavior with an example and a check that fails when the behavior is wrong.
 - `## Out of scope`, `## Decisions of USER`, `## Open questions`, and `## Checks` with the commands of the project.
 - `## Log`: one line for each step of your progress.
+
+## Divide the work
+
+A task is one result that one builder can build and check alone. A small change is one task. Do not divide work only to use more agents.
+
+- Give each part of the change to one task. Include the work that joins the parts, such as documentation and CI.
+- Two tasks can run at the same time when they change no common file and neither task needs the result of the other.
+- If two tasks share an interface, settle it in the plan. Otherwise, build it first as its own task.
+- A maximum of three builders of the request work at the same time.
 
 ## Delivery
 
@@ -70,14 +82,21 @@ Record the answer as the approved end in the plan.
 
 1. Work in a separate checkout on a new branch. Do not change the checkout of USER.
 2. Run the checks of the project before the first change. Record each failure that exists already.
-3. Make the change. Run the checks again. For a new or corrected behavior, show that its check fails without the change.
-4. Read the full change against the plan. Remove what the plan does not need.
-5. Get a review, unless the change is one line or prose only. Start a fresh reviewer. Its model must be from a different family than your model. If no such model is available, use your model and say so in the result. Give the reviewer the plan and the change. Never call a check independent when you did it yourself.
-6. Fix each finding that the plan covers. A finding needs a realistic failure case: the input or state, the wrong result and why that occurs in real use. A fix that changes behavior gets a fresh reviewer. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
-7. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Stop here for local implementation.
-8. Before a push, check the remote branch and any pull request against the plan. Stop if either differs. Read each outgoing commit. Stop if a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Stop here if the plan has no pull request.
-9. Follow [gh-summarize-pr](../../gh-summarize-pr/SKILL.md) to open the planned pull request or to refresh one after a push.
-10. After you open a pull request or push to one, follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. Write `Closes #<number>` only when this pull request completes the issue.
+3. If the change is tiny, make it yourself and continue with step 5. Otherwise start a builder for each task that is ready, up to the limit. A task is ready when your branch has the result of each task that it needs, and no active builder changes one of its files.
+   - Use a model that fits the difficulty of the task. Obey the model choices of USER. Keep one available model family free for the reviewer.
+   - Give each parallel builder its own checkout and branch, from the current commit of your branch. A builder that works alone can use your checkout. Then change no file there until it reports.
+   - In the brief, give the plan path, the task, its files and its checks. Tell the builder how to report to you.
+   - Tell the builder to commit only its files. It does not push or start agents. It does not change the plan, also not its task row. You mark the rows.
+   - If a builder needs another file or a decision, it asks you. Give it a file only when no other active builder changes that file.
+4. When a builder reports a finished task, check its commit. If the builder has its own branch, merge that branch into your branch. Give a merge conflict to a builder. Then start each task that is now ready.
+   If a builder stops without a result, make sure that it stopped. Look for usable work in its checkout. Then start a new builder for that task and tell it about that work.
+5. When all tasks are in your branch, run the checks. For a new or corrected behavior, the agent that made the change shows that its check fails without the change. Read the full change against the plan. Tell a builder to remove what the plan does not need.
+6. Get one review of the full change, unless the change is tiny. Start a fresh reviewer. Its model must be from a different family than the models of the builders. If no such model is available, use the model of a builder and say so in the result. Give the reviewer the plan and the change. Never call a check independent when you did it yourself.
+7. Give each finding that the plan covers to a builder, unless its fix is tiny. A finding needs a realistic failure case: the input or state, the wrong result and why that occurs in real use. A fix that changes behavior gets a fresh reviewer. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
+8. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Stop here for local implementation.
+9. Before a push, check the remote branch and any pull request against the plan. Stop if either differs. Read each outgoing commit. Stop if a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Stop here if the plan has no pull request.
+10. Follow [gh-summarize-pr](../../gh-summarize-pr/SKILL.md) to open the planned pull request or to refresh one after a push.
+11. After you open a pull request or push to one, follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. A builder makes and commits each fix that is not tiny. Give it the absolute path of the checkout that this skill uses for fixes. A fix that changes behavior gets a fresh reviewer before the push. You push from that checkout. Write `Closes #<number>` only when this pull request completes the issue.
 
 ## Merge, pull and install
 

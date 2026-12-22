@@ -78,7 +78,7 @@ Only an explicit approval of USER in this conversation permits a build. An appro
 Before you ask USER to approve a plan, read the current plan file for that request. Show USER the full plan before the question. Repeat these steps for each revised plan.
 
 - If a pane shows the current plan, name the plan in chat.
-- Otherwise, show the full plan in chat with its Markdown path. Include the tasks, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
+- Otherwise, show the full plan in chat with its Markdown path. Include the tasks, the parallel work, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
 
 If the plan opens a pull request or pushes to an open one, explain the extra question before approval.
 Immediately after **Approve**, ask where to stop. Show the applicable choices, commands and effects from the plan.
