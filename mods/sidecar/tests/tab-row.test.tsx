@@ -910,6 +910,28 @@ test('the posts are handled in the order that they came: a slow first move does 
   await ui.unmount()
 })
 
+test('Q3 R2: a press on a tab that waits while close_pane closes the pane does not open the pane again', async ($, on) => {
+  const { ui, seen, paths } = await fourTabs($, on)
+  // The read of the file for the first press is slow.
+  let open = () => {}
+  const held = new Promise<void>(arrive => {
+    seen.duringRead = () => {
+      seen.duringRead = async () => {}
+      return new Promise<void>(resolve => ((open = resolve), arrive()))
+    }
+  })
+  const first = ui.post({ press: 'show', path: paths[0] as string }, { in: 'tab-row' })
+  await held
+  const second = ui.post({ press: 'show', path: paths[1] as string }, { in: 'tab-row' })
+  await ui.drawn()
+  await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'close', action: 'close_pane' } as never)
+  const opens = seen.opens.length
+  open()
+  await Promise.all([first, second])
+  expect([seen.opens.slice(opens), seen.pane?.isPlaced === true]).toEqual([[], false])
+  await ui.unmount()
+})
+
 test('in the full window, Right then Enter in two posts: Enter shows the tab that Right chose, also when Right is slow', async ($, on) => {
   const hold = holdRead(on)
   const files: Record<string, string> = {}

@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { rowAfter } from './helpers'
-import { drawn, FIELD_MS, keys, PANE, readChoices, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
+import { drawn, FIELD_MS, keys, PANE, readChoices, readDismissed, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
 import { choose, close, isSelectorInView, moveTab, openDocked, pick, putInView, select, shownRows } from './actions'
 
 // The keyboard focus of the pane: the place of the keys, the mark, and the presses that give the pane the keyboard.
@@ -47,8 +47,9 @@ export async function endPress($: EngineInterface, isMarkWanted: boolean) {
 // so that the arrows scroll the document and the keys reach the tab row. Claude Code refuses it while
 // the person has text in the prompt or a dialog is open. A pane in the full window has the keyboard.
 // A pane with no ring takes the keyboard, and the ring moves onto the tab row before, during, or after the press work.
+// A press can wait for the work of the press before it: a pane that closed during that wait stays closed.
 export async function takeKeys($: EngineInterface) {
-  if (!drawn.isDocked) return
+  if (!drawn.isDocked || (await readDismissed($))) return
   keys.isClickTaking = keys.ring === ''
   await openDocked($, true)
 }
