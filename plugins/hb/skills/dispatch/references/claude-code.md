@@ -5,7 +5,7 @@ Read this file only in Claude Code. If the session instructions require a differ
 - Start each owner as a background subagent with the Agent tool. Use the ID as its name.
 - An owner sends its message with SendMessage to `main`, or as the result at the end of its turn. Send the answer to that same agent with SendMessage, so it keeps its context.
 - A subagent cannot open a question dialog. Only the front desk uses `AskUserQuestion`.
-- When an owner cannot start a reviewer or a gap finder, start that agent for it. Give the owner the report.
+- When an owner cannot start a builder, a reviewer or a gap finder, start that agent for it. Give each parallel builder its own Git worktree. Give the owner the report.
 - When `sidecar:tasks` is available, load it. Its rules decide each list in the band. Keep the backlog in the band, in the list file `0-dispatch.md` in the band folder. Its first line is `# Dispatch`. The band shows its lists in the sequence of the file names, so this list comes first.
   - Each request is one row: `- [~] <ID> <short name>: <state> :: <owner> (<model>)`. Put the words of USER on the next line, after 4 spaces and `> `. The band does not show that line.
   - Use `[ ]` for a request that starts later, `[x]` for a request that is done or stopped, and `[~]` for each other state.
