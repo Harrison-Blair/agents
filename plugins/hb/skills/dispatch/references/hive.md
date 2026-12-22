@@ -27,7 +27,7 @@ Wait for approval before the build starts. Combine the change in the worktree th
 When a parallel builder reports, run `git merge BRANCH-TASK` in your worktree. A builder that worked in your worktree has no branch to merge.
 If you start a task again, use a new branch name, such as `fix/menu-focus-t2-2`. Hive refuses `--base` for a branch that exists.
 For a CI fix, run `hive agent spawn --directory PATH` with the checkout that `gh-fix-ci` uses for fixes.
-If the front desk starts a builder instead, give it the name of your branch. For a builder that works alone, it uses `--branch BRANCH` without `--base`. For a parallel builder, also give it the full commit of your branch for `--base`.
+If the front desk starts a builder instead, give it the values for the command. A builder that works alone, also for a CI fix, gets `--directory PATH` with the absolute path of its checkout. A parallel builder gets `--branch BRANCH-TASK` and `--base` with the full commit of your branch.
 
 ## Reviewers and gap finders
 
