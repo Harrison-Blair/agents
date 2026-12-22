@@ -30,7 +30,7 @@ test('Q12 R2: the icon starts one timer and shows the next frame of Claude Code 
   expect(timers.map(timer => timer.ms)).toEqual([120])
   timers[0]!.fn()
   expect(draw().props.children).toBe('✢ ')
-  for (let index = 0; index < 9; index += 1) timers[0]!.fn()
+  for (let index = 0; index < 7; index += 1) timers[0]!.fn()
   expect(draw().props.children).toBe('· ')
   expect(timers.length).toBe(1)
 })
@@ -40,4 +40,9 @@ test('Q12 R2: with reduced motion the icon stays still', () => {
   expect(draw().props.children).toBe('✻ ')
   timers[0]?.fn()
   expect(draw().props.children).toBe('✻ ')
+})
+
+test('no frame is an emoji: Windows draws an emoji as a color box, two columns wide', () => {
+  const glyphs = [...SPINNER.claude.frames, SPINNER.claude.still, ...SPINNER.pi.frames]
+  expect(glyphs.filter(glyph => /\p{Emoji}/u.test(glyph))).toEqual([])
 })
