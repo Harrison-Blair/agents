@@ -377,8 +377,8 @@ export default function (pi: ExtensionAPI) {
             const screen = seen.isTooShort ? null : screenNote(docs.screen(), "pane");
             return reply(listReply(docs.tabs, docs.shown, { where: "pane", paneNote: windowNote({ ...seen, isPicking: false }, "pane"), isPicking: seen.isPicking, screen }));
           }
-          if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
           if (band.isDismissed) return reply(listReply(docs.tabs, docs.shown, { where: "pane", paneNote: paneNote(), isPicking: false, screen: null }));
+          if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
           // The person sees no document with no screen, with a hidden band, or with no room for the band.
           const isSeen = state.isInteractive && !state.isHidden && !state.isTooShort;
           return reply(listReply(docs.tabs, docs.shown, { where: "band", band: state, screen: isSeen ? screenNote(docs.screen(), "band") : null }));
@@ -413,7 +413,7 @@ export default function (pi: ExtensionAPI) {
           if (wrong) {
             docs.view(input.path, undefined);
             keepDocs();
-            fail(toolError(viewChangedError(wrong, input.path)));
+            fail(toolError(viewChangedError(wrong, input.path, band.isDismissed)));
           }
           const at = docs.view(input.path, place);
           keepDocs();
@@ -433,8 +433,8 @@ export default function (pi: ExtensionAPI) {
           return reply(openWindowReply(windowState()));
         default:
           if (band.isSplit()) dismissPane();
-          if (band.isDismissed && docs.tabs.length > 0) return reply(CLOSE_PANE_REPLY);
-          if (split || band.isDismissed) {
+          if (band.isDismissed) return reply(docs.tabs.length > 0 ? CLOSE_PANE_REPLY : windowClosedReply("", false, "pane"));
+          if (split) {
             closeSplit();
             keepDocs();
             return reply(windowClosedReply(bandNote(bandState()), docs.tabs.length > 0, "pane"));

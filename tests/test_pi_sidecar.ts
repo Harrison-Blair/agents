@@ -3013,6 +3013,27 @@ test("Q3 R6: with the pane closed and the band hidden, close_pane does not speak
   assertListOnly(band.lines());
 });
 
+test("Q3 R6: with the pane closed, a view whose place changed during the call does not say that the tab is in view", async () => {
+  const band = await notesAndTasks();
+  await closeByTool(band);
+  const view = band.prepare("sidecar_tabs", { action: "view", path: NOTES_DOC, heading: "Checks" });
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES.replace("## Checks", "## Costs") };
+  const done = await view.run();
+  assert.equal(done.isError, true);
+  assert.match(done.text, /The file changed during the call\.$/);
+  assertListOnly(band.lines());
+});
+
+test("Q3 R6: after a close of a pane with no tab, close_pane and list promise no document, also with no room for the band", async () => {
+  const band = await start({ fullscreen: true, columns: 120, rows: 5, cwd: `/home/u/project-${++projects}` });
+  await band.command("", "sidecar");
+  band.frame();
+  assert.equal((await closeByTool(band)).text, "The pane is closed. No tab is open.");
+  band.lines();
+  assert.equal((await band.call("sidecar_tabs", { action: "list" })).text, "The pane is closed. No tab is open.");
+  assert.equal((await closeByTool(band)).text, "The pane is closed. No tab is open.");
+});
+
 test("Q3 R7: /tree between a branch whose pane was closed and a branch that shows the documents in the band", async () => {
   const data = { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC };
   const entry = (more: object) => ({ type: "custom", customType: "sidecar-docs", data: { ...data, ...more } });

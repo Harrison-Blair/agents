@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { BAND, DIR, FOLDER, NOTES, PLAN, START, TRANSCRIPT, command, labelsOf, normal, pane, press, resumable, show, standIn } from './helpers'
 import { planParts } from '../hooks/list'
 import { band as bandMoves, readDocs, readShown, target } from '../hooks/state'
-import { close, openPane, openTab, select } from '../hooks/actions'
+import { close, openPane, openTab, restore, select } from '../hooks/actions'
 import { bandDocuments, endBandTarget } from '../hooks/inband'
 import { piecesOf } from '../hooks/pane'
 import { bandNote } from '../hooks/replies'
@@ -1059,10 +1059,11 @@ test('Q3 R1, R5: the X of the docked pane leaves the band with no document; Esca
 
 // /resume in a running session binds a conversation with its own kept values, and neither opens nor closes the pane. The
 // kit binds no conversation: the test calls the hook of the mod with the stand-in for `$`, and the load gives the value.
-for (const [name, isOpen, before, after, tabs] of [
-  ['Q3 R4: /resume with an open pane to a conversation whose pane was closed: the documents are in the band when the pane has no room', true, false, true, 1],
-  ['Q3 R7: /resume after a close to a conversation whose pane was not closed: the band shows no document', false, true, false, 0],
-  ['Q3 R7: /resume with no close to a conversation whose pane was not closed: the band shows the documents', false, false, false, 1],
+// Both conversations kept their pane open. `opens`: the opens of the pane at the next restart of the resumed conversation.
+for (const [name, isOpen, before, after, tabs, opens] of [
+  ['Q3 R4: /resume with an open pane to a conversation whose pane was closed: the documents are in the band when the pane has no room', true, false, true, 1, 1],
+  ['Q3 R7: /resume after a close to a conversation whose pane was not closed: the band shows no document, and a restart opens no pane', false, true, false, 0, 0],
+  ['Q3 R7: /resume with no close to a conversation whose pane was not closed: the band shows the documents', false, false, false, 1, 1],
 ] as const) {
   test(name, async () => {
     const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
@@ -1071,13 +1072,23 @@ for (const [name, isOpen, before, after, tabs] of [
       return { catch: () => {} }
     }) as never, {} as never)
     const engine = standInEngine({ [GUIDE]: GUIDE_TEXT })
-    if (isOpen) (engine.$ as unknown as { ui: { panes: () => Promise<unknown[]> } }).ui.panes = async () => [{ id: 'sidecar', ...WAITING }]
+    const { ui } = engine.$ as unknown as { ui: Record<string, unknown> }
+    if (isOpen) ui.panes = async () => [{ id: 'sidecar', ...WAITING }]
     await showIn(engine, GUIDE, 'Guide', GUIDE_TEXT)
     engine.store.set('dismissed', before)
     await hooks['session.load']?.(engine.$, {}, async () => {
       engine.store.set('dismissed', after)
+      engine.store.set('open', true)
       return {}
     })
     expect((await bandDocuments(engine.$, ABOVE as never)).tabs.length).toBe(tabs)
+    let count = 0
+    ui.open = async () => {
+      count += 1
+      return { isPlaced: true }
+    }
+    ui.toast = () => {}
+    await restore(engine.$)
+    expect(count).toBe(opens)
   })
 }

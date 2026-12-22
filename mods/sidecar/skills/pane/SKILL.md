@@ -94,7 +94,7 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 - Below 110 columns and in regular mode, the band above the prompt shows the documents, except after such a close. The documents are tabs in the top line, before the task lists.
 - Below 110 columns and in regular mode, `/sidecar` opens the full window over the screen. It is the band at full height. Escape closes the full window.
 - The "+" name before the documents in the pane and in the full window shows the list of closed documents.
-- `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code. The replies are the same, except the reply of `list` and of the pane actions.
+- `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code. The replies are the same, except the reply of `list`, the replies of the pane actions, and the note of a closed pane in the replies of `move` and `view`.
 - `open_pane` opens the pane. When the pane has no room, it opens the full window. `close_pane` closes the pane or the full window. The replies say what the pane or the full window shows.
 - Put a new document in the document folder that the system prompt gives.
 - A place puts the target heading at the first row of the document. The top line of the band stays above it.

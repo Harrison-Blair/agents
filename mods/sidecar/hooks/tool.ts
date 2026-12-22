@@ -7,7 +7,7 @@ import {
   viewReply, listReply,
 } from './replies'
 import type { BandState, Input } from './replies'
-import { changeTarget, drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, tops, updateDocs } from './state'
+import { changeTarget, drawn, keys, PANE, partRows, readDismissed, readDocs, readPicking, readShown, readTexts, tops, updateDocs } from './state'
 import { changeList } from './store'
 import { close, dismiss, isInBand, moveTab, openPane, paneEntryOf, putInView, select } from './actions'
 import { placeNow } from './focus'
@@ -86,7 +86,7 @@ async function viewByTool($: EngineInterface, input: Input, band: () => Promise<
   const wrong = placeIn(input) ? placeError(text, input) : ''
   if (wrong) {
     changeTarget({ kind: 'end' })
-    return { deny: viewChangedError(wrong, path) }
+    return { deny: viewChangedError(wrong, path, await readDismissed($)) }
   }
   const at = keepTarget(path, text, placeIn(input))
   if (await isInBand($)) return viewReply(path, at, await band(), '')

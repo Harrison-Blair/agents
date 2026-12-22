@@ -56,7 +56,7 @@ const same = (tabs: Doc[]) => ({ tabs, view: tabs.at(-1)?.path ?? '' })
 // What the replies say after a close of the pane beside the chat, in each harness.
 const CLOSED = [
   ['claude', 'Claude Code', 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'],
-  ['pi', 'Pi', 'The pane is closed. The action `open_pane` opens it.'],
+  ['pi', 'Pi', 'The pane is closed.'],
 ] as const
 
 const HEADINGS_OF_NOTES = 'The headings of the document: "Notes", "Checks", "Later".'

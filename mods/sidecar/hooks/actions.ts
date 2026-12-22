@@ -237,7 +237,8 @@ export async function restore($: EngineInterface) {
   if (list.length === 0) return
   putInView($, await readShown($))
   const notice = (text: string) => $.ui.toast(text, { place: 'bar', key: 'restore', timeoutMs: 10000 })
-  if (!(await readOpen($))) return notice(restoreNotice(list.length, false))
+  // A /resume after a close of the pane can bind a conversation that kept its pane open: the pane stays closed.
+  if ((await readDismissed($)) || !(await readOpen($))) return notice(restoreNotice(list.length, false))
   const opened = await openDocked($)
   if (!opened.isPlaced) notice(restoreNotice(list.length, true))
 }

@@ -345,21 +345,24 @@ test('review 4-5: a text that a restore reads ends the target: an undo of the ch
   await ui.unmount()
 })
 
-test('review 4-6: a heading that the file loses between the check and the read of view gives the place error', async ($, on) => {
-  const old = `${FOLDER}/old.md`
-  const files: Record<string, string> = { [NOTES]: GUIDE, [old]: 'Old.' }
-  const seen = engine(on, files)
-  // The first read of the call checks the place. A different program changes the heading before the second read.
-  let reads = -1
-  seen.duringRead = async () => {
-    if (reads >= 0 && seen.reads.at(-1) === NOTES && ++reads === 2) files[NOTES] = GUIDE.replace('## Checks', '## Costs')
-  }
-  await show($, NOTES, 'Guide')
-  await show($, old, 'Old')
-  reads = 0
-  const viewed = await tabsCall($, { action: 'view', path: NOTES, heading: 'Checks' })
-  expect([viewed.result, viewed.deny?.endsWith(`The file changed during the call. The tab ${NOTES} is in view.`), viewed.deny?.includes('Checks')]).toEqual([undefined, true, true])
-})
+for (const isClosed of [false, true]) {
+  test(`review 4-6: a heading that the file loses between the check and the read of view gives the place error${isClosed ? ', and with the pane closed no tab in view' : ''}`, async ($, on) => {
+    const old = `${FOLDER}/old.md`
+    const files: Record<string, string> = { [NOTES]: GUIDE, [old]: 'Old.' }
+    const seen = engine(on, files)
+    // The first read of the call checks the place. A different program changes the heading before the second read.
+    let reads = -1
+    seen.duringRead = async () => {
+      if (reads >= 0 && seen.reads.at(-1) === NOTES && ++reads === 2) files[NOTES] = GUIDE.replace('## Checks', '## Costs')
+    }
+    await show($, NOTES, 'Guide')
+    await show($, old, 'Old')
+    if (isClosed) await tabsCall($, { action: 'close_pane' })
+    reads = 0
+    const viewed = await tabsCall($, { action: 'view', path: NOTES, heading: 'Checks' })
+    expect([viewed.result, viewed.deny?.endsWith(`The file changed during the call.${isClosed ? '' : ` The tab ${NOTES} is in view.`}`), viewed.deny?.includes('Checks')]).toEqual([undefined, true, true])
+  })
+}
 
 test('R27, C43: a show with no place for an open tab keeps the position', async ($, on) => {
   const { ui } = await guide($, on)
