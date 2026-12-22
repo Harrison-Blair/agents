@@ -1510,7 +1510,7 @@ test("the descriptions of the tools in Pi give the facts of Pi: the pane beside 
   assert.match(tabs, /^- `rename`, `path`, `title`: give the tab a new title\. The list of closed documents shows it too\.$/m);
   assert.match(tabs, /^`move` and `view` do not open a closed pane\.$/m);
   assert.match(tabs, /^- `open_pane`: open the pane beside the chat in fullscreen mode from 110 columns, else the full window of `\/sidecar`\. They show the tabs and the list of closed documents\.$/m);
-  assert.match(tabs, /^- `close_pane`: close the pane or the full window\. The band above the prompt shows the documents\. The tabs stay\.$/m);
+  assert.match(tabs, /^- `close_pane`: close the pane or the full window\. After a close of the full window, the band above the prompt shows the documents\. The tabs stay\.$/m);
 });
 
 // The review fixes 2 of PR 4.
@@ -2864,7 +2864,7 @@ test("R1: /sidecar at 120 columns in fullscreen mode puts the transcript and the
   assert.match(pane.render(60)[0] ?? "", /^╭─ \+ ── Notes ✕ ─+╮$/);
   await band.command("", "sidecar");
   assert.equal(band.tui.layoutRoot, band.tree);
-  assert.deepEqual(band.kept(), { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC });
+  assert.deepEqual(band.kept(), { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC, dismissed: true });
 });
 
 test("R2: the wheel over the pane scrolls the document; at the end and for a short document, the pane takes the wheel and moves nothing", async () => {
@@ -2906,7 +2906,7 @@ test("R3: sidecar_show opens the pane at 120 columns in fullscreen mode; at 100 
   }
 });
 
-test("R4: while the pane shows the documents, the band shows only the task lists; after the close of the pane, the documents are back in the band", async () => {
+test("R4: while the pane shows the documents, the band shows only the task lists", async () => {
   piFiles = DOCS;
   const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS } });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
@@ -2914,8 +2914,138 @@ test("R4: while the pane shows the documents, the band shows only the task lists
   assert.doesNotMatch(band.lines()[0] ?? "", /Notes/);
   assert.match(band.lines()[1] ?? "", /● Draw the task list/);
   assert.doesNotMatch(splitParts(band).pane.render(60)[0] ?? "", /Tasks/);
-  await band.call("sidecar_tabs", { action: "close_pane" });
-  assert.match(band.lines()[0] ?? "", /^╭─ Notes ✕ ── Tasks 1\/3 ─/);
+});
+
+// A close of the pane beside the chat (Q3): it only closes the pane, and the band does not take the documents.
+
+// The band shows the task list of TASKS and no document: its top line and its body.
+function assertListOnly(lines: string[]) {
+  assert.match(lines[0] ?? "", /^╭─ Tasks 1\/3 ─/);
+  assert.doesNotMatch(lines[0] ?? "", /Notes/);
+  assert.match(lines[1] ?? "", /● Draw the task list/);
+}
+// The band shows the document "Notes" beside the tab of the task list.
+function assertNotes(lines: string[]) {
+  assert.match(lines[0] ?? "", /^╭─ Notes ✕ ── Tasks 1\/3 ─/);
+  assert.doesNotMatch(lines.join("\n"), /Draw the task list/);
+}
+const closeByTool = (band: Awaited<ReturnType<typeof start>>) => band.call("sidecar_tabs", { action: "close_pane" });
+const closeByCommand = (band: Awaited<ReturnType<typeof start>>) => band.command("", "sidecar");
+async function notesAndTasks(options: Options = {}) {
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES };
+  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS }, ...options });
+  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
+  return band;
+}
+
+for (const [name, close] of [["close_pane", closeByTool], ["/sidecar", closeByCommand]] as const) {
+  test(`Q3 R1, R2, R7: after a close of the pane by ${name}, the band draws the task list and no document, also below 110 columns and after a resume`, async () => {
+    const band = await notesAndTasks();
+    band.frame();
+    await close(band);
+    assert.equal(band.tui.layoutRoot, band.tree);
+    assertListOnly(band.lines());
+    // The keys and the wheel of the band move the task list, not the document.
+    band.key("alt+[");
+    band.wheel(1);
+    assertListOnly(band.lines());
+    band.tui.terminal.columns = 100;
+    assertListOnly(band.redraw(100));
+    for (const columns of [120, 100]) {
+      const resumed = await start({ fullscreen: true, columns, files: { "tasks.md": TASKS }, entries: band.branch });
+      assertListOnly(resumed.lines());
+      assert.equal(resumed.tui.layoutRoot, resumed.tree);
+    }
+    // With no task list, there is no band.
+    const alone = await notesAndTasks({ files: {} });
+    await close(alone);
+    assert.deepEqual(alone.lines(), []);
+  });
+}
+
+test("Q3 R3: /sidecar, open_pane and sidecar_show after a close open the pane, and the documents are in the band below 110 columns", async () => {
+  for (const open of [closeByCommand, (band: Awaited<ReturnType<typeof start>>) => band.call("sidecar_tabs", { action: "open_pane" }), (band: Awaited<ReturnType<typeof start>>) => band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" })]) {
+    const band = await notesAndTasks();
+    await closeByTool(band);
+    await open(band);
+    assert.notEqual(band.tui.layoutRoot, band.tree);
+    assert.equal((band.kept() as { dismissed?: boolean }).dismissed, undefined);
+    band.tui.terminal.columns = 100;
+    assertNotes(band.redraw(100));
+  }
+});
+
+test("Q3 R3: below 110 columns after a close, sidecar_show puts the documents in the band", async () => {
+  const band = await notesAndTasks();
+  await closeByTool(band);
+  band.tui.terminal.columns = 100;
+  assert.equal((await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" })).text, 'The band above the prompt shows "Notes".');
+  assertNotes(band.redraw(100));
+});
+
+test("Q3 R4: a close of a pane that waits for a wider terminal keeps the documents in the band, and the reply says so", async () => {
+  const band = await notesAndTasks();
+  band.tui.terminal.columns = 100;
+  assert.equal((await closeByTool(band)).text, "The pane is closed. The band above the prompt shows the documents. The tabs stay.");
+  assertNotes(band.redraw(100));
+});
+
+test("Q3 R3, R5: below 110 columns after a close, /sidecar opens the full window with the document; Escape gives the band the documents, also after a resume", async () => {
+  const band = await notesAndTasks();
+  await closeByTool(band);
+  band.tui.terminal.columns = 100;
+  await band.command("", "sidecar");
+  assert.match(band.window.lines(100)[0] ?? "", /Notes ✕/);
+  band.window.key("escape");
+  assertNotes(band.redraw(100));
+  const resumed = await start({ fullscreen: true, columns: 100, files: { "tasks.md": TASKS }, entries: band.branch });
+  assertNotes(resumed.lines());
+});
+
+test("Q3 R6: with the pane closed and the band hidden, close_pane does not speak about the band; view and move do not open the pane", async () => {
+  const band = await notesAndTasks();
+  await closeByTool(band);
+  await band.command();
+  assert.equal((await closeByTool(band)).text, "The pane is closed. The tabs stay.");
+  await band.command();
+  await band.call("sidecar_tabs", { action: "view", path: NOTES_DOC });
+  await band.call("sidecar_tabs", { action: "move", path: NOTES_DOC, position: 1 });
+  assertListOnly(band.lines());
+});
+
+test("Q3 R6: with the pane closed, a view whose place changed during the call does not say that the tab is in view", async () => {
+  const band = await notesAndTasks();
+  await closeByTool(band);
+  const view = band.prepare("sidecar_tabs", { action: "view", path: NOTES_DOC, heading: "Checks" });
+  piFiles = { ...DOCS, [NOTES_DOC]: LONG_NOTES.replace("## Checks", "## Costs") };
+  const done = await view.run();
+  assert.equal(done.isError, true);
+  assert.match(done.text, /The file changed during the call\.$/);
+  assertListOnly(band.lines());
+});
+
+test("Q3 R6: after a close of a pane with no tab, close_pane and list promise no document, also with no room for the band", async () => {
+  const band = await start({ fullscreen: true, columns: 120, rows: 5, cwd: `/home/u/project-${++projects}` });
+  await band.command("", "sidecar");
+  band.frame();
+  assert.equal((await closeByTool(band)).text, "The pane is closed. No tab is open.");
+  band.lines();
+  assert.equal((await band.call("sidecar_tabs", { action: "list" })).text, "The pane is closed. No tab is open.");
+  assert.equal((await closeByTool(band)).text, "The pane is closed. No tab is open.");
+});
+
+test("Q3 R7: /tree between a branch whose pane was closed and a branch that shows the documents in the band", async () => {
+  const data = { tabs: [{ path: NOTES_DOC, title: "Notes" }], shown: NOTES_DOC };
+  const entry = (more: object) => ({ type: "custom", customType: "sidecar-docs", data: { ...data, ...more } });
+  piFiles = DOCS;
+  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS }, entries: [entry({ dismissed: true })] });
+  assertListOnly(band.lines());
+  band.branch.push(entry({}));
+  await band.emit("session_tree");
+  assertNotes(band.lines());
+  band.branch.push(entry({ dismissed: true }));
+  await band.emit("session_tree");
+  assertListOnly(band.lines());
 });
 
 test("R5: below 110 columns the documents go back to the band and the replies say so; at 120 columns the pane is back", async () => {
@@ -3252,18 +3382,17 @@ test("F7: a /reload below 110 columns keeps the pane open: at 120 columns the pa
   assert.equal((reloaded.kept() as { pane?: boolean }).pane, true);
 });
 
-test("F9: a press on a task list in the band before the pane opens does not cover the document after the pane closes", async () => {
+test("F9: a press on a task list in the band before the pane opens does not cover the document when the documents come back to the band", async () => {
   piFiles = DOCS;
-  const band = await start({ fullscreen: true, columns: 120, files: { "tasks.md": TASKS } });
+  const band = await start({ fullscreen: true, columns: 100, files: { "tasks.md": TASKS } });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
-  await band.command("", "sidecar");
   band.press("Tasks");
   assert.match(band.lines()[1] ?? "", /Draw the task list/);
+  band.tui.terminal.columns = 120;
   await band.command("", "sidecar");
   band.frame();
-  await band.command("", "sidecar");
-  assert.match(band.lines()[0] ?? "", /^╭─ Notes ✕ ── Tasks 1\/3 ─/);
-  assert.doesNotMatch(band.lines().join("\n"), /Draw the task list/);
+  band.tui.terminal.columns = 100;
+  assertNotes(band.lines());
 });
 
 test("F10: in the pane, the close of a different tab keeps the view of the tab in view; in the band it goes to the top", async () => {

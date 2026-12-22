@@ -116,8 +116,8 @@ async function closeInBand($: EngineInterface, path: string) {
   putInView($, await readShown($))
 }
 
-// The documents that the band shows: none while the pane has its seat. Each draw of the band keeps the id of the band and
-// whether the terminal has the fullscreen layout.
+// The documents that the band shows: none while the pane has its seat, and none after a close of the pane beside the chat.
+// Each draw of the band keeps the id of the band and whether the terminal has the fullscreen layout.
 export async function bandDocuments($: EngineInterface, e: RenderInput<'AbovePrompt'>, draw = startBandDraw()) {
   band.id = e.requestId
   if (e.viewport?.isFullscreen !== undefined) screen.isFullscreen = e.viewport.isFullscreen

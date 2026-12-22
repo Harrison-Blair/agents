@@ -5,6 +5,8 @@ import type { Tab } from '../types/index.d.ts'
 import { FOLDER, pane, show, engine, topOf, labelsOf, pressAt, press, scroll, START, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, rowsWithKeys, fourTabs, titleX, docsOf } from './helpers'
 
 const TABS = 'mcp__sidecar__tabs'
+// The note of a closed pane.
+const CLOSED = 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'
 
 // The model calls the tool `tabs`.
 function tabsCall($: Engine, input: Record<string, unknown>) {
@@ -48,14 +50,13 @@ test('list gives the tabs in the order of the row, the tab in view, and whether 
   ].join('\n'))
   const ui = await $.ui.mount(pane(100))
   await press(ui, 'pick')
-  // R7: with the pane closed, the band shows the documents. The band has no selector.
+  // With the pane closed, the person sees no document and no selector, also after a visit to "+".
   await tabsCall($, { action: 'close_pane' })
   expect((await tabsCall($, { action: 'list' })).result).toBe([
-    'The band above the prompt shows the documents. The open tabs, in the order of the band:',
+    `${CLOSED} The open tabs, in the order of the row:`,
     `1. "Doc 0", ${paths[0]}`,
     `2. "Doc 1", ${paths[1]}`,
-    `3. "Doc 2", ${paths[2]} (in view)`,
-    'The band does not say which part of the document is on the screen.',
+    `3. "Doc 2", ${paths[2]}`,
   ].join('\n'))
   for (const path of paths) await tabsCall($, { action: 'close', path })
   expect((await tabsCall($, { action: 'list' })).result).toBe('The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person. No tab is open.')
@@ -201,8 +202,7 @@ test('view shows the document of a tab and slides the row to it; with the keys i
   await ring($, 'keys-tabs')
   await tabsCall($, { action: 'close_pane' })
   const opens = seen.opens.length
-  // With no person (no session start), the band note says that no person sees the session.
-  expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is the tab that the band shows. No person sees this session: it has no screen.`)
+  expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is the tab that the pane shows. ${CLOSED}`)
   expect([await row(), await inView(ui), await markedOf(ui)]).toEqual([['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'], ['Doc 1'], ['Doc 1']])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Text 1.')
   // The tool opens no closed pane.
@@ -377,9 +377,9 @@ test('R6, R7: with the pane moved above the prompt, list, view, and move say tha
   await docked.drawn()
   expect((await tabsCall($, { action: 'move', path: paths[0], position: 1 })).result).toBe(`The tab ${paths[0]} is at position 1.`)
   expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is in view.`)
-  // A closed pane: the band shows the documents.
+  // A closed pane: the band does not show the documents.
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${CLOSED} The open tabs, in the order of the row:`)
   await docked.unmount()
 })
 
@@ -427,10 +427,9 @@ for (const [state, note] of PANE_NOTES) {
   })
 }
 
-// R1, R7: while the pane has no seat (closed, waiting for room, moved above the prompt of a narrow fullscreen terminal),
-// the band shows the documents, and the replies say so. A show by Claude opens a closed pane: on a wide terminal Claude
-// Code docks it.
-for (const state of ['closed', 'waiting', 'above the prompt'] as const) {
+// R1, R7: while the pane has no seat (waiting for room, moved above the prompt of a narrow fullscreen terminal), the band
+// shows the documents, and the replies say so.
+for (const state of ['waiting', 'above the prompt'] as const) {
   test(`with the pane ${state}, list, view, and show say that the band shows the documents`, async ($, on) => {
     const files = docsOf(3)
     const seen = engine(on, files)
@@ -439,12 +438,10 @@ for (const state of ['closed', 'waiting', 'above the prompt'] as const) {
     for (const path of paths.slice(0, 2)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
     const ui = await $.ui.mount(state === 'above the prompt' ? { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const : pane(100))
     await ui.drawn()
-    if (state === 'closed') await tabsCall($, { action: 'close_pane' })
     if (state === 'waiting') seen.pane = { isPlaced: false, isShown: false }
     expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
     expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The band above the prompt shows the tab ${paths[0]}.`)
-    const shown = (await show($, paths[2] as string, 'Doc 2')).result
-    expect(shown).toBe(state === 'closed' ? 'The display area shows "Doc 2".' : 'The band above the prompt shows "Doc 2".')
+    expect((await show($, paths[2] as string, 'Doc 2')).result).toBe('The band above the prompt shows "Doc 2".')
     await ui.unmount()
   })
 }

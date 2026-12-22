@@ -16,8 +16,7 @@ for (const c of CASES.filter(one => one.harness !== 'pi')) {
     const paneNow = () => (!seen.pane ? 'closed' : seen.pane.isPlaced ? 'open' : 'waiting')
     await $.session.start(START)
     for (const doc of c.before) expect((await show($, doc.path, doc.title)).deny).toBeUndefined()
-    // The person closed the pane: Claude Code takes it off the list of the panes.
-    if (c.paneBefore === 'closed') seen.pane = undefined
+    if (c.paneBefore === 'closed') await $.tool.run({ tool: TOOLS.tabs, tool_use_id: 'close', action: 'close_pane' } as never)
     if (c.paneBefore) expect(paneNow()).toBe(c.paneBefore)
     const done = (await $.tool.run({ tool: TOOLS[c.call.tool], tool_use_id: 'call', ...c.call.input } as never)) as { result?: string; deny?: string }
     expect(done.deny === undefined ? { result: done.result } : { error: done.deny }).toEqual(c.reply)

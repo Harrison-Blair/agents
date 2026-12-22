@@ -50,7 +50,7 @@ export const PI_FACTS: HarnessFacts = {
   pane: [
     '`move` and `view` do not open a closed pane.',
     '- `open_pane`: open the pane beside the chat in fullscreen mode from 110 columns, else the full window of `/sidecar`. They show the tabs and the list of closed documents.',
-    '- `close_pane`: close the pane or the full window. The band above the prompt shows the documents. The tabs stay.',
+    '- `close_pane`: close the pane or the full window. After a close of the full window, the band above the prompt shows the documents. The tabs stay.',
   ],
 }
 
@@ -316,9 +316,10 @@ export function viewGoneReply(path: string) {
   return `The tab ${path} closed during the call: it is not in view. Call the action \`list\` for the open tabs.`
 }
 
-// The file of the tab changed during the call of `view`, and the place is wrong for the new text.
-export function viewChangedError(wrong: string, path: string) {
-  return `${wrong} The file changed during the call. The tab ${path} is in view.`
+// The file of the tab changed during the call of `view`, and the place is wrong for the new text. After a close of the pane
+// beside the chat (`isDismissed`), the person sees no document.
+export function viewChangedError(wrong: string, path: string, isDismissed: boolean) {
+  return `${wrong} The file changed during the call.${isDismissed ? '' : ` The tab ${path} is in view.`}`
 }
 
 // The reply of `view` in the band (`band` is its state) or in the pane (`band` undefined, `note` the note of the pane).
@@ -338,6 +339,10 @@ export function openPaneReply(paneNote: string) {
 }
 
 export const CLOSE_PANE_REPLY = 'The pane is closed. The tabs stay.'
+
+// The note of a closed pane in Pi, after a close of the pane beside the chat: the band does not show the documents. The
+// description of `open_pane` says what it opens: that depends on the terminal.
+export const PI_PANE_CLOSED = 'The pane is closed.'
 
 // The full window of /sidecar in Pi takes the place of the pane while it is open. `open_pane` opens it and `close_pane`
 // closes it.
@@ -366,8 +371,9 @@ export function windowViewReply(path: string, at: string, window: WindowState) {
   return note === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the full window shows${at}. ${note}`
 }
 
-// The reply of `close_pane` in Pi: the full window or the pane (`where`) is closed, and the band above the prompt shows
-// the documents again. `bandNote` is the note of the band.
+// The reply of `close_pane` in Pi: the full window, or a pane that waited for a wider terminal (`where`), is closed, and
+// the band above the prompt shows the documents. `bandNote` is the note of the band. A close of the pane beside the chat
+// gives CLOSE_PANE_REPLY, or with no tab this reply with no note of the band.
 export function windowClosedReply(bandNote: string, hasTabs: boolean, where: 'full window' | 'pane' = 'full window') {
   const band = bandNote || (hasTabs ? 'The band above the prompt shows the documents.' : 'No tab is open.')
   const closed = where === 'pane' ? 'The pane is closed.' : 'The full window of `/sidecar` is closed.'
@@ -403,7 +409,7 @@ export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; is
 //   part of the document is on the screen.
 // - `none`: no tab is open and no person sees the session.
 // - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note. `screen`
-//   of the pane is null when the pane has no room for the document (Pi).
+//   of the pane is null when the pane is closed or has no room for the document (Pi).
 // `screen` of the band: undefined when the harness does not measure the band (Claude Code), null when the person cannot see
 // the document now (no screen, a hidden band, no room), else the part of the document on the screen.
 export type ListPlace =

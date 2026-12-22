@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { BAND, DIR, FOLDER, NOTES, PLAN, START, TRANSCRIPT, command, labelsOf, normal, pane, press, resumable, show, standIn } from './helpers'
 import { planParts } from '../hooks/list'
 import { band as bandMoves, readDocs, readShown, target } from '../hooks/state'
-import { close, openTab, select } from '../hooks/actions'
+import { close, openPane, openTab, restore, select } from '../hooks/actions'
 import { bandDocuments, endBandTarget } from '../hooks/inband'
 import { piecesOf } from '../hooks/pane'
 import { bandNote } from '../hooks/replies'
@@ -956,3 +956,139 @@ test('review 5-1: a press on a task list during the read of view: the reply says
   open()
   expect(await viewed).toBe(`The tab ${GUIDE} is the document tab of the band. ${bandNote({ isInteractive: true, isHidden: false, isCollapsed: false, hasSurvey: false, isTooShort: false, isListInView: true })}`)
 })
+
+// A close of the pane beside the chat (Q3): it only closes the pane, and the band does not take the documents.
+
+const LIST_ONLY = [['Tasks 0/1'], ['Tasks 0/1'], []]
+const seenIn = async (ui: Band) => [await namesOf(ui), await inViewOf(ui), await textsOf(ui)]
+const WAITING = { isPlaced: false, isShown: false }
+
+test('Q3 R1, R2, R7: after close_pane the band draws the task list and no document, also on a narrow terminal and after a resume', async ($, on) => {
+  const { seen } = engine(on, { [PLAN]: 'The plan.', [LIST]: TASKS }, true)
+  resumable(on)
+  await $.session.start(START)
+  await show($, PLAN, 'Plan')
+  expect((await tabsCall($, { action: 'close_pane' })).result).toBe('The pane is closed. The tabs stay.')
+  for (const columns of [115, 83]) {
+    const ui = await $.ui.mount(band(15, columns))
+    expect(await seenIn(ui)).toEqual(LIST_ONLY)
+    expect((await ui.findAll({ type: 'Text' })).some(one => one.text === 'Draw the band')).toBe(true)
+    await ui.unmount()
+  }
+  const opens = seen.opens.length
+  await $.session.start(START)
+  const again = await $.ui.mount(band(15, 83))
+  expect([await seenIn(again), seen.opens.length]).toEqual([LIST_ONLY, opens])
+  await again.unmount()
+})
+
+for (const [name, open] of [
+  ['/sidecar', ($: Engine) => $.command.run(command(120))],
+  ['open_pane', ($: Engine) => tabsCall($, { action: 'open_pane' })],
+  ['show', ($: Engine) => show($, PLAN, 'Plan')],
+] as [string, ($: Engine) => Promise<unknown>][]) {
+  test(`Q3 R3: ${name} after a close opens the pane, and the documents are in the band again when the pane has no room`, async ($, on) => {
+    const { seen } = engine(on, { [PLAN]: 'The plan.', [LIST]: TASKS }, true)
+    await $.session.start(START)
+    await show($, PLAN, 'Plan')
+    await tabsCall($, { action: 'close_pane' })
+    await open($)
+    expect(seen.pane).toEqual({ isPlaced: true, isShown: true })
+    seen.pane = WAITING
+    const ui = await $.ui.mount(band(15, 83))
+    expect(await seenIn(ui)).toEqual([['Plan', 'Tasks 0/1'], ['Plan'], ['The plan.']])
+    await ui.unmount()
+  })
+}
+
+test('Q3 R4: a pane that was docked, then a narrow terminal, then close_pane: the band keeps the documents, before and after the mod seats the pane again', async ($, on) => {
+  const { seen, clock } = engine(on, { [PLAN]: 'The plan.' })
+  await $.session.start(START)
+  for (const isSeated of [false, true]) {
+    await show($, PLAN, 'Plan')
+    seen.pane = { isPlaced: true, isShown: true }
+    const docked = await $.ui.mount(pane(50))
+    await docked.drawn()
+    await docked.unmount()
+    const above = await $.ui.mount(inline(true))
+    await above.drawn()
+    if (isSeated) {
+      await above.unmount()
+      await clock.settle()
+      expect(seen.pane).toEqual(WAITING)
+    }
+    await tabsCall($, { action: 'close_pane' })
+    if (!isSeated) await above.unmount()
+    const ui = await $.ui.mount(band(15, 83))
+    expect(await textsOf(ui)).toEqual(['The plan.'])
+    await ui.unmount()
+  }
+})
+
+test('Q3 R5: on the main screen a close of the pane above the prompt puts the documents in the band', async ($, on) => {
+  engine(on, { [PLAN]: 'The plan.' }, true)
+  await $.session.start(START)
+  const ui = await $.ui.mount(band(15, 115, {}, false))
+  await ui.drawn()
+  await show($, PLAN, 'Plan')
+  await tabsCall($, { action: 'open_pane' })
+  await tabsCall($, { action: 'close_pane' })
+  await ui.redraw()
+  expect(await textsOf(ui)).toEqual(['The plan.'])
+  await ui.unmount()
+})
+
+// The test kit raises no close by the person: the test calls the hook of the mod with the stand-in for `$`.
+test('Q3 R1, R5: the X of the docked pane leaves the band with no document; Escape in the full window gives the band the documents', async () => {
+  const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+  register(((event: string, ...rest: unknown[]) => {
+    hooks[event] ??= rest.at(-1) as never
+    return { catch: () => {} }
+  }) as never, {} as never)
+  for (const [isFull, tabs] of [[false, []], [true, [{ path: GUIDE, title: 'Guide' }]]] as const) {
+    const engine = standInEngine({ [GUIDE]: GUIDE_TEXT })
+    const { ui } = engine.$ as unknown as { ui: { panes: () => Promise<unknown[]> } }
+    await showIn(engine, GUIDE, 'Guide', GUIDE_TEXT)
+    await openPane(engine.$, isFull)
+    ui.panes = async () => [{ id: 'sidecar', isPlaced: true, isShown: true }]
+    await hooks['ui.close']?.(engine.$, { id: 'sidecar', origin: { kind: 'person' } }, () => ({}))
+    ui.panes = async () => []
+    expect((await bandDocuments(engine.$, ABOVE as never)).tabs).toEqual(tabs)
+  }
+})
+
+// /resume in a running session binds a conversation with its own kept values, and neither opens nor closes the pane. The
+// kit binds no conversation: the test calls the hook of the mod with the stand-in for `$`, and the load gives the value.
+// Both conversations kept their pane open. `opens`: the opens of the pane at the next restart of the resumed conversation.
+for (const [name, isOpen, before, after, tabs, opens] of [
+  ['Q3 R4: /resume with an open pane to a conversation whose pane was closed: the documents are in the band when the pane has no room', true, false, true, 1, 1],
+  ['Q3 R7: /resume after a close to a conversation whose pane was not closed: the band shows no document, and a restart opens no pane', false, true, false, 0, 0],
+  ['Q3 R7: /resume with no close to a conversation whose pane was not closed: the band shows the documents', false, false, false, 1, 1],
+] as const) {
+  test(name, async () => {
+    const hooks: Record<string, (...all: unknown[]) => Promise<unknown>> = {}
+    register(((event: string, ...rest: unknown[]) => {
+      hooks[event] ??= rest.at(-1) as never
+      return { catch: () => {} }
+    }) as never, {} as never)
+    const engine = standInEngine({ [GUIDE]: GUIDE_TEXT })
+    const { ui } = engine.$ as unknown as { ui: Record<string, unknown> }
+    if (isOpen) ui.panes = async () => [{ id: 'sidecar', ...WAITING }]
+    await showIn(engine, GUIDE, 'Guide', GUIDE_TEXT)
+    engine.store.set('dismissed', before)
+    await hooks['session.load']?.(engine.$, {}, async () => {
+      engine.store.set('dismissed', after)
+      engine.store.set('open', true)
+      return {}
+    })
+    expect((await bandDocuments(engine.$, ABOVE as never)).tabs.length).toBe(tabs)
+    let count = 0
+    ui.open = async () => {
+      count += 1
+      return { isPlaced: true }
+    }
+    ui.toast = () => {}
+    await restore(engine.$)
+    expect(count).toBe(opens)
+  })
+}

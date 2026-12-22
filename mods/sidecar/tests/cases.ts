@@ -16,8 +16,8 @@ export type Case = {
   files: Record<string, string>
   // The tabs before the call: one call of `show` for each, in this order. The last one is in view.
   before: Doc[]
-  // The state of the pane before the call, when the case needs it: `closed` (the person closed the pane after the calls
-  // of `show`) or `open`.
+  // The state of the pane before the call, when the case needs it: `closed` (a close of the pane after the calls of
+  // `show`) or `open`.
   paneBefore?: 'closed' | 'open'
   // The call: the tool and its input.
   call: { tool: 'show' | 'tabs'; input: Record<string, unknown> }
@@ -52,6 +52,12 @@ const other = { path: OTHER, title: 'Other' }
 
 // The tabs after a call that changes nothing.
 const same = (tabs: Doc[]) => ({ tabs, view: tabs.at(-1)?.path ?? '' })
+
+// What the replies say after a close of the pane beside the chat, in each harness.
+const CLOSED = [
+  ['claude', 'Claude Code', 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'],
+  ['pi', 'Pi', 'The pane is closed.'],
+] as const
 
 const HEADINGS_OF_NOTES = 'The headings of the document: "Notes", "Checks", "Later".'
 const LINE_RANGE = 'sidecar: give `line` as a whole number from 1 to 11, a line of the document.'
@@ -311,8 +317,8 @@ export const CASES: Case[] = [
     after: { tabs: [notes, other], view: NOTES },
   },
   {
-    name: 'close_pane closes the pane and keeps the tabs (Claude Code)',
-    where: 'pane', harness: 'claude', files: FILES, before: [notes], paneBefore: 'open',
+    name: 'close_pane closes the pane and keeps the tabs',
+    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
     call: { tool: 'tabs', input: { action: 'close_pane' } },
     reply: { result: 'The pane is closed. The tabs stay.' },
     after: { ...same([notes]), pane: 'closed' },
@@ -331,12 +337,35 @@ export const CASES: Case[] = [
     reply: { result: 'The pane is open.' },
     after: { ...same([notes]), pane: 'open' },
   },
+  // A closed pane: no reply says that the band shows the documents, and `list` gives no tab in view.
+  ...CLOSED.flatMap(([harness, name, note]): Case[] => [
+    {
+      name: `list with a closed pane gives the tabs and no tab in view (${name})`,
+      where: 'pane', harness, files: FILES, before: [notes, other], paneBefore: 'closed',
+      call: { tool: 'tabs', input: { action: 'list' } },
+      reply: { result: [`${note} The open tabs, in the order of the row:`, `1. "Notes", ${NOTES}`, `2. "Other", ${OTHER}`].join('\n') },
+      after: { ...same([notes, other]), pane: 'closed' },
+    },
+    {
+      name: `view with a closed pane says that the pane is closed (${name})`,
+      where: 'pane', harness, files: FILES, before: [notes, other], paneBefore: 'closed',
+      call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Later' } },
+      reply: { result: `The tab ${NOTES} is the tab that the pane shows at the heading "Later". ${note}` },
+      after: { tabs: [notes, other], view: NOTES, pane: 'closed' },
+    },
+    {
+      name: `move with a closed pane says that the pane is closed (${name})`,
+      where: 'pane', harness, files: FILES, before: [notes, other], paneBefore: 'closed',
+      call: { tool: 'tabs', input: { action: 'move', path: OTHER, position: 1 } },
+      reply: { result: `The tab ${OTHER} is at position 1. ${note}` },
+      after: { tabs: [other, notes], view: OTHER, pane: 'closed' },
+    },
+  ]),
   {
-    // Pi has no seat for the pane: the band above the prompt shows the documents after the close.
-    name: 'close_pane closes the pane and says that the band shows the documents (Pi)',
-    where: 'pane', harness: 'pi', files: FILES, before: [notes], paneBefore: 'open',
+    name: 'close_pane on a closed pane gives the same reply',
+    where: 'pane', files: FILES, before: [notes], paneBefore: 'closed',
     call: { tool: 'tabs', input: { action: 'close_pane' } },
-    reply: { result: 'The pane is closed. The band above the prompt shows the documents. The tabs stay.' },
+    reply: { result: 'The pane is closed. The tabs stay.' },
     after: { ...same([notes]), pane: 'closed' },
   },
   {

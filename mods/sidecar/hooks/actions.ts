@@ -3,8 +3,8 @@ import type { Tab } from '../types/index.d.ts'
 import { closedIn, closedRowsOf, isTabShape, isTargetOf, lastIn, movedIn, restoredIn, targetTopOf } from './helpers'
 import { goneNotice, restoreNotice, storeNotice } from './replies'
 import {
-  band, changeTarget, drawn, PANE, partRows, readChoices, readDocs, readOpen, readPicking, readShown, readTexts, search, SELECTOR, target, TITLE, tops,
-  updateChoices, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
+  band, changeTarget, drawn, PANE, partRows, readChoices, readDismissed, readDocs, readOpen, readPicking, readShown, readTexts, screen, search, SELECTOR, target,
+  TITLE, tops, updateChoices, updateDismissed, updateDocs, updateOpen, updatePicking, updateShown, updateTexts,
 } from './state'
 import { changeList, isMissing, listChoices, remember } from './store'
 
@@ -14,6 +14,7 @@ import { changeList, isMissing, listChoices, remember } from './store'
 // With `focus`, the open asks for the keyboard.
 export function openDocked($: EngineInterface, focus?: true) {
   drawn.isAsked = false
+  drawn.isForDock = true
   return $.ui.open({ id: PANE, title: TITLE, backgroundColor: 'transparent', ...(focus ? { focus } : {}) })
 }
 
@@ -100,12 +101,13 @@ export async function shownRows($: EngineInterface) {
 // While the pane has its seat and a tab is in view, and while the band draws a document, the mod reads the file of the tab
 // in view each second, so that a change by a different program shows. A band that shows a task list, that /band hid, or
 // that the documents do not use reads no file. The seat of the pane is the fact: the kept value `open` does not last
-// over /clear, and on the main screen a show does not set it.
+// over /clear, and on the main screen a show does not set it. After a close of the pane beside the chat, no document is on
+// the screen: the mod reads no file.
 export async function readInView($: EngineInterface) {
   if (await isInBand($)) {
     if (!band.isDrawn) return
   }
-  else if (await isSelectorInView($)) return
+  else if ((await readDismissed($)) || (await isSelectorInView($))) return
   await rereadDocument($, await readShown($))
 }
 
@@ -114,13 +116,26 @@ export async function paneEntryOf($: EngineInterface) {
   return (await $.ui.panes()).find(one => one.id === PANE)
 }
 
-// The documents show in the band above the prompt while the pane has no seat: the pane is closed, it waits for room, or
+// The documents show in the band above the prompt while the pane has no seat: it waits for room, the full window closed, or
 // Claude Code moved it above the prompt of a narrow fullscreen terminal (the mod then seats it again). A pane behind the
-// pane of another mod has its seat.
+// pane of another mod has its seat. After a close of the pane beside the chat (`dismiss`), the band does not take them.
 export async function isInBand($: EngineInterface) {
-  if ((await readDocs($)).length === 0) return false
+  if ((await readDocs($)).length === 0 || (await readDismissed($))) return false
   const entry = await paneEntryOf($)
   return !entry || !entry.isPlaced || drawn.isInline
+}
+
+// Keep whether a close of the pane beside the chat keeps the documents out of the band. A show, /sidecar and `open_pane`
+// end it. `update` writes also a value that does not change.
+export async function keepDismissed($: EngineInterface, isDismissed: boolean) {
+  if ((await readDismissed($)) !== isDismissed) await updateDismissed($, () => isDismissed)
+}
+
+// The person or `close_pane` closes the pane: call this before the close. Only a pane that is in the dock counts. A close of
+// the full window, of a pane that waits for room, and of a pane above the prompt gives the documents to the band.
+export async function dismiss($: EngineInterface) {
+  const isDocked = (await paneEntryOf($))?.isPlaced === true && drawn.isForDock && !drawn.isInline && screen.isFullscreen !== false
+  if (isDocked) await keepDismissed($, true)
 }
 
 // Claude Code moves a docked pane above the prompt when the terminal gets too narrow for the dock. The mod closes it and
@@ -222,7 +237,8 @@ export async function restore($: EngineInterface) {
   if (list.length === 0) return
   putInView($, await readShown($))
   const notice = (text: string) => $.ui.toast(text, { place: 'bar', key: 'restore', timeoutMs: 10000 })
-  if (!(await readOpen($))) return notice(restoreNotice(list.length, false))
+  // A /resume after a close of the pane can bind a conversation that kept its pane open: the pane stays closed.
+  if ((await readDismissed($)) || !(await readOpen($))) return notice(restoreNotice(list.length, false))
   const opened = await openDocked($)
   if (!opened.isPlaced) notice(restoreNotice(list.length, true))
 }
@@ -236,11 +252,13 @@ export async function openPane($: EngineInterface, isFull: boolean) {
     await rereadDocument($, await readShown($))
     putInView($, await readShown($))
   }
+  if (isFull) drawn.isForDock = false
   const opened = isFull
     ? await $.ui.open({ id: PANE, title: TITLE, placement: 'full', closeOnEscape: true })
     : await openDocked($)
   drawn.isAsked = true
   await updateOpen($, () => true)
+  await keepDismissed($, false)
   return opened
 }
 
