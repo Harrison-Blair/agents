@@ -95,10 +95,10 @@ In Pi, quiet mode does not hide images. Pi draws the images of a tool result, su
 You can stop with findings or advice.
 
 Start `dispatch` to give requests in any sequence. It is a front desk: it records each request and gives it to its own agent at once. The mode stays on until you stop it.
-That agent plans the request and waits for your approval. Then it gives the build to other agents and takes the work to the end that you approve. It makes only a change of one line or of prose alone itself.
+That agent plans the request and waits for your approval. Then it gives the build to other agents and takes the work to the end that you approve. It makes only a tiny change itself: prose alone, or one line of code with its tests.
 On large work, up to three agents can build independent parts at the same time. The plan shows the split in a flowchart. The front desk does no project work. It brings you only questions, blockers, and results.
 
-A change of one line or of prose alone needs no separate reviewer. Each other change gets a reviewer from a different model family.
+A tiny change needs no separate reviewer. Each other change gets a reviewer from a different model family.
 A merge, a pull of your local default branch, and an installation each need your word.
 
 Sidecar opens plans and related documents even without either skill. Research, explanations, and questions of any length stay in the conversation unless you ask for the pane.

@@ -24,7 +24,8 @@ Wait for approval before the build starts. Combine the change in the worktree th
 - **One builder at a time.** Run `hive agent spawn` from your worktree without `--branch` or `--directory`. The builder works in your worktree.
 - **Parallel builders.** Commit your work first. Then run `hive agent spawn --branch BRANCH-TASK --base HEAD` from your worktree for each builder. Replace `BRANCH` with your branch and `TASK` with the task ID, such as `fix/menu-focus-t2`. Hive makes a worktree for each branch.
 
-When a builder reports, run `git merge BRANCH-TASK` in your worktree.
+When a parallel builder reports, run `git merge BRANCH-TASK` in your worktree. A builder that worked in your worktree has no branch to merge.
+If you start a task again, use a new branch name, such as `fix/menu-focus-t2-2`. Hive refuses `--base` for a branch that exists.
 If the front desk starts a parallel builder instead, give it the full commit of your branch for `--base`.
 
 ## Reviewers and gap finders
