@@ -144,6 +144,7 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `store.ts`: the list of the documents of the project in the store of the mod.
 - `actions.ts`: the tab actions, and the move of the view to the kept target.
   It also holds the rule of the place: the documents show in the band while the pane has no seat (`isInBand`).
+  A close of the pane beside the chat by the person or by `close_pane` keeps them out of the band (`dismiss`).
 - `focus.ts`: the keyboard focus of the pane.
 - `tool.ts`: the tools `show` and `tabs`: the glue between Claude Code and `replies.ts`, the check of a place, and the headings on the screen.
 - `pane.tsx`: the drawing of the pane, the plan table, one ruler for each heading section, and the posts of its `Client` elements.
@@ -194,7 +195,9 @@ So `band.tsx` imports no module of the document pane other than `table.tsx`. `ta
 When the pane takes the documents, the band forgets that press. The document in view is in view again when the documents come back to the band.
 The module of the show handler imports the count of the tasks of a plan from `./list`.
 The band part of `sidecar` only reads files: the list files and the plans that they name. It does not write or delete a file.
-While the pane has no seat, the band also shows the documents of the tool `show`. A document and the task lists are tabs of one top line.
+While the pane has no seat, the band also shows the documents of the tool `show`.
+After a close of the pane beside the chat, the band does not show them until `/sidecar`, `open_pane` or a new `show`.
+In Pi, `isDismissed` of `band.ts` holds that close. A document and the task lists are tabs of one top line.
 Claude Code scrolls the band. The mod does not move a document in the band itself.
 The skill `tasks` of `sidecar` is in `mods/sidecar/skills/tasks/SKILL.md`. It gives the agent the rules of the band.
 The skill has the name `tasks`, not `band`. Claude Code refuses a command of a mod that has the name of a skill of the same mod. The test kit does not show that refusal.

@@ -194,6 +194,9 @@ export class Band {
   // Whether the pane beside the chat shows the documents now: then the window is the pane. The pane shows the documents
   // and "+", and the band above the prompt shows only the task lists. index.ts gives the rule.
   isSplit: () => boolean = () => false;
+  // The person or `close_pane` closed the pane beside the chat: the band shows only the task lists until a show, /sidecar or
+  // `open_pane`. index.ts sets it and keeps it in the session.
+  isDismissed = false;
   // The person or a call put the list of closed documents ("+") in view in the full window.
   private wantsPicker = false;
   readonly picker = new Picker();
@@ -227,9 +230,9 @@ export class Band {
     return this.hidden === null && (this.lists.length > 0 || this.bandDocs().length > 0);
   }
 
-  // The documents of the band above the prompt: none while the pane shows them.
+  // The documents of the band above the prompt: none while the pane shows them, and none after a close of that pane.
   private bandDocs() {
-    return this.isSplit() ? [] : this.docs.tabs;
+    return this.isSplit() || this.isDismissed ? [] : this.docs.tabs;
   }
 
   // The task lists of the window: the pane has none.
@@ -265,12 +268,10 @@ export class Band {
     return isText || JSON.stringify([this.lists, this.view, this.hidden]) !== before;
   }
 
-  // What a surface shows: the document in view, else the list in view. `index` is the name in view in the top line. While
-  // the pane shows the documents, the band shows only the lists and the pane only the documents: no list covers them.
+  // What a surface shows: the document in view, else the list in view, of the documents and the lists of that surface.
+  // `index` is the name in view in the top line. The pane has no lists, so no list covers its document.
   private shownView(where: Where) {
-    const { shown, covered } = this.docs;
-    if (!this.isSplit()) return bandViewOf(this.docs.tabs, shown, this.lists, this.view, covered);
-    return where === "band" ? bandViewOf([], "", this.lists, this.view, false) : bandViewOf(this.docs.tabs, shown, [], "", false);
+    return bandViewOf(this.docsOf(where), this.docs.shown, this.listsOf(where), this.view, this.docs.covered);
   }
 
   // The index of the list in view.

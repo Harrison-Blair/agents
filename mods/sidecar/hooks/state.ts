@@ -14,11 +14,13 @@ export const PANE = 'sidecar'
 export const TITLE = 'Sidecar'
 
 // The documents that this conversation showed, one tab each, the path of the one in view,
-// and whether the pane is open. Claude Code keeps these three with the conversation,
+// whether the pane is open, and whether the person or `close_pane` closed it while it was beside the chat: then the band
+// does not take the documents. Claude Code keeps these four with the conversation,
 // so a continue or a resume brings them back. Each write of them gives `lasts`.
 const docs = atom({ plugin: 'sidecar', key: 'docs' } as const, [], { shape: 'docs-2' })
 const shown = atom({ plugin: 'sidecar', key: 'shown' } as const, '')
 const isOpen = atom({ plugin: 'sidecar', key: 'open' } as const, false)
+const isDismissed = atom({ plugin: 'sidecar', key: 'dismissed' } as const, false)
 // The text of each document, by path. One kept value holds at most 100,000 characters,
 // the size of one document, so the mod reads the text from the files again after a restart.
 const texts = atom({ plugin: 'sidecar', key: 'texts' } as const, {}, { shape: 'texts-1' })
@@ -27,7 +29,7 @@ const texts = atom({ plugin: 'sidecar', key: 'texts' } as const, {}, { shape: 't
 const picking = atom({ plugin: 'sidecar', key: 'picking' } as const, false)
 const choices = atom({ plugin: 'sidecar', key: 'choices' } as const, [], { shape: 'choices-1' })
 
-// A write of the tabs, of the tab in view, or of whether the pane is open is kept with the conversation (`lasts`).
+// A write of the tabs, of the tab in view, of whether the pane is open, or of its close is kept with the conversation (`lasts`).
 export function readDocs($: EngineInterface) {
   return read($, docs)
 }
@@ -45,6 +47,12 @@ export function readOpen($: EngineInterface) {
 }
 export function updateOpen($: EngineInterface, change: (isOpen: boolean) => boolean) {
   return update($, isOpen, change, { lasts: 'transcript' })
+}
+export function readDismissed($: EngineInterface) {
+  return read($, isDismissed)
+}
+export function updateDismissed($: EngineInterface, change: (isDismissed: boolean) => boolean) {
+  return update($, isDismissed, change, { lasts: 'transcript' })
 }
 export function readTexts($: EngineInterface) {
   return read($, texts)
@@ -92,6 +100,8 @@ export const drawn = {
   // Whether the last open of the pane was asked for: /sidecar or the action `open_pane`. On the main screen only an open
   // that was asked for keeps its seat above the prompt.
   isAsked: false,
+  // Whether the last open of the pane asked for the dock, and not for the full window.
+  isForDock: false,
   // Whether the last draw of the pane was above the prompt of the main screen, with an open that nobody asked for.
   isUnasked: false,
   // The parts of the document that the pane drew last, from the top: the key of the ruler of the part, the empty rows

@@ -223,18 +223,18 @@ test('R28: a document that fits names each heading with no cut; with no measure 
   const ui = await $.ui.mount(pane(60))
   await measure(ui, [3, 1, 3], [0, 1, 1])
   expect(await screen()).toBe('On the screen: "A", "B".')
-  // The pane is closed: the band shows the document, and does not say which part is on the screen.
+  // The pane is closed: no part of the document is on the screen.
   await tabsCall($, { action: 'close_pane' })
-  expect(await screen()).toBe('The band does not say which part of the document is on the screen.')
+  expect(await screen()).toBe(`1. "Doc", ${FITS}`)
   await ui.unmount()
 })
 
-test('R26, C39, R3: a place by view while the pane is closed says that the band shows it; the pane view starts at the target when the pane draws the document', async ($, on) => {
+test('R26, C39, R3: a place by view while the pane is closed says that the pane is closed; the pane view starts at the target when the pane draws the document', async ($, on) => {
   engine(on, { [NOTES]: GUIDE })
   await $.session.start(START)
   await show($, NOTES, 'Guide')
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Notes' })).result).toBe(`The band above the prompt shows the tab ${NOTES} at the heading "Notes".`)
+  expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Notes' })).result).toBe(`The tab ${NOTES} is the tab that the pane shows at the heading "Notes". The pane is closed. The action \`open_pane\` asks Claude Code to open it, and its reply says what to tell the person.`)
   await tabsCall($, { action: 'open_pane' })
   const ui = await $.ui.mount(pane(60))
   // The first draw has no measure: the view stays at the top.

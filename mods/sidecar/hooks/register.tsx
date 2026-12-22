@@ -4,8 +4,8 @@ import { isPlan, planTasks } from './list'
 import { DOCK_COLUMNS, documentFolderOf, firstOf, isDocument, isOneLine, scrollStep, shownIn, tabRowsOf } from './helpers'
 import { placeIn, showFileError, SIDECAR_COMMAND, showInputError, showReply, tasksNote, toolError } from './replies'
 import type { Input } from './replies'
-import { band, drawn, keys, moveView, PANE, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
-import { isInBand, openDocked, openPane, openTab, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
+import { band, drawn, keys, moveView, PANE, readDismissed, readDocs, readShown, screen, SEARCH, tops, updateOpen } from './state'
+import { dismiss, isInBand, keepDismissed, openDocked, openPane, openTab, paneEntryOf, pick, putInView, readInView, readTabs, rereadAfter, restore } from './actions'
 import { key, placeNow } from './focus'
 import { areaNote, isOnScreen, keepTarget, registerTools, RESERVED, runAction, wrongInput } from './tool'
 import { drawPane, message } from './pane'
@@ -35,8 +35,13 @@ export const register: Register = on => {
 
   // /clear and /resume bind a different conversation. With no tab, the pane shows the selector of the project.
   // The tabs of a resumed conversation come back with no text: the mod reads them as at the start of a process.
+  // The load neither opens nor closes the pane. So an open pane is not dismissed, and a pane that was closed beside the
+  // chat before the load stays closed, with no document in the band.
   on('session.load', async ($, e, next) => {
+    const wasDismissed = await readDismissed($)
     const loaded = await next(e)
+    if (await paneEntryOf($)) await keepDismissed($, false)
+    else if (wasDismissed) await keepDismissed($, true)
     await loadBand($)
     if ((await readTabs($)).length === 0) await pick($)
     else putInView($, await readShown($))
@@ -69,6 +74,7 @@ export const register: Register = on => {
       await openDocked($)
       await updateOpen($, () => true)
     }
+    await keepDismissed($, false)
     // With no seat for the pane, the band above the prompt shows the document.
     const inBand = await isInBand($)
     await showDocument($, inBand)
@@ -105,6 +111,7 @@ export const register: Register = on => {
   // close that this hook makes.
   on('ui.close', async ($, e, next) => {
     if (e.id !== PANE) return next(e)
+    if (e.origin.kind === 'person') await dismiss($)
     // A pane that an open creates after this close is not in the seat of the last draw.
     drawn.isInline = false
     await updateOpen($, () => false)
@@ -176,8 +183,8 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
 
-  // The band above the prompt: the task lists, and the documents while the pane has no seat. The band part works when the
-  // document part fails (C6): then the band has no documents.
+  // The band above the prompt: the task lists, and the documents while they are in the band (`isInBand`). The band part
+  // works when the document part fails (C6): then the band has no documents.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const draw = startBandDraw()
     const docs = await bandDocuments($, e, draw).catch(() => undefined)

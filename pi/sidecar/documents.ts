@@ -27,8 +27,9 @@ import { placeWords } from "../../mods/sidecar/hooks/replies.ts";
 export type Doc = { path: string; title: string };
 
 // The state of the documents that the session keeps (index.ts writes it as an entry of the session). `pane` is true while
-// the pane beside the chat is open, and `picking` while the pane shows the list of closed documents ("+").
-export type KeptDocs = { tabs: Doc[]; shown: string; pane?: boolean; picking?: boolean };
+// the pane beside the chat is open, and `picking` while the pane shows the list of closed documents ("+"). `dismissed` is
+// true after a close of the pane beside the chat: the band does not take the documents.
+export type KeptDocs = { tabs: Doc[]; shown: string; pane?: boolean; picking?: boolean; dismissed?: boolean };
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
 type Drawer = {

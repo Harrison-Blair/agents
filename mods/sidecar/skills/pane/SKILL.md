@@ -12,7 +12,8 @@ This skill names the tools as Claude Code names them. In Pi, `mcp__sidecar__show
 ## Claude Code: where a document shows
 
 - The pane shows the documents while Claude Code puts the pane in the dock beside the chat, or in the seat that `/sidecar` asked for.
-- In each other state, the band above the prompt shows the documents. Examples are a terminal narrower than the dock and a closed pane.
+- In each other state, the band above the prompt shows the documents. An example is a terminal narrower than the dock.
+- When USER or `close_pane` closes the pane beside the chat, the band does not take the documents. `/sidecar`, `open_pane` or a new call of `mcp__sidecar__show` brings them back.
 - In the band, the documents are tabs in the top line, before the task lists. The tab in view is bold.
 - The reply of `mcp__sidecar__show` says if the pane or the band shows the document. It also says when USER cannot see the band now.
 - USER scrolls the band with the mouse wheel over the band. USER can also press Ctrl+X Tab or click the band, and then use PageDown, PageUp and the arrows. The top line scrolls with the document.
@@ -89,8 +90,8 @@ A place opens a document at a section. `mcp__sidecar__show` and the action `view
 
 ## Pi
 
-- In fullscreen mode from 110 columns, the pane beside the chat shows the documents while it is open. `sidecar_show` and `open_pane` open it. `/sidecar` opens it and closes it. The close of the last document closes it. While the pane shows the documents, the band above the prompt shows only the task lists.
-- Below 110 columns and in regular mode, the band above the prompt shows the documents. The documents are tabs in the top line, before the task lists.
+- In fullscreen mode from 110 columns, the pane beside the chat shows the documents while it is open. `sidecar_show` and `open_pane` open it. `/sidecar` opens it and closes it. After a close by `/sidecar` or `close_pane`, the band does not take the documents: `/sidecar`, `open_pane` or a new call of `sidecar_show` brings them back. The close of the last document closes the pane. While the pane shows the documents, the band above the prompt shows only the task lists.
+- Below 110 columns and in regular mode, the band above the prompt shows the documents, except after such a close. The documents are tabs in the top line, before the task lists.
 - Below 110 columns and in regular mode, `/sidecar` opens the full window over the screen. It is the band at full height. Escape closes the full window.
 - The "+" name before the documents in the pane and in the full window shows the list of closed documents.
 - `sidecar_show` and `sidecar_tabs` take the same inputs as the tools of Claude Code. The replies are the same, except the reply of `list` and of the pane actions.

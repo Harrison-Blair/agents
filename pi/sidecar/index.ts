@@ -27,9 +27,11 @@ import { fileURLToPath } from "node:url";
 import { closedOf, hasDockRoom, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
 import { BAND_COMMAND, graphemesOf, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
 import {
+  CLOSE_PANE_REPLY,
   bandNote,
   closeReply,
   PI_FACTS,
+  PI_PANE_CLOSED,
   type Input,
   listReply,
   moveReply,
@@ -216,9 +218,10 @@ export default function (pi: ExtensionAPI) {
   // The pane shows the documents: it is open on the screen of now, and the terminal has room for it.
   const isSplit = () => split !== undefined && tui !== undefined && rootOf(tui) === split && hasDockRoom(tui.terminal.columns);
   // The tabs and the tab in view after a change go to an entry of the session, so that a resume and /tree find them. The
-  // entry also says that the pane is open. `kept` is the last entry of the active branch.
+  // entry also says that the pane is open, or that a close keeps the documents out of the band. `kept` is the last entry of
+  // the active branch.
   let kept = "";
-  const keptNow = (): KeptDocs => ({ ...band.docs.keep(), ...(split ? { pane: true, ...(band.isPicking ? { picking: true } : {}) } : {}) });
+  const keptNow = (): KeptDocs => ({ ...band.docs.keep(), ...(split ? { pane: true, ...(band.isPicking ? { picking: true } : {}) } : {}), ...(band.isDismissed ? { dismissed: true } : {}) });
   // The count of the tabs at the last change: the close of the last tab closes the pane, as in Claude Code.
   let tabCount = 0;
   const keepDocs = () => {
@@ -245,8 +248,10 @@ export default function (pi: ExtensionAPI) {
     const dock = split.children[2] as Component;
     return Math.max(1, tui.terminal.rows - dock.render(tui.terminal.columns).length);
   };
+  // The documents are not in the band: the pane shows them, or a close of the pane beside the chat took them off the screen.
+  const isOutOfBand = () => band.isSplit() || band.isDismissed;
   // The note of the pane for the replies: '' while it shows the tab in view.
-  const paneNote = () => windowNote(band.windowState(paneRows()), "pane");
+  const paneNote = () => band.isDismissed ? PI_PANE_CLOSED : windowNote(band.windowState(paneRows()), "pane");
   // A failure of the store during a work of the person: the full window and the chat show it, and Pi stays.
   const report = (error: unknown) => {
     band.notice = storeNotice(messageOf(error));
@@ -320,6 +325,7 @@ export default function (pi: ExtensionAPI) {
       const wasPicking = band.isPicking;
       const at = band.docs.show({ path: input.path, title: input.title }, shownText, placeIn(input));
       band.showDocument();
+      band.isDismissed = false;
       band.isPicking = false;
       // A show opens the pane beside the chat, as a show opens the docked pane in Claude Code. The full window stays.
       if (!band.isInWindow) openSplit();
@@ -372,12 +378,13 @@ export default function (pi: ExtensionAPI) {
             return reply(listReply(docs.tabs, docs.shown, { where: "pane", paneNote: windowNote({ ...seen, isPicking: false }, "pane"), isPicking: seen.isPicking, screen }));
           }
           if (docs.tabs.length === 0) return reply(listReply([], "", { where: "none", band: state }).trim());
+          if (band.isDismissed) return reply(listReply(docs.tabs, docs.shown, { where: "pane", paneNote: paneNote(), isPicking: false, screen: null }));
           // The person sees no document with no screen, with a hidden band, or with no room for the band.
           const isSeen = state.isInteractive && !state.isHidden && !state.isTooShort;
           return reply(listReply(docs.tabs, docs.shown, { where: "band", band: state, screen: isSeen ? screenNote(docs.screen(), "band") : null }));
         }
         case "close":
-          docs.close(input.path, !band.isSplit());
+          docs.close(input.path, !isOutOfBand());
           keepDocs();
           settle(wasPicking, true);
           return reply(closeReply(input.path));
@@ -392,7 +399,7 @@ export default function (pi: ExtensionAPI) {
         case "move":
           docs.move(input.path, input.position);
           keepDocs();
-          return reply(moveReply(input.path, input.position, band.isInWindow ? windowNote(windowState()) : band.isSplit() ? paneNote() : bandNote(bandState())));
+          return reply(moveReply(input.path, input.position, band.isInWindow ? windowNote(windowState()) : isOutOfBand() ? paneNote() : bandNote(bandState())));
         case "view": {
           // The file can change between the check of the place and this read.
           const text = (await readFile(input.path, "utf8").catch(() => undefined)) ?? docs.texts[input.path] ?? "";
@@ -412,7 +419,7 @@ export default function (pi: ExtensionAPI) {
           keepDocs();
           settle(wasPicking, true);
           if (band.isInWindow) return reply(windowViewReply(input.path, at, windowState()));
-          return reply(band.isSplit() ? viewReply(input.path, at, undefined, paneNote()) : viewReply(input.path, at, bandState(), ""));
+          return reply(isOutOfBand() ? viewReply(input.path, at, undefined, paneNote()) : viewReply(input.path, at, bandState(), ""));
         }
         case "open_pane":
           // With no screen, no person sees the pane or the full window.
@@ -425,7 +432,9 @@ export default function (pi: ExtensionAPI) {
           openWindow(ctx);
           return reply(openWindowReply(windowState()));
         default:
-          if (split) {
+          if (band.isSplit()) dismissPane();
+          if (band.isDismissed && docs.tabs.length > 0) return reply(CLOSE_PANE_REPLY);
+          if (split || band.isDismissed) {
             closeSplit();
             keepDocs();
             return reply(windowClosedReply(bandNote(bandState()), docs.tabs.length > 0, "pane"));
@@ -589,9 +598,10 @@ export default function (pi: ExtensionAPI) {
   const openWindow = (ctx: ExtensionContext) => {
     if (closeWindow) return;
     uiContext = ctx;
-    // The full window takes the place of a pane that the terminal has no room for.
-    if (split) {
+    // The full window takes the place of a pane that the terminal has no room for. After it, the band shows the documents.
+    if (split || band.isDismissed) {
       closeSplit();
+      band.isDismissed = false;
       keepDocs();
     }
     band.isInWindow = true;
@@ -691,6 +701,7 @@ export default function (pi: ExtensionAPI) {
       return undefined;
     });
     band.docs.unmeasure();
+    band.isDismissed = false;
     (tui as TuiAltScreen).setLayoutRoot(split);
     return true;
   };
@@ -705,6 +716,13 @@ export default function (pi: ExtensionAPI) {
     band.isPicking = false;
     band.docs.unmeasure();
     redraw();
+  };
+
+  // The person or `close_pane` closes the pane beside the chat: the band does not take its documents.
+  const dismissPane = () => {
+    closeSplit();
+    band.isDismissed = true;
+    keepDocs();
   };
 
   // Open the pane. A pane that was not on the screen starts a visit to "+" when "+" is in view: the visit reads the list of
@@ -725,9 +743,10 @@ export default function (pi: ExtensionAPI) {
   };
 
   // A resume and /tree: the pane opens when the active branch kept it open, with "+" in view when the branch kept it so,
-  // and closes when the branch kept it closed.
+  // and closes when the branch kept it closed. After a close that the branch kept, the band shows no document.
   const loadPane = (ctx: ExtensionContext) => {
     const docs = keptDocsOf(ctx);
+    band.isDismissed = docs?.dismissed === true;
     if (docs?.pane === true) {
       band.isPicking = docs.picking === true;
       showPane(undefined, true, true);
@@ -866,8 +885,8 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("sidecar", {
     description: SIDECAR_COMMAND,
     handler: async (_args, ctx) => {
-      if (band.isSplit()) closeSplit();
-      else if (!showPane(ctx)) return openWindow(ctx);
+      if (band.isSplit()) return dismissPane();
+      if (!showPane(ctx)) return openWindow(ctx);
       keepDocs();
     },
   });

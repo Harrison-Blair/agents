@@ -14,6 +14,8 @@ declare module 'claude-code' {
       docs: Shaped<Tab[]>
       shown: string
       open: boolean
+      // Whether a close of the pane beside the chat keeps the documents out of the band.
+      dismissed: boolean
       texts: Shaped<Record<string, string>>
       picking: boolean
       choices: Shaped<Entry[]>

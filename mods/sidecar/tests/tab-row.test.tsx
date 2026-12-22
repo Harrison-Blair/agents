@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { openDocked } from '../hooks/actions'
 import { register } from '../hooks/register.tsx'
 import { FOLDER, PLAN, NOTES, pane, show, engine, textOf, linesOf, labelsOf, pressAt, press, START, THIRD, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, fourTabs, titleX, partsOf, docsOf, titlesOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
@@ -269,7 +270,7 @@ test('the close of the tab on the right end shows the tab on its left', async ($
 // `$` and for the rest of the chain. Claude Code takes a pane off its list of the panes that the person asked for only
 // when the close by the person reaches it. Claude Code does not run the hook again for the close that the hook makes,
 // so the hook itself keeps with the conversation that the pane is closed.
-test('the mod stops a close by the person, keeps that the pane is closed, and closes the pane itself; the close of a different pane goes on', async () => {
+test('the mod stops a close by the person, keeps that the pane is closed and that the person closed it, and closes the pane itself; the close of a different pane goes on', async () => {
   const hooks: Record<string, (...all: unknown[]) => unknown> = {}
   register(((event: string, ...rest: unknown[]) => {
     hooks[event] ??= rest.at(-1) as never
@@ -277,9 +278,13 @@ test('the mod stops a close by the person, keeps that the pane is closed, and cl
   }) as never, {} as never)
   const calls: unknown[] = []
   const $ = {
-    ui: { close: async (e: unknown) => void calls.push(['close by the mod', e]) },
+    ui: {
+      close: async (e: unknown) => void calls.push(['close by the mod', e]),
+      open: async () => ({ isPlaced: true }),
+      panes: async () => [{ id: 'sidecar', isPlaced: true, isShown: true }],
+    },
     state: {
-      get: async () => ({ value: true, version: 1 }),
+      get: async (ref: { key: string }) => ({ value: ref.key === 'open', version: 1 }),
       set: async (ref: { key: string }, value: unknown, options: { lasts?: string }) => {
         calls.push(['kept', ref.key, value, options.lasts])
         return { isSet: true, version: 2 }
@@ -290,11 +295,12 @@ test('the mod stops a close by the person, keeps that the pane is closed, and cl
     calls.push(['next', e])
     return { value: undefined }
   }
+  await openDocked($ as never)
   await hooks['ui.close']?.($, { id: 'sidecar', origin: { kind: 'person' } }, next)
-  expect(calls).toEqual([['kept', 'open', false, 'transcript'], ['close by the mod', { id: 'sidecar' }]])
+  expect(calls).toEqual([['kept', 'dismissed', true, 'transcript'], ['kept', 'open', false, 'transcript'], ['close by the mod', { id: 'sidecar' }]])
   const other = { id: 'other', origin: { kind: 'person' } }
   await hooks['ui.close']?.($, other, next)
-  expect(calls.slice(2)).toEqual([['next', other]])
+  expect(calls.slice(3)).toEqual([['next', other]])
 })
 
 // The text that one row of the tab area shows, in columns.

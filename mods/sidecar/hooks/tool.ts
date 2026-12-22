@@ -9,7 +9,7 @@ import {
 import type { BandState, Input } from './replies'
 import { changeTarget, drawn, keys, PANE, partRows, readDocs, readPicking, readShown, readTexts, tops, updateDocs } from './state'
 import { changeList } from './store'
-import { close, isInBand, moveTab, openPane, paneEntryOf, putInView, select } from './actions'
+import { close, dismiss, isInBand, moveTab, openPane, paneEntryOf, putInView, select } from './actions'
 import { placeNow } from './focus'
 
 // The tools of the sidecar part: the glue between Claude Code and the tool contract of `replies.ts`, and the actions of
@@ -101,6 +101,7 @@ async function openPaneByTool($: EngineInterface) {
 }
 
 async function closePaneByTool($: EngineInterface) {
+  await dismiss($)
   await $.ui.close({ id: PANE })
   return CLOSE_PANE_REPLY
 }
@@ -130,14 +131,16 @@ export async function wrongInput($: EngineInterface, input: Record<string, unkno
 }
 
 // The reply of the action `list`. While the documents show in the band, the band has no selector, and the band does not
-// say which part of the document is on the screen.
+// say which part of the document is on the screen. A closed pane shows no tab and no selector.
 async function listOf($: EngineInterface, band: BandState) {
   const list = await readDocs($)
   const path = await readShown($)
   if (list.length > 0 && (await isInBand($))) return listReply(list, path, { where: 'band', band })
   if (list.length === 0 && !band.isInteractive) return listReply(list, path, { where: 'none', band })
   const isPicking = await readPicking($)
-  const note = await paneNote($)
+  const entry = await paneEntryOf($)
+  const note = paneNoteOf(entry)
+  if (!entry) return listReply(list, path, { where: 'pane', paneNote: note, isPicking: false, screen: null })
   return listReply(list, path, { where: 'pane', paneNote: note, isPicking, screen: screenNote(screenNow(path, note === '')) })
 }
 

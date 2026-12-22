@@ -537,7 +537,7 @@ test('C21: while a tab is in view, the pane reads its file each second and draws
   await ui.unmount()
 })
 
-test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector is in view; with the pane closed the mod reads the file each second while the band draws the document, and not while the band is collapsed or /band hides it', async ($, on) => {
+test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector is in view; with a pane that waits for room the mod reads the file each second while the band draws the document, and not while the band is collapsed or /band hides it, or after a close of the pane', async ($, on) => {
   const files = { [PLAN]: 'First text.', [NOTES]: 'Notes.' }
   const { seen, clock } = clocked(on, files)
   await $.session.start(START)
@@ -550,7 +550,12 @@ test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector
   expect(seen.reads).toEqual([])
   await press(ui, PLAN)
   await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'close_pane' } as never)
+  seen.reads.length = 0
+  await clock.advance(3000)
+  expect(seen.reads).toEqual([])
+  await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'open_pane' } as never)
   await ui.unmount()
+  seen.pane = { isPlaced: false, isShown: false }
   // The band reads the file of the document that it draws. /band hides the band: no file is read.
   const band = await $.ui.mount(bandAt(83))
   seen.reads.length = 0
