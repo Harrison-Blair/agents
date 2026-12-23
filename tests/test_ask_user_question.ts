@@ -1,9 +1,13 @@
 // Run: node --test tests/test_ask_user_question.ts
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { test } from "node:test";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import {
   type Action,
   apply,
@@ -115,6 +119,7 @@ function ask(text: string, questions = [single, multi], signal?: AbortSignal, se
       slot.children = [panel];
     },
     edit(value: string) { text = value; },
+    waiting: () => widget,
     render: (width = 60) => widget?.render(width),
   };
 }
@@ -694,17 +699,19 @@ test("tabWindow keeps the current tab visible and fills the space", () => {
   assert.deepEqual(tabWindow(w, 3, 5, 2), [3, 4]);
 });
 
-// Load the real dialog with a small Pi host. These fixtures fit without wrapping.
-async function loadMenu() {
+// Load the real dialog with a small Pi host. These fixtures fit without wrapping. With `installed`, the dialog uses the
+// terminal package of an installed Pi.
+async function loadMenu(installed?: string) {
   const { registerHooks } = await import("node:module");
   const modules = new Map([
     ["@earendil-works/pi-coding-agent", "export const getSelectListTheme = () => ({});"],
     ["@earendil-works/pi-tui", `
-      export const Key = { down: 'down', right: 'right', space: ' ', escape: 'esc', enter: 'enter', ctrl: k => 'ctrl+' + k };
+      export const Key = { up: 'up', down: 'down', left: 'left', right: 'right', tab: 'tab', space: ' ', escape: 'esc', enter: 'enter', ctrl: k => 'ctrl+' + k };
       export const matchesKey = (s, k) => s === k, isKeyRepeat = () => false, decodePrintableKey = s => s;
       export const CURSOR_MARKER = '', visibleWidth = s => s.length, truncateToWidth = s => s, wrapTextWithAnsi = s => [s];
       export class Editor {
         setText(s) { this.text = s; }
+        getExpandedText() { return this.text; }
         handleInput(s) { if (s === 'enter') this.onSubmit(this.text); else this.text += s; }
         render() { return ['', this.text, '']; }
       }
@@ -712,6 +719,7 @@ async function loadMenu() {
   ]);
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (installed && specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: installed };
       const source = modules.get(specifier);
       if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
       return next(specifier, context);
@@ -719,16 +727,21 @@ async function loadMenu() {
   });
   try {
     // Keep this host separate from other imports of the extension.
-    return await import(new URL("../pi/ask-user-question/ui.ts?menu", import.meta.url).href);
+    return await import(new URL(`../pi/ask-user-question/ui.ts?${installed ? "installed" : "menu"}`, import.meta.url).href);
   } finally {
     hooks.deregister();
   }
 }
 
 const { createQuestionUI } = await loadMenu();
-function menu() {
-  const tui = { terminal: { rows: 32 }, children: [], requestRender() {} };
-  const theme = { fg: (color: string, s: string) => `${color}(${s})`, style: String, bold: String };
+function menu(mode = "regular") {
+  const tui = { mode, terminal: { rows: 32 }, children: [], requestRender() {} };
+  const theme = {
+    fg: (color: string, s: string) => `${color}(${s})`,
+    style: (s: string, { fg, bold, inverse }: { fg?: string; bold?: boolean; inverse?: boolean }) =>
+      fg === "accent" && bold && !inverse ? `accent+bold(${s})` : s,
+    bold: String,
+  };
   const kb = { getKeys: (action: string) => action === "tui.input.submit" ? ["enter"] : ["ctrl+j"] };
   const ui = createQuestionUI(tui, theme, kb, [multi], assert.fail);
   return (...keys: string[]): string[] => {
@@ -755,6 +768,14 @@ test("action and navigation hints use the description color through Review and D
   assert.equal(show("esc").at(-2), " muted(↑↓ Move   Enter Choose   Esc Keep editing)");
 });
 
+test("in fullscreen mode, only Next and Send are bold and take the accent color", () => {
+  const show = menu("fullscreen");
+  show("1");
+  assert.equal(show().at(-3), " muted(↑↓ Move   Space Toggle   )accent+bold(Enter Next)muted(   Tab Note)");
+  assert.equal(show("right").at(-3), " muted()accent+bold(Enter Send answer)muted()");
+  assert.equal(show("esc").at(-2), " muted(↑↓ Move   Enter Choose   Esc Keep editing)");
+});
+
 test("only the Discard arrow takes the accent color as it moves", () => {
   const show = menu();
   assert.deepEqual(show("1", "esc").slice(3, 5), ["accent(>) Keep editing", "  Discard"]);
@@ -778,4 +799,429 @@ test("the dialog leaves the rows of the widgets above it, such as the band of ta
   assert.ok(alone.length + 10 + 6 > 24);
   assert.ok(below.length + 10 + 6 <= 24);
   assert.match(below.join("\n"), /←→ Change tab {3}Esc Cancel/);
+});
+
+// The terminal package of the installed Pi. CI installs no Pi package.
+const install = join(homedir(), ".pi", "agent", "install");
+const current = join(install, "current-version");
+const packages = existsSync(current)
+  ? join(install, "releases", readFileSync(current, "utf8").trim(), "node_modules", "@earendil-works")
+  : "";
+const piTui = join(packages, "pi-tui", "dist", "index.js");
+const installed = packages && existsSync(piTui) ? pathToFileURL(piTui).href : undefined;
+const skip = installed ? false : "no installed Pi";
+const BYTES: Record<string, string> = { up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D", esc: "\x1b", enter: "\r", tab: "\t", pageDown: "\x1b[6;5~" };
+
+type Screen = { width?: number; rows?: number; create?: typeof createQuestionUI };
+
+// A dialog on the screen of a mouse. Each click is what Pi sends: a press, a release and a click on one cell.
+function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, create = createQuestionUI }: Screen = {}) {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  let closed: { answers: ReturnType<typeof initialState>["answers"] } | null | undefined;
+  const tui = {
+    mode: "fullscreen",
+    terminal: { rows, columns: width },
+    children: [],
+    focus: undefined as object | undefined,
+    requestRender() {},
+    setFocus(component: { focused: boolean }) { tui.focus = component; component.focused = true; },
+  };
+  const theme = { fg: (_color: string, s: string) => s, style: String, bold: String };
+  const kb = { getKeys: (action: string) => action === "tui.input.submit" ? ["enter"] : ["ctrl+j"] };
+  const ui = create(tui, theme, kb, questions, (state) => { closed = state; });
+  ui.focused = true;
+  const lines = (): string[] => ui.render(width).map((line: string) => line.replace(/\x1b_[^\x07]*\x07|\x1b\[[\d;]*m/g, ""));
+  const send = (type: string, x: number, y: number, button = "left") => ui.handleMouse({ type, button, x, y });
+  const d = {
+    ui, tui, lines, send,
+    text: () => lines().join("\n"),
+    at(text: string) {
+      const y = lines().findIndex((line) => line.includes(text));
+      assert.notEqual(y, -1, `${text} is not in\n${lines().join("\n")}`);
+      return { x: lines()[y].indexOf(text), y };
+    },
+    clickAt(x: number, y: number) {
+      lines();
+      const press = send("press", x, y);
+      send("release", x, y);
+      send("click", x, y);
+      return press;
+    },
+    click(...texts: string[]) {
+      for (const text of texts) {
+        t.mock.timers.tick(1000);
+        const { x, y } = d.at(text);
+        assert.deepEqual(d.clickAt(x, y), { handled: true }, text);
+      }
+    },
+    wait: (ms: number) => t.mock.timers.tick(ms),
+    keys(...keys: string[]) {
+      for (const key of keys) ui.handleInput(create === createQuestionUI ? key : BYTES[key] ?? key);
+    },
+    closed: () => closed,
+    // The answers that Send gives.
+    answers: () => formatResult(questions, closed!.answers).structured.answers.map((a) => a.answers),
+  };
+  return d;
+}
+
+test("the mouse answers both kinds of question, moves between the tabs and sends only in Review", (t) => {
+  const d = mouse(t, [single, multi]);
+  d.click("2. Details");
+  assert.match(d.text(), /✓ Layout[^]*Which checks\?/);
+  d.click("1. [ ] Link", "3. [ ] Date");
+  assert.match(d.text(), /Which checks\?[^]*1\. \[x\] Link[^]*2\. \[ \] Title[^]*> 3\. \[x\] Date/);
+  d.click("1. [x] Link");
+  assert.match(d.text(), /> 1\. \[ \] Link[^]*3\. \[x\] Date/);
+  d.click("Layout");
+  assert.match(d.text(), /Which layout\?/);
+  d.click("First"); // the description of Summary
+  d.click("Enter Next");
+  assert.match(d.text(), /Review your answers/);
+  assert.equal(d.closed(), undefined);
+  d.click("Enter Send 2 of 2 answers");
+  assert.deepEqual(d.answers(), [["Summary"], ["Date"]]);
+});
+
+test("Review without an answer has no Send to click", (t) => {
+  const d = mouse(t, [single]);
+  d.click("Review");
+  d.wait(1000);
+  const { x, y } = d.at("Nothing to send");
+  assert.equal(d.clickAt(x, y), undefined);
+  assert.equal(d.closed(), undefined);
+});
+
+test("the two Discard rows take clicks, and the tabs do not", (t) => {
+  const d = mouse(t, [single, multi]);
+  d.click("2. Details");
+  d.keys("esc");
+  d.wait(1000);
+  const tab = d.at("Layout");
+  assert.equal(d.clickAt(tab.x, tab.y), undefined);
+  d.click("Keep editing");
+  assert.match(d.text(), /Which checks\?/);
+  // The second click of a double click on Keep editing is on the question.
+  const row = d.at("1. [ ] Link");
+  d.clickAt(row.x, row.y);
+  assert.doesNotMatch(d.text(), /\[x\]/);
+  d.keys("esc");
+  d.click("  Discard");
+  assert.equal(d.closed(), null);
+});
+
+test("a press off the targets goes on to Pi and chooses nothing; so does another button", (t) => {
+  const d = mouse(t, [single, multi]);
+  d.keys("right");
+  const before = d.text();
+  const lines = d.lines();
+  const blank = lines.findIndex((line, y) => y > d.at("4. [ ]").y && line === "");
+  for (const [x, y] of [[5, 0], [5, lines.length - 1], [3, d.at("Which checks?").y], [3, d.at("Which checks?").y + 1], [3, blank], [d.at("Checks").x - 4, 1], [3, d.at("↑↓ Move").y]]) {
+    assert.equal(d.clickAt(x, y), undefined, `${x},${y}`);
+    assert.equal(d.text(), before);
+  }
+  const { x, y } = d.at("2. [ ] Title");
+  for (const button of ["right", "middle"]) {
+    for (const type of ["press", "release", "click"]) assert.equal(d.send(type, x, y, button), undefined);
+  }
+  // A drag: Pi sends no click after it.
+  d.send("press", x, y);
+  d.send("drag", x, y + 1);
+  d.send("release", x, y + 1);
+  assert.equal(d.text(), before);
+});
+
+test("a double click answers one question, and one on Next does not send", (t) => {
+  const d = mouse(t, [single, migration, { ...single, question: "Third?", header: "Third" }]);
+  const row = d.at("2. Details");
+  d.clickAt(row.x, row.y);
+  d.wait(200);
+  assert.deepEqual(d.clickAt(row.x, row.y), { handled: true }); // Pi must not select the word.
+  assert.match(d.text(), /✓ Layout +○ Migration +○ Third[^]*When to migrate/);
+  d.wait(299);
+  d.clickAt(row.x, row.y);
+  assert.match(d.text(), /○ Migration/);
+  d.wait(1);
+  d.clickAt(row.x, row.y);
+  assert.match(d.text(), /✓ Migration/);
+
+  const next = mouse(t, [{ ...multi, options: multi.options.slice(0, 2) }]);
+  next.click("1. [ ] Link");
+  next.click("Enter Next");
+  const send = next.at("Enter Send answer");
+  next.clickAt(send.x, send.y);
+  assert.match(next.text(), /Review your answers/);
+  assert.equal(next.closed(), undefined);
+});
+
+test("a click on the free text or the discussion opens the field, and a click elsewhere saves it first", (t) => {
+  const d = mouse(t, [single, multi]);
+  d.click("Type something…");
+  assert.match(d.text(), /Enter Save/);
+  d.keys(..."Later");
+  // The open field takes no click.
+  const field = d.at("Later");
+  assert.equal(d.clickAt(field.x, field.y), undefined);
+  d.click("Checks");
+  assert.match(d.text(), /✓ Layout[^]*Which checks\?/);
+  d.click("Talk this through");
+  d.keys(..."Why?");
+  d.click("2. [ ] Title");
+  assert.match(d.text(), /Decision open[^]*> 2\. \[x\] Title[^]*Why\?/);
+  d.click("Review", "Enter Send 1 of 2 answers and discussion request");
+  assert.deepEqual(d.answers(), [["Later"], []]);
+  assert.deepEqual(d.closed()!.answers[1], { selected: [1], other: "", note: "", discussion: "Why?" });
+});
+
+test("a click on another option of the same single choice saves the text and takes that option", (t) => {
+  const d = mouse(t, [single, multi]);
+  d.click("Type something…");
+  d.keys(..."Later");
+  d.click("1. Summary");
+  assert.match(d.text(), /Which checks\?/);
+  d.click("Layout");
+  assert.match(d.text(), /3\. Later/);
+  d.click("Review", "Enter Send 1 of 2 answers");
+  assert.deepEqual(d.answers(), [["Summary"], []]);
+});
+
+test("a field that closes without a change leaves the answers as they were", (t) => {
+  const d = mouse(t, [single, multi]);
+  d.keys("down", "down", "x", "enter", "left", "up", "1"); // "x" stays saved, and Summary is the answer.
+  d.click("3. x", "Review", "Enter Send 1 of 2 answers");
+  assert.deepEqual(d.answers(), [["Summary"], []]);
+});
+
+test("in a multiple choice, a click on the saved text turns it on and off", (t) => {
+  const d = mouse(t, [multi]);
+  d.click("Type something…");
+  d.keys(..."Spelling", "enter");
+  d.click("4. [x] Spelling");
+  assert.match(d.text(), /4\. \[ \] Spelling[^]*Space Toggle/);
+  d.click("4. [ ] Spelling");
+  assert.match(d.text(), /4\. \[x\] Spelling[^]*Space Toggle/);
+});
+
+test("the mouse reaches each of 10 tabs at 80 columns, forward and back", (t) => {
+  const questions = Array.from({ length: 10 }, (_, i) => ({ ...single, question: `Question ${i + 1}?`, header: `Topic ${i + 1}` }));
+  const d = mouse(t, questions);
+  for (let i = 2; i <= 10; i++) {
+    d.click("›");
+    assert.match(d.text(), new RegExp(`Question ${i}\\?`));
+    if (!d.lines()[1].includes("›")) break;
+  }
+  d.click("Review");
+  d.click("Topic 10");
+  for (let i = 9; i >= 1; i--) {
+    d.click(d.lines()[1].includes("‹") ? "‹" : `Topic ${i} `);
+    assert.match(d.text(), new RegExp(`Question ${i}\\?`));
+  }
+});
+
+const layouts: Question = {
+  question: "Which table?",
+  header: "Table",
+  options: [
+    { label: "Rows", description: "One row each", preview: "PREVIEW-A" },
+    { label: "Columns", description: "Side by side", preview: "PREVIEW-B" },
+  ],
+};
+
+for (const width of [80, 120]) {
+  test(`in a single choice with previews, the first click shows and the second chooses (${width} columns)`, (t) => {
+    const d = mouse(t, [layouts, multi], { width });
+    d.click("Side by side");
+    assert.match(d.text(), /○ Table[^]*Which table\?[^]*PREVIEW-B/);
+    const preview = d.at("PREVIEW-B");
+    assert.equal(d.clickAt(preview.x, preview.y), undefined);
+    assert.match(d.text(), /○ Table/);
+    d.click("2. Columns");
+    assert.match(d.text(), /✓ Table[^]*Which checks\?/);
+    // The option with the arrow shows its preview from the start, and the free text has none.
+    const first = mouse(t, [layouts, multi], { width });
+    first.click("1. Rows");
+    assert.match(first.text(), /✓ Table/);
+    const text = mouse(t, [layouts, multi], { width });
+    text.click("Type something…");
+    assert.match(text.text(), /Enter Save/);
+  });
+
+  test(`a multiple choice with previews turns on with the first click and shows the preview (${width} columns)`, (t) => {
+    const d = mouse(t, [{ ...layouts, multiSelect: true }], { width });
+    d.click("2. [ ] Columns");
+    assert.match(d.text(), /\[x\] Columns/);
+    assert.match(d.text(), /PREVIEW-B/);
+    d.click("2. [x] Columns");
+    assert.match(d.text(), /\[ \] Columns/);
+  });
+}
+
+test("a press anywhere in the dialog takes the keys back, also when it hits no target", (t) => {
+  for (const text of ["Which layout?", "2. Details"]) {
+    const d = mouse(t, [single]);
+    d.ui.focused = false; // The pane of sidecar has the keys.
+    const { x, y } = d.at(text);
+    d.send("press", x, y, "right");
+    assert.equal(d.tui.focus, undefined);
+    d.send("press", x, y);
+    assert.equal(d.tui.focus, d.ui);
+  }
+});
+
+test("a key between the press and the release cancels the click", (t) => {
+  const d = mouse(t, [single, multi]);
+  const { x, y } = d.at("2. Details");
+  d.send("press", x, y);
+  d.keys("right");
+  d.send("click", x, y);
+  assert.doesNotMatch(d.text(), /✓|\[x\]/);
+});
+
+test("the question that waits behind a draft takes no click", async () => {
+  const d = ask("draft", [single]);
+  d.render();
+  assert.equal(d.waiting().handleMouse, undefined);
+});
+
+const create = installed ? (await loadMenu(installed)).createQuestionUI as typeof createQuestionUI : undefined;
+// Each line of an option has its own word, so the screen shows the option of each line.
+const words = ["alpha", "beta", "gamma", "delta"];
+const parts: Question = {
+  question: "Which parts?",
+  header: "Parts",
+  multiSelect: true,
+  options: words.map((word) => ({ label: word.toUpperCase(), description: Array(30).fill(word).join(" ") })),
+};
+
+for (const width of [80, 45]) {
+  test(`each visible line of a scrolled list takes the click of its own option, twice (${width} columns)`, { skip }, (t) => {
+    let scrolled = 0;
+    // No setup, a note, and a discussion request. A page down can leave the row with the arrow at an edge of the list.
+    for (const setup of [[], ["tab", "n", "enter"], ["6", "w", "enter", "left"]]) {
+      for (const [cursor, pages] of Array.from({ length: 18 }, (_, i) => [i % 6, Math.floor(i / 6)])) {
+        const open = () => {
+          const d = mouse(t, [parts], { width, rows: 24, create });
+          d.keys(...setup, ...Array(6).fill("up"), ...Array(cursor).fill("down"));
+          for (let page = 0; page < pages; page++) {
+            d.lines();
+            d.keys("pageDown");
+          }
+          return d;
+        };
+        const lines = open().lines();
+        if (!lines.some((line) => /ALPHA/.test(line)) || !lines.some((line) => /DELTA/.test(line))) scrolled++;
+        for (const [y, line] of lines.entries()) {
+          const word = words.find((name) => line.toLowerCase().includes(name));
+          if (!word) continue;
+          const where = `${setup} cursor ${cursor} pages ${pages} line ${y}: ${line}`;
+          const d = open();
+          const x = line.toLowerCase().indexOf(word);
+          assert.deepEqual(d.clickAt(x, y), { handled: true }, where);
+          // The first row can change to the label of the same option.
+          assert.ok(d.lines()[y].toLowerCase().includes(word), `${where}\n${d.text()}`);
+          const twice = open();
+          twice.clickAt(x, y);
+          twice.wait(1000);
+          twice.clickAt(x, y);
+          for (const [dialog, count] of [[d, 1], [twice, 0]] as const) {
+            dialog.keys("right");
+            const names = words.filter((name) => dialog.text().includes(name.toUpperCase()));
+            assert.deepEqual(names, count ? [word] : [], where);
+          }
+        }
+      }
+    }
+    assert.ok(scrolled > 6);
+  });
+}
+
+test("a click that saves a field above or below keeps the clicked option under the pointer", { skip }, (t) => {
+  for (const field of ["5", "6"]) {
+    const d = mouse(t, [parts], { rows: 24, create });
+    d.keys(field, "w", "\n", "w", "\n", "w");
+    const lines = d.lines();
+    const y = lines.findIndex((line) => line.includes("delta"));
+    const x = lines[y].indexOf("delta");
+    d.clickAt(x, y);
+    assert.match(d.lines()[y], /delta|DELTA/);
+    assert.match(d.text(), /\[x\] DELTA/);
+    d.clickAt(x, y);
+    d.keys("right");
+    assert.doesNotMatch(d.text(), /ALPHA|BETA|GAMMA|DELTA/);
+  }
+});
+
+test("each line of a wrapped Send or Next takes the click", { skip }, (t) => {
+  const ready = (width: number) => {
+    const d = mouse(t, [single, multi], { width, create });
+    d.keys("1", "4", "w", "enter", "1");
+    return d;
+  };
+  for (const text of ["Enter Send", "request"]) {
+    const d = ready(45);
+    d.keys("right");
+    assert.notEqual(d.at("Enter Send").y, d.at("request").y);
+    d.click(text);
+    assert.ok(d.closed(), text);
+  }
+  const { y } = ready(33).at("Space Toggle");
+  assert.match(ready(33).lines()[y], /Enter$/);
+  for (const [text, dy] of [["Enter", 0], ["Next", 1]] as const) {
+    const d = ready(33);
+    d.clickAt(d.lines()[y + dy].indexOf(text), y + dy);
+    assert.match(d.text(), /Review your answers/, text);
+    const off = ready(33);
+    assert.equal(off.clickAt(off.lines()[y + dy].indexOf(dy ? "Tab" : "Space"), y + dy), undefined);
+  }
+});
+
+test("a paste of 20 lines and a click on a tab save the lines, not the marker of Pi", { skip }, (t) => {
+  const d = mouse(t, [single, multi], { create });
+  const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
+  d.click("Type something…");
+  d.keys(`\x1b[200~${lines}\x1b[201~`);
+  assert.match(d.text(), /\[paste #1 \+20 lines\]/);
+  d.click("Review", "Enter Send 1 of 2 answers");
+  assert.deepEqual(d.answers(), [[lines], []]);
+});
+
+test("the bytes of a mouse in the fullscreen screen of Pi: a click, a drag, the right button and a selection", { skip }, async (t) => {
+  const { TuiAltScreen } = await import(installed!);
+  let input = (_data: string) => {};
+  const terminal = new Proxy({ columns: 80, rows: 40, start(onInput: typeof input) { input = onInput; } }, {
+    get: (target, key) => key in target ? target[key as keyof typeof target] : () => {},
+  });
+  const screen = new TuiAltScreen(terminal, false, undefined, { copyOnSelect: false });
+  t.after(() => screen.stop());
+  const theme = { fg: (_color: string, s: string) => s, style: String, bold: String };
+  const kb = { getKeys: () => ["enter"] };
+  const ui = create!(screen, theme, kb, [multi, single], assert.fail);
+  screen.addChild(ui);
+  screen.setFocus(ui);
+  screen.start();
+  const lines = (): string[] => { screen.renderNow(); return ui.render(80); };
+  const at = (text: string) => {
+    const y = lines().findIndex((line) => line.includes(text));
+    return { x: lines()[y].indexOf(text) + 1, y: y + 1 }; // 1-based
+  };
+  const mouseBytes = (button: number, x: number, y: number, end: "M" | "m") => { input(`\x1b[<${button};${x};${y}${end}`); screen.renderNow(); };
+  const link = at("1. [ ] Link");
+  const title = at("2. [ ] Title");
+  mouseBytes(0, link.x, link.y, "M");
+  mouseBytes(32, title.x, title.y, "M");
+  mouseBytes(0, title.x, title.y, "m");
+  assert.doesNotMatch(lines().join("\n"), /\[x\]/);
+  assert.equal(screen.hasActiveSelection(), false);
+  mouseBytes(0, title.x, title.y, "M");
+  mouseBytes(0, title.x, title.y, "m");
+  assert.match(lines().join("\n"), /1\. \[ \] Link[^]*2\. \[x\] Title[^]*3\. \[ \] Date/);
+  mouseBytes(2, link.x, link.y, "M");
+  mouseBytes(2, link.x, link.y, "m");
+  assert.match(lines().join("\n"), /1\. \[ \] Link/);
+  const question = at("Which checks?");
+  mouseBytes(0, question.x, question.y, "M");
+  mouseBytes(32, question.x + 5, question.y, "M");
+  mouseBytes(0, question.x + 5, question.y, "m");
+  assert.equal(screen.hasActiveSelection(), true);
 });
