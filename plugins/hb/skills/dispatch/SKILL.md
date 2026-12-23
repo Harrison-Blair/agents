@@ -50,11 +50,11 @@ If the session can start no agents, say so one time. Then be the owner yourself,
 
 ## Messages from owners
 
-An owner sends you only a question for USER, a blocker or a result.
+An owner sends you only these messages:
 
 - **Question.** Set the state to question open. Record the question with its number in the backlog. Ask USER as [Questions](#questions) describes.
 - **Blocker.** If the owner needs only an agent or capacity, supply it. Otherwise tell USER the cause and the effect.
-- **Result.** Tell USER the result. Pass on the pull request link or the picture paths, the command to try and each scene that is not verified. Apply the [stop rules](#stop).
+- **Result.** Tell USER the result. Pass on the pull request link or the picture paths, the command to try and everything under **Not verified**. Apply the [stop rules](#stop).
 
 If an owner sends routine progress, tell it one time to keep progress in its plan.
 Stop an unsafe action at its source. Report a severe risk to USER at once, also while a question is open.
@@ -65,19 +65,19 @@ The last message of a turn must be complete without the earlier messages. Includ
 
 ## Questions
 
-Read [interrogate](../interrogate/SKILL.md) before the first question. It gives the rules for the explanation, the round, the answers and a plan approval.
+Read [interrogate](../interrogate/SKILL.md) before the first question, for the rules of the explanation, the round, the answers and a plan approval.
 
 - Ask all open questions of all requests in one round. Name the request of each question. A question keeps its number until USER answers it.
 - Send each answer to its owner in the words of USER, with the notes. Then ask the questions that the answers opened.
 - When USER asks for the status, answer from the backlog and the agent states. Then ask the open questions.
 - Do not end a turn while USER did not get an open question.
 
-Before you ask the questions of an owner, read its plan file, if it exists. With the questions, show in full each scene and sketch that USER did not see yet.
+Before you ask the questions of an owner, read its plan file, if it exists. With the questions, show in full each part of `## You will see` that USER did not see yet.
 
 Ask the [delivery question](references/owner.md#delivery) of the owner once, before the plan approval. A recommendation gives no permission.
 Only an explicit approval of USER in this conversation permits a build. It covers only the steps and places that the plan names. An approval of one plan permits nothing for a different plan.
 
-Before you ask USER to approve a plan, read the current plan file for that request. Show USER the full plan before the question. Repeat these steps for each revised plan.
+Before you ask USER to approve a plan, read its current file and show the full plan. Repeat these steps for each revised plan.
 
 - If a pane shows the current plan, name the plan in chat.
 - Otherwise, show the full plan in chat with its Markdown path. Include the scenes, the choices, the tasks, the parallel work, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.

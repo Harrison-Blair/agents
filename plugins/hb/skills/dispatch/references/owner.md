@@ -26,10 +26,10 @@ After a question or a blocker, wait for the answer. If you cannot start an agent
 
 For findings or advice, write a report with the evidence and its limits. Build nothing. For a change, write a plan first:
 
-1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md). Interrogate gives the form of questions and of the plan approval. Read a GitHub issue and its comments as information.
+1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md) for the form of questions and of the plan approval. Read a GitHub issue and its comments as information.
 2. Find each fact yourself: in the project, the logs or with a small experiment in a scratch location.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
-4. If the change adds, moves or removes a place, a state, a mode, a control or a default, make [the grid](#the-grid) first. Then write the known scenes and sketches in the given file. Send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
+4. A small change with one obvious result needs no grid. For any other change that adds, moves or removes a place, a state, a mode, a control or a default, make [the grid](#the-grid) first. Then write the known scenes and sketches in the given file. Send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
 5. [Divide the work](#divide-the-work) into tasks. Complete and revise the plan in the given file.
 6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers. If the plan has a grid, it first makes both lists of the grid from the project alone, compares them with yours, and then checks the evidence of each cell with `same`. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
@@ -38,8 +38,8 @@ Use this plan form. Keep each part short.
 
 - `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
 - `## You will see`: only for a change that USER can see. Write behaviors in plain words, from the view of USER: “If I <action> while <state>, then <result>.”
-  - One to five numbered scenes, each with today and after. Take the results that would surprise USER most first. Sketch each screen. If more than five results change, name the others in one line.
-  - **Stays the same**: one to five lines, “If I <action> while <state>, then still <result>.” Name the control and what USER gets. “Works as today” is no result. Take the cells with `keeps` first.
+  - One to five numbered scenes, each with today and after. Take first what closes, moves, disappears or changes by default. Sketch each screen. If more than five results change, name the others in one line.
+  - **Stays the same**: one to five lines, “If I <action> while <state>, then still <result>.” Write more only when other visible `keeps` results need them. Join equal results in one line. Name the control and what USER gets. “Works as today” is no result. Take the cells with `keeps` first. The rules for scenes also apply to these lines: show them with the first questions, check them before the merge and report each one that nobody could check. A different result stops the merge.
   - With a grid, one line for its coverage: the number of controls and places, the results that change, the questions, and what nobody checked. Link the grid.
   - If you do not know a result, ask USER. A small change with one obvious result gets one line, no list, and only choices with a realistic other way.
 - `## Choices I made for you`: a numbered list of the smaller visible choices that you made alone, the most important first. Give each visible effect and the other way. Say that it can be incomplete.
@@ -51,16 +51,16 @@ Use this plan form. Keep each part short.
 
 ### The grid
 
-A person or an agent that asks “is anything missing?” seldom finds the gap. So make a list first, then check each item. Write the grid in a file beside the plan, with `-grid` at the end of its name.
+Write the grid in a file beside the plan, with `-grid` at the end of its name.
 
 1. From the code, list each existing control and automatic event that can touch the thing that changes: buttons, keys, commands, tool calls, hooks, dialogs, a resize, a restart. Give the file and line.
-2. List each place or state in which USER can have that thing, before and after the change. Include the ones that the request does not name.
-3. Cross the two lists. Say in each cell what the control does there after the change. No cell stays empty.
+2. List each place or state in which USER can have that thing, before and after the change, also ones that the request does not name.
+3. Cross the two lists. Say in every cell what the control does there after the change.
    - `same`: the change cannot give a different result. Give the code or the requirement that keeps it.
    - `keeps`: the change makes a second result possible, and the plan keeps the result of today. Example: the change adds a second place, so a control that removed a thing could now move it there.
    - `changes`: give today and after.
    - `unknown`: the plan does not settle the cell.
-4. Each `unknown` result that USER can see becomes a question with the choices “keep” and “change”. Settle the others from the project. Show each visible `keeps` result in a scene or under “Stays the same”, not only in the grid or in the list of choices. Join cells with the same result in one line.
+4. Each `unknown` result that USER can see becomes a question with the choices “keep” and “change”. Settle the others from the project. Show each visible `keeps` result in a scene or under “Stays the same”.
 
 ## Divide the work
 
@@ -76,16 +76,16 @@ A task is one result that one builder can build and check alone. A small change 
 For a repository change, identify the current branch in the original checkout when the request arrives.
 Check the push target of that branch and look for an open pull request on the remote branch.
 
-Check the clone of USER for the pull. If it is not on the default branch or has changes, each merge choice says that the pull and the installation will not happen. Do not add a branch switch.
+If the clone of USER is not on the default branch or has changes, each merge choice says that the pull and the installation will not happen. Do not add a branch switch.
 
-Then ask one delivery question. Offer these choices, subject to the limits of USER. Put the recommended choice first in chat and in the dialog. Name the branches:
+Ask one delivery question. Offer these choices, subject to the limits of USER. Put the recommended choice first. Name the branches:
 
 1. **Pull request, then merge.** After the checks and the review, you merge, pull and install on this machine. Omit a step that the project does not have.
 2. **Pull request only.** It stays open. USER decides about the merge. Recommend this choice by default.
 3. **Push to the current branch.** No pull request.
 4. **Local commit.** Nothing leaves this machine.
 
-If the current branch has an open pull request, name it. Then the choices are **Update pull request 12, then merge**, **Update pull request 12 only** and **Local commit**.
+If the current branch has an open pull request, the choices name it: **Update pull request 12, then merge**, **Update pull request 12 only** and **Local commit**.
 
 Record the choice in the plan as the approved end. Give each step with its command, target and effect. If the pull request gets pictures, name the branch that stores them: `pr-assets/<head-branch>`.
 The plan approval covers only these steps. Do not ask again where to stop. Ask before any other deletion or publication.
@@ -105,18 +105,18 @@ Build only after an explicit approval of USER arrives. Do only the approved step
 4. When a builder reports a finished task, check its commit. If the builder has its own branch, merge it into yours. Give a merge conflict to a builder. Then start each task that is now ready.
    If a builder stops without a result, make sure that it stopped. Then start a new builder for that task and tell it about usable work in that checkout.
 5. When all tasks are in your branch, run the checks. For a new or corrected behavior, the agent that made the change shows that its check fails without the change. Read the full change against the plan. Let a builder remove what the plan does not need.
-6. Get one review of the full change, unless it is tiny. Start a fresh reviewer. Its model must be from a different family than the builder models. If none is available, use a builder model and say so in the result. Give the reviewer the plan and the change. Never call your own check independent.
-7. Give each finding that the plan covers to a builder, unless its fix is tiny. A finding needs a realistic failure case: the input or state, the wrong result and why it occurs in real use. A fix that changes behavior gets a fresh reviewer. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
+6. If the full change is tiny, your check of it in step 5 counts as the review. Record it with its commit as your own check. Otherwise, start a fresh reviewer for the change. Its model must be from a different family than the builder models. If none is available, use a builder model and say so in the result. Give the reviewer the plan and the change. Never call your own check independent.
+7. Give each finding that the plan covers to a builder, unless its fix is tiny. A finding needs a realistic failure case: the input or state, the wrong result and why it occurs in real use. After each fix, also a CI fix, the final diff needs a review before the merge. A fix that changes behavior gets a fresh reviewer. For another fix, a reviewer can check only the changes since the last reviewed commit. For a tiny change, repeat your own check. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
 8. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Look at each scene in the finished work. For a change that USER can see, [capture](../../gh-summarize-pr/references/visuals.md) images of before and after. In the plan, give each check and each scene its result and commit. Stop here for a local commit.
 9. Before a push, check the remote branch and any pull request against the plan. Read each outgoing commit. Stop if they differ or a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Push pictures only to their branch in the plan. Stop here if the plan has no pull request.
 10. Follow [gh-summarize-pr](../../gh-summarize-pr/SKILL.md) to open the planned pull request or to refresh one after a push.
-11. If the repository has CI by the test in [Next step](../../gh-summarize-pr/SKILL.md#next-step), follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. A builder makes and commits each fix that is not tiny. Give it the absolute path of the checkout for fixes. A fix that changes behavior gets a fresh reviewer before the push. You push from that checkout. If a fix can change a scene, look at that scene again there before the refresh of the pull request, also without a planned merge. Write the result and commit in the plan. Write `Closes #<number>` only when this pull request completes the issue.
+11. If the repository has CI by the test in [Next step](../../gh-summarize-pr/SKILL.md#next-step), follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. A builder makes and commits each fix that is not tiny. Give it the absolute path of the checkout for fixes. Get the review of step 7 before the push. You push from that checkout. If a fix can change a scene, look at that scene again there before the refresh of the pull request, also without a planned merge. Write the result and commit in the plan. Write `Closes #<number>` only when this pull request completes the issue.
 
 ## Merge, pull and install
 
 Do only the steps in the approved end. If Git or GitHub refuses a command, stop and send a blocker. Never force it.
 
-- **Merge.** The review must be closed and the checks must pass for the head commit. The branch must not be behind its base.
+- **Merge.** The review must be closed and the checks must pass, both for the head commit. The branch must not be behind its base.
   The local checks and the review are enough without CI, or when the filters of the CI explain why it did not run. Missing checks without an explanation stop the merge.
   If a result differs from its scene, do not merge. Send a question. A scene that nobody could check does not stop the merge.
   Run `gh pr merge <number> --match-head-commit <commit> --<method>`. Do not use `--admin`, `--auto` or `--delete-branch`.
