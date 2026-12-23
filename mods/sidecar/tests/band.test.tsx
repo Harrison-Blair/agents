@@ -1003,8 +1003,9 @@ test('C36: "- [ ] " with no text is ignored', async ($, on) => {
 
 test('C37: a text of 300 characters and a note of 205 characters each end with …; the two borders stay', async ($, on) => {
   const lines = await frameFor($, on, `- [ ] ${'t'.repeat(300)} :: ${'n'.repeat(205)}\n`, 86)
-  // 82 columns between the borders: the mark and a space (2), the text (37), two spaces and the note (2 + 41).
-  expect(lines[1]).toBe(`│ □ ${'t'.repeat(36)}…  ${'n'.repeat(40)}… │`)
+  // 82 columns between the borders: the mark and a space (2), the text (24), the status
+  // (2 + 11), and the note (2 + 41).
+  expect(lines[1]).toBe(`│ □ ${'t'.repeat(23)}…  To do        ${'n'.repeat(40)}… │`)
 })
 
 test('C37: at 30 columns a note has at most 13 characters: a note of 13 shows whole, a note of 14 ends with …', async ($, on) => {
@@ -1022,8 +1023,8 @@ test('C63: a carriage return in a heading, a text, or a note draws as one space;
   const lines = await frameFor($, on, '# Delivery\rstatus\r\n- [~] Before\rAfter :: worker\r\n- [ ] a :: x\ry\r\n', 50)
   expect(lines).toEqual([
     frameTop('Delivery status 0/2', HIDE, 50),
-    sideOf('● Before After'.padEnd(40) + 'worker', 50),
-    sideOf('□ a'.padEnd(40) + 'x y', 50),
+    sideOf('● Before After'.padEnd(25) + '  In progress  worker', 50),
+    sideOf('□ a'.padEnd(25) + '  To do        x y', 50),
     bottomOf(50),
   ])
 })
@@ -2357,8 +2358,8 @@ test('T3 C20: the lines of the section that are not task lines draw as Markdown 
     '| A | B |', '| - | - |', '| a | b |', '', '## After', 'End.',
   ].join('\n')
   const { ui } = await tableAndBand($, on, plan, 60)
-  const line = (task: string, agent?: string, model?: string) => tableLine(60, 9, 8, [task, agent, model])
-  expect((await tableOf(ui, 60)).text).toEqual([line('  Task', 'Agent', 'Model'), line('□ T1 First', 'builder-1', 'opus-5-5'), line('□ T2 Second')])
+  const line = (task: string, status: string, agent?: string, model?: string) => tableLine(60, 9, 8, [task, agent, model], status)
+  expect((await tableOf(ui, 60)).text).toEqual([line('  Task', 'Status', 'Agent', 'Model'), line('□ T1 First', 'To do', 'builder-1', 'opus-5-5'), line('□ T2 Second', 'To do')])
   // A task line with blank text is no row: it draws as Markdown too.
   expect(await markdownsOf(ui)).toEqual(['## Tasks', 'Text between.\n- [ ]  \n\n| A | B |\n| - | - |\n| a | b |\n', '## After\nEnd.'])
   // The Markdown of the section is below the table, and the text after the section is below it.
@@ -2447,8 +2448,8 @@ test('T3 C11, D5: a "## Tasks" in a code example does not count; the real sectio
   ].join('\n')
   const { ui, rows } = await tableAndBand($, on, plan, 60)
   const table = await tableOf(ui, 60)
-  const line = (task: string, agent?: string, model?: string) => tableLine(60, 9, 8, [task, agent, model])
-  expect(table.text).toEqual([line('  Task', 'Agent', 'Model'), line('□ Real row', 'builder-1', 'opus-5-5')])
+  const line = (task: string, status: string, agent?: string, model?: string) => tableLine(60, 9, 8, [task, agent, model], status)
+  expect(table.text).toEqual([line('  Task', 'Status', 'Agent', 'Model'), line('□ Real row', 'To do', 'builder-1', 'opus-5-5')])
   expect(table.text.slice(1)).toEqual(rows.text)
   const markdowns = await markdownsOf(ui)
   // The text up to the real heading `## Tasks` is two sections: the headings in the code blocks are no headings.
@@ -3192,11 +3193,17 @@ const Q4_FRAMES: Record<number, string[]> = {
     '│ ✔ T2 The new pull request…  q4-builder-pr   claude-opus… │',
     '│ □ T3 Trials of the new ru…  q4-trial        deepseek-v4… │',
   ],
+  80: [
+    '│ ● T1 The new rules in interr…  In progress  q4-builder-plan  claude-opus-5-6 │',
+    '│   □ Review                     To do        q4-reviewer      gpt-6.3-astra   │',
+    '│ ✔ T2 The new pull request bo…  Done         q4-builder-pr    claude-opus-5-6 │',
+    '│ □ T3 Trials of the new rules…  To do        q4-trial         deepseek-v4-pro │',
+  ],
   88: [
-    '│ ● T1 The new rules in interrogate an…  In progress  q4-builder-plan  claude-opus-5-6 │',
-    '│   □ Review                             To do        q4-reviewer      gpt-6.3-astra   │',
-    '│ ✔ T2 The new pull request body and i…  Done         q4-builder-pr    claude-opus-5-6 │',
-    '│ □ T3 Trials of the new rules on real…  To do        q4-trial         deepseek-v4-pro │',
+    '│ ● T1 The new rules in i…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │',
+    '│   □ Review                To do        q4-reviewer      gpt-6.3-astra    Codex       │',
+    '│ ✔ T2 The new pull reque…  Done         q4-builder-pr    claude-opus-5-6  Claude Code │',
+    '│ □ T3 Trials of the new …  To do        q4-trial         deepseek-v4-pro  Pi          │',
   ],
   100: [
     '│ ● T1 The new rules in interrogate a…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │',
@@ -3243,10 +3250,10 @@ test('Q6 R2: a list with no agent has the column Status, as wide as "In progress
   ])
 })
 
-test('Q6 R3: the rows of Q4 at 60, 88 and 100 columns, in the band and in the plan table; Harness goes below 94 columns, and Status below 81', async ($, on) => {
+test('Q6 R3: the rows of Q4 at 60, 80, 88 and 100 columns, in the band and in the plan table; Harness goes below 88 columns, and Status below 75', async ($, on) => {
   const { seen } = engine(on, { [`${BAND}/list.md`]: `# Q4\nplan: ${PLAN_PATH}\n`, [PLAN_PATH]: planWith(Q4) })
   await started($)
-  for (const columns of [60, 88, 100]) {
+  for (const columns of [60, 80, 88, 100]) {
     const { ui, rows } = await drawPlan($, seen, planWith(Q4), columns - 4)
     expect([columns, rows.text]).toEqual([columns, (Q4_FRAMES[columns] as string[]).map(line => line.slice(2, -2))])
     const table = await tableOf(ui, columns - 4)
@@ -3254,7 +3261,7 @@ test('Q6 R3: the rows of Q4 at 60, 88 and 100 columns, in the band and in the pl
     expect([columns, table.paint.slice(1)]).toEqual([columns, rows.paint])
     await ui.unmount()
   }
-  for (const [columns, hasStatus, hasHarness] of [[94, true, true], [93, true, false], [81, true, false], [80, false, false]] as const) {
+  for (const [columns, hasStatus, hasHarness] of [[88, true, true], [87, true, false], [75, true, false], [74, false, false]] as const) {
     const ui = await $.ui.mount(band(15, columns))
     const lines = (await frameOf(ui, columns)).join('\n')
     expect([columns, lines.includes('In progress'), lines.includes('Claude Code')]).toEqual([columns, hasStatus, hasHarness])

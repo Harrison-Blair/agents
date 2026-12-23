@@ -187,7 +187,7 @@ export type Widths = [status: number, agent: number, model: number, harness: num
 // The blank cells before each of these columns.
 export const COLUMN_GAP = 2
 // The status and the harness show only while the task column, with its mark, keeps this count of cells.
-const TASK_CELLS = 30
+const TASK_CELLS = 24
 
 // The widths in cells of the columns after the task, from each row that is not hidden, also the rows outside the part that
 // the band shows. `inner` is the width between the borders. The agent, the model and the gap between them use at most half

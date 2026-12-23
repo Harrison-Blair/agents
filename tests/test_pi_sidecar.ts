@@ -3495,11 +3495,17 @@ const Q4_FRAMES: Record<number, string[]> = {
     "│ ✔ T2 The new pull request…  q4-builder-pr   claude-opus… │",
     "│ □ T3 Trials of the new ru…  q4-trial        deepseek-v4… │",
   ],
+  80: [
+    "│ ● T1 The new rules in interr…  In progress  q4-builder-plan  claude-opus-5-6 │",
+    "│   □ Review                     To do        q4-reviewer      gpt-6.3-astra   │",
+    "│ ✔ T2 The new pull request bo…  Done         q4-builder-pr    claude-opus-5-6 │",
+    "│ □ T3 Trials of the new rules…  To do        q4-trial         deepseek-v4-pro │",
+  ],
   88: [
-    "│ ● T1 The new rules in interrogate an…  In progress  q4-builder-plan  claude-opus-5-6 │",
-    "│   □ Review                             To do        q4-reviewer      gpt-6.3-astra   │",
-    "│ ✔ T2 The new pull request body and i…  Done         q4-builder-pr    claude-opus-5-6 │",
-    "│ □ T3 Trials of the new rules on real…  To do        q4-trial         deepseek-v4-pro │",
+    "│ ● T1 The new rules in i…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
+    "│   □ Review                To do        q4-reviewer      gpt-6.3-astra    Codex       │",
+    "│ ✔ T2 The new pull reque…  Done         q4-builder-pr    claude-opus-5-6  Claude Code │",
+    "│ □ T3 Trials of the new …  To do        q4-trial         deepseek-v4-pro  Pi          │",
   ],
   100: [
     "│ ● T1 The new rules in interrogate a…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
@@ -3518,9 +3524,9 @@ function pressPlain(band: Awaited<ReturnType<typeof start>>, text: string) {
   band.mouse({ type: "click", button: "left", x, y: 0 });
 }
 
-test("Q6 R3, R4: the band, the plan table and the full window draw the rows of Q4 at 60, 88 and 100 columns as Claude Code does; the header is whole", async () => {
+test("Q6 R3, R4: the band, the plan table and the full window draw the rows of Q4 at 60, 80, 88 and 100 columns as Claude Code does; the header is whole", async () => {
   piFiles = { "/d/q4.md": Q4_PLAN, "/d/pi.md": "## Tasks\n- [ ] One :: a (gpt, Pi)\n- [ ] Two :: b (opus, Pi)\n" };
-  for (const columns of [60, 88, 100]) {
+  for (const columns of [60, 80, 88, 100]) {
     const band = await start({ files: { "q4.md": Q4 }, columns });
     band.press("▸");
     assert.deepEqual(band.lines().slice(1, -1), Q4_FRAMES[columns], `${columns} band`);
@@ -3531,7 +3537,7 @@ test("Q6 R3, R4: the band, the plan table and the full window draw the rows of Q
     await table.call("sidecar_show", { path: "/d/q4.md", title: "Plan: Q4" });
     const lines = table.lines();
     const at = lines.findIndex((line) => line.includes("Agent"));
-    assert.match(lines[at]!, columns === 60 ? /^ {3}Task +Agent +Model *$/ : columns === 88 ? /^ {3}Task +Status +Agent +Model *$/ : /^ {3}Task +Status +Agent +Model +Harness *$/);
+    assert.match(lines[at]!, columns === 60 ? /^ {3}Task +Agent +Model *$/ : columns === 80 ? /^ {3}Task +Status +Agent +Model *$/ : /^ {3}Task +Status +Agent +Model +Harness *$/);
     assert.deepEqual(lines.slice(at + 1, at + 5).map((line) => line.trimEnd()), Q4_FRAMES[columns]!.map((line) => line.slice(1, -2).trimEnd()), `${columns} table`);
   }
   const short = await start({ columns: 82 });
