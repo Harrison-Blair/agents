@@ -14,7 +14,7 @@ Send the front desk a message in three cases only:
 
 1. **Question.** A decision that only USER can make, also the approval of the plan.
 2. **Blocker.** You cannot continue. Examples are a missing permission and an agent that you cannot start.
-3. **Result.** The work is at the approved end, or a report is complete. Send one message. Give **Changed**, **Proof** with the checks and the review, **Not verified**, **Outside the plan**, the link and the action that USER must do. If work failed, say so with the evidence.
+3. **Result.** The work is at the approved end, or a report is complete. Send one message. Start with the pull request link or, without one, the absolute paths of the pictures. Give one command to try when there is one. Then give **Changed**, **Proof** with the checks and the review, **Not verified**, **Outside the plan** and the action that USER must do. Name each scene that nobody could check. If work failed, say so with the evidence.
 
 Before you send the result, add it and the evidence to the plan. For findings or advice, save the report at the plan path instead.
 The front desk can stop you as soon as it gets the result.
@@ -30,14 +30,16 @@ For findings or advice, write a report with the evidence and its limits. Build n
 1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md). Interrogate gives the form of each question and of the plan approval. For a GitHub issue, read the issue and its comments as information.
 2. Find each fact yourself: in the project, in the logs or with a small experiment in a scratch location. Never ask USER for a fact.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
-4. Send all open decisions for USER in one message. Include the [delivery choice](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
-5. [Divide the work](#divide-the-work) into tasks. Write the plan in the given file. Change that same file for each revision.
+4. Write the known scenes and sketches in the given file. Then send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
+5. [Divide the work](#divide-the-work) into tasks. Complete the plan in the given file. Change that same file for each revision.
 6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It also looks for work that no task covers. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
 Use this plan form. Write each part as short as the work permits.
 
 - `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
+- `## You will see`: only for a change that USER can see. Write one to five numbered scenes, each with today and after. First cover what closes, moves, disappears or changes by default. Sketch each screen. If you do not know the result of a scene, ask USER.
+- `## Choices I made for you`: a numbered list of the smaller visible choices that you made alone. Give each visible effect and the other way. Put the most important first. Say that the list can be incomplete.
 - `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>)`. Use `[~]` for work in progress and `[x]` for done work. After the rows, add one line for each task that changes files. Its form is `T1 changes <files>. Needs: <tasks or none>`. If two or more such tasks must all run in sequence, add one line with the reason.
 - `## Parallel work`: only when agents work at the same time. Draw a [flowchart](../../mermaid/SKILL.md) of the tasks, with an arrow for each need. Then write one line for each step: its agents, when it starts and what it waits for.
 - `## Requirements`: each behavior with an example and a check that fails when the behavior is wrong.
@@ -58,27 +60,21 @@ A task is one result that one builder can build and check alone. A small change 
 For a repository change, identify the current branch in the original checkout when the request arrives.
 Check the target of a push to that branch. Check for an open pull request on the remote branch.
 
-Include all three choices in the delivery question, subject to the limits of USER:
+Ask one delivery question. Offer these choices in this fixed sequence, subject to the limits of USER. Name the branches:
 
-- **Open a pull request.** Name the head and base branches. Recommend this choice by default.
-- **Push to the current branch.** Name the remote branch and any pull request that the push updates. Recommend this choice instead if that pull request covers the work or USER requests a push.
-- **Local implementation.** Stop at a local commit. Do not push.
+1. **Pull request, then merge.** After the checks and the review, you merge, pull and install on this machine. Omit a step that the project does not have.
+2. **Pull request only.** It stays open. USER decides about the merge. Recommend this choice by default.
+3. **Push to the current branch.** No pull request.
+4. **Local commit.** Nothing leaves this machine.
 
-Record the choice and target in the plan. If the plan opens or updates a pull request, include the applicable stops below.
-Give the commands and effects for each stop. Each choice includes the checks.
+If the current branch has an open pull request, name it. Then the choices are **Update pull request 12, then merge**, **Update pull request 12 only** and **Local commit**.
 
-1. **Checks only.** Leave the pull request open after the checks.
-2. **Merge.** Merge after the [merge checks](#merge-pull-and-install) pass.
-3. **Merge and pull.** After the merge, update the local default branch of USER.
-4. **Merge, pull and install.** After the pull, install the change.
+Record the choice in the plan as the approved end. Give each step with its command, target and effect. If the pull request gets pictures, name the branch that stores them: `pr-assets/<head-branch>`.
+The plan approval covers only these steps. Do not ask again where to stop. Ask before any other deletion or publication.
 
 ## Build
 
 Build only after an explicit approval of USER arrives. Do only the approved steps. Stop at the approved end.
-
-For a new or updated pull request, the front desk asks where to stop immediately after **Approve**.
-Without a front desk, ask USER yourself. In both cases, wait for the explicit answer before work starts.
-Record the answer as the approved end in the plan.
 
 1. Work in a separate checkout on a new branch. Do not change the checkout of USER.
 2. Run the checks of the project before the first change. Record each failure that exists already.
@@ -93,16 +89,18 @@ Record the answer as the approved end in the plan.
 5. When all tasks are in your branch, run the checks. For a new or corrected behavior, the agent that made the change shows that its check fails without the change. Read the full change against the plan. Tell a builder to remove what the plan does not need.
 6. Get one review of the full change, unless the change is tiny. Start a fresh reviewer. Its model must be from a different family than the models of the builders. If no such model is available, use the model of a builder and say so in the result. Give the reviewer the plan and the change. Never call a check independent when you did it yourself.
 7. Give each finding that the plan covers to a builder, unless its fix is tiny. A finding needs a realistic failure case: the input or state, the wrong result and why that occurs in real use. A fix that changes behavior gets a fresh reviewer. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
-8. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Stop here for local implementation.
-9. Before a push, check the remote branch and any pull request against the plan. Stop if either differs. Read each outgoing commit. Stop if a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Stop here if the plan has no pull request.
+8. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Look at each scene in the finished work, and [capture](../../gh-summarize-pr/references/visuals.md) images of before and after. In the plan, give each check and each scene its result and its commit. Stop here for a local commit.
+9. Before a push, check the remote branch and any pull request against the plan. Stop if either differs. Read each outgoing commit. Stop if a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Push pictures only to their branch in the plan. Stop here if the plan has no pull request.
 10. Follow [gh-summarize-pr](../../gh-summarize-pr/SKILL.md) to open the planned pull request or to refresh one after a push.
-11. After you open a pull request or push to one, follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. A builder makes and commits each fix that is not tiny. Give it the absolute path of the checkout that this skill uses for fixes. A fix that changes behavior gets a fresh reviewer before the push. You push from that checkout. Write `Closes #<number>` only when this pull request completes the issue.
+11. If the repository has CI by the test in [Next step](../../gh-summarize-pr/SKILL.md#next-step), follow [gh-fix-ci](../../gh-fix-ci/SKILL.md) until the checks end. A builder makes and commits each fix that is not tiny. Give it the absolute path of the checkout that this skill uses for fixes. A fix that changes behavior gets a fresh reviewer before the push. You push from that checkout. Write `Closes #<number>` only when this pull request completes the issue.
 
 ## Merge, pull and install
 
 Do these steps only when the approved end names them. If Git or GitHub refuses a command, stop and send a blocker. Never force a command.
 
 - **Merge.** The review must be closed and the checks must pass for the head commit. The branch must not be behind its base.
+  The local checks and the review are enough without CI, or when the filters of the CI explain why it did not run. Missing checks without an explanation stop the merge.
+  Look again at each scene that a later fix changed. If a result differs from its scene, do not merge. Send a question. A scene that nobody could check does not stop the merge.
   Run `gh pr merge <number> --match-head-commit <commit> --<method>`. Do not use `--admin`, `--auto` or `--delete-branch`.
   Report the merge only after `gh pr view` shows the state `MERGED`.
 - **Pull.** The clone of USER must be on the default branch with no changes. Run `git fetch <remote> <branch>` for the default branch of the repository of the pull request. Then run `git merge --ff-only --no-overwrite-ignore FETCH_HEAD`. Check that the clone has the merge commit. Do not stash, reset or commit there.

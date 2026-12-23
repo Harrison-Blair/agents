@@ -92,6 +92,7 @@ In Pi, quiet mode does not hide images. Pi draws the images of a tool result, su
 ## Plan and delegate
 
 `interrogate` checks the facts and explains the tradeoffs in chat before you decide. Each round asks every open question that needs no other open answer.
+A plan for a visible change starts with short scenes of what you will see. It also lists the smaller choices that the agent made for you.
 You can stop with findings or advice.
 
 Start `dispatch` to give requests in any sequence. It is a front desk: it records each request and gives it to its own agent at once. The mode stays on until you stop it.
@@ -99,7 +100,8 @@ That agent plans the request and waits for your approval. Then it gives the buil
 On large work, up to three agents can build independent parts at the same time. The plan shows the split in a flowchart. The front desk does no project work. It brings you only questions, blockers, and results.
 
 A tiny change needs no separate reviewer. Each other change gets a reviewer from a different model family, when one is available.
-A merge, a pull of your local default branch, and an installation each need your word.
+One question before the approval settles the delivery: a pull request with or without a merge, a push, or a local commit. A merge includes the pull of your local default branch and the installation, when the project has them.
+After the approval, a chosen merge runs without a new question, unless the result differs from the plan.
 
 Sidecar opens plans and related documents even without either skill. Research, explanations, and questions of any length stay in the conversation unless you ask for the pane.
 Without the pane, the agent answers in chat and gives the path to any saved document.

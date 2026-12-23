@@ -54,7 +54,7 @@ An owner sends you only a question for USER, a blocker or a result.
 
 - **Question.** Set the state to question open. Record the question with its number in the backlog. Ask USER as [Questions](#questions) describes.
 - **Blocker.** If the owner needs only an agent or capacity, supply it. Otherwise tell USER the cause and the effect.
-- **Result.** Tell USER the result. Apply the [stop rules](#stop).
+- **Result.** Tell USER the result. Pass on the pull request link or the picture paths, the command to try and each scene that is not verified. Apply the [stop rules](#stop).
 
 If an owner sends routine progress, tell it one time to keep progress in its plan.
 Stop an unsafe action at its source. Report a severe risk to USER at once, also while a question is open.
@@ -68,27 +68,24 @@ The last message of a turn must be complete without the earlier messages. Includ
 Read [interrogate](../interrogate/SKILL.md) before the first question. It gives the rules for the explanation, the round, the answers and a plan approval.
 
 - Ask all open questions of all requests in one round. Name the request of each question. A question keeps its number until USER answers it.
-- Send each answer to its owner in the words of USER, with the notes. For plans that open or update a pull request, hold the plan approval as described below. Then ask the questions that the answers opened.
+- Send each answer to its owner in the words of USER, with the notes. Then ask the questions that the answers opened.
 - When USER asks for the status, answer from the backlog and the agent states. Then ask the open questions.
 - Do not end a turn while USER did not get an open question.
 
-For a repository change, ask the [delivery question](references/owner.md#delivery) from the owner before plan approval. A recommendation gives no permission.
-Only an explicit approval of USER in this conversation permits a build. An approval of one plan permits nothing for a different plan.
+Before you ask the questions of an owner, read its plan file, if it exists. With the questions, show in full each scene and sketch that USER did not see yet.
+
+Ask the [delivery question](references/owner.md#delivery) of the owner once, before the plan approval. A recommendation gives no permission.
+Only an explicit approval of USER in this conversation permits a build. It covers only the steps and places that the plan names. An approval of one plan permits nothing for a different plan.
 
 Before you ask USER to approve a plan, read the current plan file for that request. Show USER the full plan before the question. Repeat these steps for each revised plan.
 
 - If a pane shows the current plan, name the plan in chat.
-- Otherwise, show the full plan in chat with its Markdown path. Include the tasks, the parallel work, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
-
-If the plan opens a pull request or pushes to an open one, explain the extra question before approval.
-Immediately after **Approve**, ask where to stop. Show the applicable choices, commands and effects from the plan.
-Send the plan approval and the explicit answer to the owner together. Skip this question for other deliveries, **Approve and stop** and **Give feedback**.
-Each step after a pull request needs the word of USER: a merge, a pull of the local default branch and an installation.
+- Otherwise, show the full plan in chat with its Markdown path. Include the scenes, the choices, the tasks, the parallel work, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
 
 ## Stop
 
 - **Done.** Set the state to done when the owner reports the approved end or delivers the final report.
-  With **Checks only**, stop after the final result even if the pull request stays open.
+  Without an approved merge, the pull request stays open.
   If USER approved a pull or an installation, a merge alone does not end the request.
   Never infer completion from an idle agent. Keep the request open while a question or blocker remains.
 - **Stopped.** When USER stops a request, set the state to stopped. Never mark stopped work as done.
