@@ -92,6 +92,7 @@ export function createQuestionUI(
   let hitAt: (x: number, y: number) => Hit | undefined = () => undefined;
   let pressed: Hit | undefined;
   let quietUntil = 0;
+  let closed = false; // Pi can send more input to the dialog before it draws the chat again.
 
   function refresh() {
     cached = undefined;
@@ -102,7 +103,10 @@ export function createQuestionUI(
   function act(action: Action, input?: string) {
     if (!state.discard && action.type !== "cancel") scroll = undefined;
     const result = apply(state, questions, action);
-    if (result) return done(result === "send" ? state : null);
+    if (result) {
+      closed = true;
+      return done(result === "send" ? state : null);
+    }
     if (state.editing) {
       editor = new Editor(tui, { borderColor: (s) => s, selectList: getSelectListTheme() });
       editor.setText(state.answers[state.tab][state.editing]);
@@ -115,7 +119,7 @@ export function createQuestionUI(
   }
 
   function click({ target, hold: place }: Hit) {
-    let previewBelow = false;
+    let shows = false;
     const { tab, discard } = state;
     const paged = scroll;
     if (editor) {
@@ -135,15 +139,14 @@ export function createQuestionUI(
         const delta = target.row - state.cursor[tab];
         act({ type: "move", delta });
         // In a single choice with previews, the first click on an option only shows its preview.
-        const shows = delta && !q.multiSelect && target.row < q.options.length && q.options.some((o) => o.preview);
+        shows = delta !== 0 && !q.multiSelect && target.row < q.options.length && q.options.some((o) => o.preview);
         if (!shows) act({ type: q.multiSelect ? "toggle" : "choose" });
-        previewBelow = shows && place.width < SIDE_BY_SIDE_MIN_WIDTH;
       }
     }
-    if (state.tab !== tab || state.discard !== discard) {
-      hold = undefined;
-      quietUntil = Date.now() + QUIET_MS;
-    } else if (!previewBelow) { // A held list can leave the preview below its last row.
+    const opens = state.tab !== tab || state.discard !== discard;
+    if (opens) quietUntil = Date.now() + QUIET_MS;
+    if (opens || shows) hold = undefined; // A held list can leave the preview out of view.
+    else {
       hold = place;
       if (!state.editing) scroll = paged;
     }
@@ -156,7 +159,7 @@ export function createQuestionUI(
   }
 
   function handleMouse(event: TuiMouseEvent) {
-    if (event.button !== "left") return undefined;
+    if (closed || event.button !== "left") return undefined;
     if (event.type === "press") {
       const hit = hitAt(event.x, event.y);
       pressed = Date.now() < quietUntil ? undefined : hit;
@@ -176,6 +179,7 @@ export function createQuestionUI(
   }
 
   function handleInput(data: string) {
+    if (closed) return;
     hold = pressed = undefined;
     if (matchesKey(data, Key.escape)) return act({ type: "cancel" });
     if (editor) {

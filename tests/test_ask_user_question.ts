@@ -807,6 +807,7 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   let closed: { answers: ReturnType<typeof initialState>["answers"] } | null | undefined;
+  const chat = {};
   const tui = {
     mode: "fullscreen",
     terminal: { rows, columns: width },
@@ -819,7 +820,12 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
   const fg = (_color: string, s: string) => create === createQuestionUI ? s : `\x1b[33m${s}\x1b[39m`;
   const theme = { fg, style: String, bold: String };
   const kb = { getKeys: (action: string) => action === "tui.input.submit" ? ["enter"] : ["ctrl+j"] };
-  const ui = create(tui, theme, kb, questions, (state) => { closed = state; });
+  const ui = create(tui, theme, kb, questions, (state) => {
+    closed = state;
+    // Pi gives the keys back to the chat before the next draw.
+    ui.focused = false;
+    tui.focus = chat;
+  });
   ui.focused = true;
   const lines = (): string[] => ui.render(width).map((line: string) => line.replace(/\x1b_[^\x07]*\x07|\x1b\[[\d;]*m/g, ""));
   const send = (type: string, x: number, y: number, button = "left") => ui.handleMouse({ type, button, x, y });
@@ -856,6 +862,7 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
       lines();
     },
     closed: () => closed,
+    inChat: () => tui.focus === chat,
     // The answers that Send gives.
     answers: () => formatResult(questions, closed!.answers).structured.answers.map((a) => a.answers),
   };
@@ -1121,6 +1128,29 @@ test("a click right after a key, before the next draw, hits nothing", (t) => {
   assert.match(e.text(), /Discard your answers\?/);
 });
 
+test("after Send or Discard, input before the next draw changes no answer and leaves the keys in the chat", (t) => {
+  for (const [setup, button, keys, sent] of [
+    [["1", "right", "right"], "Enter Send", ["enter"], [["Summary"], []]],
+    [["1", "esc"], "  Discard", ["down", "enter"], undefined],
+  ] as const) {
+    for (const byKey of [false, true]) {
+      const d = mouse(t, [single, multi]);
+      d.keys(...setup);
+      const tab = d.at("Checks");
+      const close = d.at(button);
+      if (byKey) d.keys(...keys);
+      else d.clickAt(close.x + 2, close.y);
+      assert.ok(d.inChat());
+      for (const { x, y } of [close, tab, { x: 40, y: 3 }]) {
+        for (const type of ["press", "release", "click"]) assert.equal(d.send(type, x, y), undefined);
+        d.keys("left", "1");
+      }
+      assert.ok(d.inChat());
+      assert.deepEqual(d.closed() && d.answers(), sent ?? null);
+    }
+  }
+});
+
 test("a resize between the press and the release cancels the click", (t) => {
   // The short dialog keeps its height and moves on the screen. The tall one also grows.
   const tall = { ...multi, options: words.map((word) => ({ label: word, description: "text" })) };
@@ -1201,6 +1231,29 @@ test("at 80 x 24, the first click on an option shows its preview below the list,
   const { x, y } = m.at("DELTA");
   m.clickAt(x, y);
   assert.match(m.lines()[y], /\[x\] DELTA/);
+});
+
+test("an earlier click or a page down does not hide the preview of a clicked option", (t) => {
+  const ask = (description: string) => ({
+    question: "Which part?",
+    header: "Part",
+    options: words.map((word) => ({ label: word.toUpperCase(), description, preview: `preview of ${word}` })),
+  });
+  const below = mouse(t, [ask("text")], { rows: 24 });
+  for (const first of ["Type something", "Talk this through", "Part "]) {
+    below.click(first, "DELTA");
+    assert.match(below.text(), /○ Part[^]*> 4\. DELTA[^]*preview of delta/, first);
+    below.keys("up", "up", "up");
+  }
+  const beside = mouse(t, [ask("one\ntwo\nthree")], { width: 120, rows: 24 });
+  const arrow = beside.at("1. ALPHA").y;
+  beside.keys("ctrl+pageDown");
+  // The last line of BETA is right below the pinned ALPHA.
+  assert.match(beside.lines()[arrow - 2], /1\. ALPHA/);
+  assert.match(beside.lines()[arrow - 1], /three/);
+  beside.clickAt(8, arrow - 1);
+  assert.match(beside.text(), /○ Part[^]*> 2\. BETA/);
+  assert.match(beside.text(), /preview of beta/);
 });
 
 test("a click that saves the discussion keeps each visible option in place under the Decision line", (t) => {
