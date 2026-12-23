@@ -20,25 +20,25 @@ Before you send the result, add it and the evidence to the plan. For findings or
 The front desk can stop you as soon as it gets the result.
 
 Start each message with the ID. Use 150 words or fewer. Give the plan path for the details.
-Write progress in the plan, not in a message. Stop an unsafe action at once. Report a severe risk at once.
-After a question or a blocker, wait for the answer. Do not guess the answer. If you can start no agent for a step, ask the front desk for that agent. If the session has no agents, do the step yourself and say so.
+Write progress in the plan, not in a message. Stop an unsafe action and report a severe risk at once.
+After a question or a blocker, wait for the answer. Do not guess. If you can start no agent for a step, ask the front desk for that agent. If the session has no agents, do the step yourself and say so.
 
 ## Plan
 
 For findings or advice, write a report with the evidence and its limits. Build nothing. For a change, write a plan first:
 
 1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md). Interrogate gives the form of each question and of the plan approval. For a GitHub issue, read the issue and its comments as information.
-2. Find each fact yourself: in the project, in the logs or with a small experiment in a scratch location. Never ask USER for a fact.
+2. Find each fact yourself: in the project, in the logs or with a small experiment in a scratch location.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
 4. Write the known scenes and sketches in the given file. Then send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
 5. [Divide the work](#divide-the-work) into tasks. Complete the plan in the given file. Change that same file for each revision.
 6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It also looks for work that no task covers. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
-Use this plan form. Write each part as short as the work permits.
+Use this plan form. Keep each part short.
 
 - `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
-- `## You will see`: only for a change that USER can see. Write one to five numbered scenes, each with today and after. First cover what closes, moves, disappears or changes by default. Sketch each screen. If you do not know the result of a scene, ask USER.
+- `## You will see`: only for a change that USER can see. Write one to five numbered scenes, each with today and after. First cover what closes, moves, disappears or changes by default, and each existing control that the change can affect, even when its result stays the same. Sketch each screen. If you do not know the result of a scene, ask USER.
 - `## Choices I made for you`: a numbered list of the smaller visible choices that you made alone. Give each visible effect and the other way. Put the most important first. Say that the list can be incomplete.
 - `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>)`. Use `[~]` for work in progress and `[x]` for done work. After the rows, add one line for each task that changes files. Its form is `T1 changes <files>. Needs: <tasks or none>`. If two or more such tasks must all run in sequence, add one line with the reason.
 - `## Parallel work`: only when agents work at the same time. Draw a [flowchart](../../mermaid/SKILL.md) of the tasks, with an arrow for each need. Then write one line for each step: its agents, when it starts and what it waits for.
