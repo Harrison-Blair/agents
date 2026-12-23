@@ -144,7 +144,8 @@ Omit `--title` for body-only edits. Omit `--body-file` and its temporary file fo
 Remove temporary files after the attempt. Preserve published assets and pre-existing user data.
 
 After success, read the published fields and PR commits again. Check the intended fields and reviewed snapshot against the published result.
-For a newly created PR, collect its initial CI evidence again and refresh the body if check results appeared.
+For a newly created PR, collect its initial CI evidence again. Apply the test for no CI in [Next step](#next-step) again.
+Refresh the body if check results appeared, or if the body does not agree with the result of that test.
 Inspect the rendered images, Verification table, and LOC block when a viewer is available.
 Report the PR URL and fields changed. State any render check that remains unavailable.
 If publishing fails, report the error without claiming success or changing the target.

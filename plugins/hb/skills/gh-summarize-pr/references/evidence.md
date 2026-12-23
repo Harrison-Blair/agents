@@ -75,10 +75,11 @@ Include trials, live checks, reviews, and tests that failed before the fix. The 
 ```
 
 - `result`: `passed`, `failed`, `pending`, `skipped`, `neutral`, `canceled`, or `not verified`. Use the newest result of each check.
-- `check` and `evidence`: one line of Markdown without an end period. The evidence can contain links.
+- `check` and `evidence`: one line of Markdown without an end period. The evidence can contain links. Write each command in a code span without a change. The helper escapes each `|`.
 - `commit`: the full SHA of the commit that the check used. Only `not verified` has `null`. The helper adds the commit to the row and names an older commit as older.
 
 If the plan names a check but no source has its result, write `not verified`.
+If a source reports a result but no source gives its commit, also write `not verified`, with `commit` as `null`. In the evidence, keep the reported result and its scope. Say that the commit is unknown. Do not use the commit of the footer.
 Derive other relevant gaps from affected behavior and repository practices. Avoid unrelated generic checklists.
 Do not write a private path in a row, such as the path of the plan.
 Do not claim that this skill executed the reported checks.

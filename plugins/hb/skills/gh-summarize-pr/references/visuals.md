@@ -1,8 +1,10 @@
 # Visual Capture and Storage
 
+Skip visuals for a change that USER cannot see, such as a refactor. Such a change also gets no diagram.
+
 For a visible change, capture real images. Capture a short demo when motion or interaction matters.
 A terminal screen also needs an image, for example a render of its output with the colors. Use a text capture only when no image is possible, and state why.
-Use diagrams when they explain relevant behavior or relationships. Skip decorative images and irrelevant visuals.
+Use a diagram of a visible change when it explains relevant behavior or relationships. Skip decorative images and irrelevant visuals.
 
 ## Capture
 
