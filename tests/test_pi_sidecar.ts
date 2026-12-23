@@ -562,7 +562,7 @@ test("the name in view is bold, the other names are dim; +1 puts list 3 in view,
   assert.match(top, /<b>Tasks 1\/3<\/>/);
   assert.match(top, /<dim>Review notes 0\/2<\/>/);
   assert.match(top, /<dim>▸ Show completed<\/>/);
-  assert.match(styled.lines()[1]!, /<warning><b>●<\/><\/> <warning><b>Draw the task list<\/><\/>/);
+  assert.match(styled.lines()[1]!, /<warning><b>●<\/><\/> <b>Draw the task list<\/>/);
   const band = await start({ files: THREE, columns: 95 });
   assert.equal(band.lines()[0], "╭─ Review notes for PR 1234 0/1 ── Questions to the builder 1/3 ── +1 ───── ▸ Show completed ─╮");
   band.press("+1");
@@ -3547,13 +3547,15 @@ test("Q6 R3, R4: the band, the plan table and the full window draw the rows of Q
 });
 
 test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and an open row, in the band and in the plan table", async () => {
-  const text = "# S\n- [~] Doing :: agent (opus-5-5, Pi)\n- [x] Did :: agent (kimi, Pi)\n- [x] Did too :: agent (deepseek-v4, Pi)\n- [ ] Open :: agent (openai-codex/gpt-6.3-astra, Pi)\n";
+  const text = "# S\n- [~] Doing :: agent (opus-5-5, Pi)\n- [x] Did :: agent (jev-1.16, Pi)\n- [x] Did too :: agent (deepseek-v4, Pi)\n- [ ] Open :: agent (openai-codex/gpt-6.3-astra, Codex)\n- [ ] Open too :: agent (jev-1.16, Pi)\n- [~] Doing too :: agent (kimi, claude code)\n";
   piFiles = { "/d/s.md": text.replace("# S", "## Tasks") };
   const expected = [
-    ["<warning><b>●</></>", "<warning><b>Doing</></>", "<warning><b>In progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
-    ["<success>✔</>", "<success><s>Did</></>", "<success>Done</>", "<dim>agent</>", "<dim>kimi</>", "<dim>Pi</>"],
-    ["<success>✔</>", "<success><s>Did too</></>", "<success>Done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
-    ["□", "Open", "To do", "agent", "<#7ad67a>openai-codex/gpt-6.3-astra</>", "Pi"],
+    ["<warning><b>●</></>", "<b>Doing</>", "<warning><b>In progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
+    ["<success>✔</>", "<s>Did</>", "<success>Done</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
+    ["<success>✔</>", "<s>Did too</>", "<success>Done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
+    ["<dim>□</>", "<dim>Open</>", "<dim>To do</>", "<dim>agent</>", "<#7ad67a>openai-codex/gpt-6.3-astra</>", "<#7ad67a>Codex</>"],
+    ["<dim>□</>", "<dim>Open too</>", "<dim>To do</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
+    ["<warning><b>●</></>", "<b>Doing too</>", "<warning><b>In progress</></>", "agent", "<#3d97ff>kimi</>", "<#d97757>claude code</>"],
   ];
   // The mark and the task have 1 cell between them, the columns 2 or more.
   const cellsIn = (line: string) => line.trim().split(/ {2,}/).flatMap((cell, at) => (at === 0 ? [cell.slice(0, cell.indexOf(" ")), cell.slice(cell.indexOf(" ") + 1)] : [cell]));
@@ -3565,7 +3567,7 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   const lines = plan.lines();
   const at = lines.findIndex((line) => line.includes("Agent"));
   assert.deepEqual(lines[at]!.trim().split(/ {2,}/), ["Task", "Status", "Agent", "Model", "Harness"].map((word) => `<dim>${word}</>`));
-  assert.deepEqual(lines.slice(at + 1, at + 5).map(cellsIn), expected);
+  assert.deepEqual(lines.slice(at + 1, at + 7).map(cellsIn), expected);
 });
 
 test("Q6 R7: with the installed Pi, the model colors draw in a terminal with truecolor and with 256 colors, in the band, the plan table and the full window", { skip: installed ? false : "no installed Pi" }, async () => {
@@ -3589,6 +3591,8 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
     truecolor: { "claude-opus-5-6": "38;2;217;119;87", "gpt-6.3-astra": "38;2;122;214;122", "deepseek-v4-pro": "38;2;92;157;255" },
     "256color": { "claude-opus-5-6": "38;5;173", "gpt-6.3-astra": "38;5;114", "deepseek-v4-pro": "38;5;75" },
   };
+  // The 4 groups of gemini-4-argon: #4c95ff, #898ae8, #bd7fbc and #e8747d.
+  const gemini = { truecolor: ["38;2;76;149;255", "38;2;137;138;232", "38;2;189;127;188", "38;2;232;116;125"], "256color": ["38;5;69", "38;5;104", "38;5;139", "38;5;174"] };
   for (const [mode, colors] of Object.entries(codes)) {
     const theme = loadThemeFromPath(join(interactive, "dark.json"), mode);
     const band = await start({ files: { "q4.md": Q4 }, columns: 100, theme, extension: withPi });
@@ -3609,6 +3613,15 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
         for (const line of found) assert.ok(line.includes(`\x1b[${code}m${model}\x1b[`), `${mode} ${name}: ${JSON.stringify(line)}`);
       }
       for (const line of lines) assert.ok(visibleWidth(line) <= 100, `${mode} ${name}`);
+    }
+    // The groups of a gradient, also in a cut name.
+    for (const [columns, groups] of [[100, ["gemi", "ni-", "4-ar", "gon"]], [40, ["gemi", "ni-", "4-a…"]]] as const) {
+      const gradient = await start({ files: { "g.md": "# G\n- [ ] One :: agent (gemini-4-argon, Pi)\n" }, columns, theme, extension: withPi, id: `gradient-${process.pid}-${mode}-${columns}` });
+      // The installed Pi writes to its own agent folder, not to AGENT.
+      rmSync(join(gradient.folder as string, ".."), { recursive: true, force: true });
+      const line = gradient.lines()[1]!;
+      for (const [index, group] of groups.entries()) assert.ok(line.includes(`\x1b[${gemini[mode as keyof typeof gemini][index]}m${group}\x1b[`), `${mode} ${columns} ${group}: ${JSON.stringify(line)}`);
+      assert.equal(visibleWidth(line), columns);
     }
   }
 });
@@ -3727,7 +3740,7 @@ test("Q7 R3: a done row stays while a row below it at a deeper level is not done
 });
 
 test("Q7 R8: the plan table has one line for each agent, with the full names; in a done row, the agent and the harness are dim in each line", async () => {
-  piFiles = { "/d/q4.md": Q4_TASKS, "/d/done.md": "## Tasks\n- [x] Did :: a-one, a-two (kimi, Pi)\n" };
+  piFiles = { "/d/q4.md": Q4_TASKS, "/d/done.md": "## Tasks\n- [x] Did :: a-one, a-two (jev-1.16, Pi)\n" };
   const band = await start({ columns: 105 });
   await band.call("sidecar_show", { path: "/d/q4.md", title: "Plan: Q4" });
   const drawn = band.lines().map((line) => line.trimEnd());
@@ -3739,5 +3752,39 @@ test("Q7 R8: the plan table has one line for each agent, with the full names; in
   const done = await start({ columns: 80, theme: marked });
   await done.call("sidecar_show", { path: "/d/done.md", title: "Plan: Done" });
   const dims = ["a-one", "a-two"].map((name) => done.lines().find((line) => line.includes(name))!);
-  for (const [index, name] of ["a-one", "a-two"].entries()) assert.match(dims[index]!, new RegExp(`<dim>${name}</> +<dim>kimi</> +<dim>Pi</>`));
+  for (const [index, name] of ["a-one", "a-two"].entries()) assert.match(dims[index]!, new RegExp(`<dim>${name}</> +<dim>jev-1\\.16</> +<dim>Pi</>`));
+});
+
+test("Q9 R2, R9: a gradient has the groups of the whole name in the band, the full window and the plan table; a cut name keeps them, and the frame keeps its width", async () => {
+  const rows = "- [ ] One :: agent (gemini-4-argon, Pi)\n- [x] Two :: agent (xiaomi/mimo-v2.6-pro, Pi)\n- [~] Three :: agent (glm, Pi)\n";
+  piFiles = { "/d/g.md": `## Tasks\n${rows}` };
+  const models = [
+    "<#4c95ff>gemi</><#898ae8>ni-</><#bd7fbc>4-ar</><#e8747d>gon</>",
+    "<#fff3e2>xiaom</><#e2d3bf>i/mim</><#c5b39d>o-v2.</><#a8937a>6-pro</>",
+    "<#e8f4ff>g</><#b4c6da>l</><#7f97b5>m</>",
+  ];
+  const wide = await start({ files: { "g.md": `# G\n${rows}` }, columns: 100, theme: marked });
+  pressPlain(wide, "▸");
+  const surfaces: Record<string, string[]> = { band: wide.lines().slice(1, -1) };
+  await wide.command("", "sidecar");
+  surfaces.window = wide.window.lines().slice(1, 4);
+  const plan = await start({ columns: 100, theme: marked });
+  await plan.call("sidecar_show", { path: "/d/g.md", title: "Plan: G" });
+  const lines = plan.lines();
+  const at = lines.findIndex((line) => line.includes("Agent"));
+  surfaces.table = lines.slice(at + 1, at + 4);
+  for (const [name, drawn] of Object.entries(surfaces)) for (const [index, model] of models.entries()) assert.ok(drawn[index]!.includes(`  ${model}  `), `${name}: ${drawn[index]}`);
+  const files = { "g.md": "# G\n- [ ] One :: agent (gemini-4-argon, Pi)\n- [ ] Two :: agent (jev-1.16-long-x, Pi)\n" };
+  const narrow = await start({ files, columns: 40, theme: marked });
+  // "…" is in the place of the letter "r", which is in the third group.
+  assert.ok(narrow.lines()[1]!.includes("  <#4c95ff>gemi</><#898ae8>ni-</><#bd7fbc>4-a…</><borderMuted> │</>"), narrow.lines()[1]);
+  const plainBand = await start({ files, columns: 40 });
+  assert.deepEqual(plainBand.lines().slice(1, 3), [sideOf("□ One".padEnd(16) + "  agent  gemini-4-a…", 40), sideOf("□ Two".padEnd(16) + "  agent  jev-1.16-l…", 40)]);
+});
+
+test("Q9 R7: an added line of a task in progress is not dim, and an added line of a task to do is", async () => {
+  const styled = await start({ files: { "a.md": "# A\n- [~] Now :: a-one, a-two (jev-1.16, Pi)\n- [ ] Next :: b-one, b-two (jev-1.16, Pi)\n" }, columns: 90, theme: marked });
+  const lineOf = (name: string) => styled.lines().find((line) => line.includes(name))!;
+  for (const name of ["a-one", "a-two"]) assert.match(lineOf(name), new RegExp(` ${name}  jev-1\\.16  Pi`));
+  for (const name of ["b-one", "b-two"]) assert.match(lineOf(name), new RegExp(`<dim>${name}</>  <dim>jev-1\\.16</>  <dim>Pi</>`));
 });
