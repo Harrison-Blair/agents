@@ -1213,6 +1213,46 @@ test("a resize between the press and the release cancels the click", (t) => {
   }
 });
 
+test("a resize cancels a held press, also when the dialog looks the same after it", (t) => {
+  const band = ["", "1 task"];
+  const changes: ((d: ReturnType<typeof mouse>) => void)[] = [
+    (d) => { band.push("2 tasks"); d.resize({ rows: 21 }); }, // The band takes the new row.
+    (d) => { d.resize({ rows: 29 }); d.lines(); d.resize({ rows: 20 }); },
+  ];
+  for (const change of changes) {
+    const d = mouse(t, [multi], { rows: 20 });
+    d.tui.children[1].children = [{ render: () => band }];
+    d.keys("1", "right");
+    const { x, y } = d.at("Enter Send answer");
+    const before = d.text();
+    d.send("press", x, y);
+    change(d);
+    assert.equal(d.text(), before);
+    d.send("click", x, y);
+    assert.equal(d.closed(), undefined);
+    d.click("Enter Send answer");
+    assert.ok(d.closed());
+  }
+});
+
+test("a change of the rows above the dialog or of its width cancels a held press", (t) => {
+  // A dialog that fills the screen moves its tabs down when the band grows. The pane of sidecar takes columns.
+  const changes: ((d: ReturnType<typeof mouse>) => void)[] = [
+    (d) => { d.tui.children[1].children = [{ render: () => ["", "1 task", "2 tasks"] }]; d.lines(); },
+    (d) => { d.ui.render(70); },
+  ];
+  for (const change of changes) {
+    const d = mouse(t, [multi], { rows: 14 });
+    const { x, y } = d.at("Review");
+    d.send("press", x, y);
+    change(d);
+    d.send("click", x, y);
+    assert.doesNotMatch(d.text(), /Review your answers/);
+    d.click("Review");
+    assert.match(d.text(), /Review your answers/);
+  }
+});
+
 test("the mouse still works after a resize that leaves the size of the dialog", (t) => {
   // The pane of sidecar beside the chat can take all new columns.
   const d = mouse(t, [multi]);

@@ -370,7 +370,9 @@ export function createQuestionUI(
   }
 
   function render(width: number): string[] {
-    drawnSize = terminalSize();
+    const size = terminalSize();
+    if (size !== drawnSize) pressed = undefined; // The dialog can move and still draw the same lines.
+    drawnSize = size;
     const rows = tui.terminal.rows - rowsAbove(width);
     if (cached?.width === width && cached.rows === rows) return cached.lines;
     const w = Math.max(1, width);
