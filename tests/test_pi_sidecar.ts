@@ -203,7 +203,8 @@ const taskOf = (text: string, columns: number) => {
 const bottomOf = (columns: number) => `╰${"─".repeat(columns - 2)}╯`;
 
 // The frames that the Claude Code band draws for the same lists (claude plugin test, Claude Code 2.1.353): two lists,
-// three lists, and 30 tasks with 9 done. The band has 15 rows, and 7 rows for the 30 tasks.
+// three lists, and 30 tasks with 9 done. The 30 tasks are the part that Pi draws in 7 rows. Claude Code draws all their
+// rows and scrolls the band.
 const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }> = {
   "two 88": {
     collapsed: [
@@ -3642,4 +3643,101 @@ test("Q6 R3: in a band of 18 columns, the indent of a nested row stays in the ta
   const drawn = table.lines().map((line) => line.trimEnd());
   const at = drawn.indexOf(` ${lines[0]}`);
   assert.deepEqual(drawn.slice(at, at + 3), lines.map((line) => ` ${line}`));
+});
+
+// The plan Q7: the scene of the list "Dispatch" at 107 columns, with the same fixtures and lines as
+// mods/sidecar/tests/band.test.tsx.
+const DISPATCH = [
+  "# Dispatch",
+  "- [x] Q1 Settled",
+  "    plan: @Q6@",
+  "- [x] Q2 Settled",
+  "- [x] Q3 Settled",
+  "- [~] Q4 More trust in agents: building :: q4-agent-trust (claude-opus-5-6, Claude Code)",
+  "    > The words of the person.",
+  "    plan: @Q4@",
+  "- [ ] Q5 Orchestration skill as the third skill",
+  "    plan: @Q6@",
+  "- [~] Q6 Task columns, status and model colors: building :: q6-task-columns (claude-opus-5-6, Claude Code)",
+  "    plan: @Q6@",
+].join("\n");
+const Q4_TASKS = [
+  "# Plan: Q4", "- [ ] Not in the section", "## Tasks",
+  "- [x] T1 The new rules in interrogate, dispatch and more :: q4-builder-plan (claude-opus-5-6, Claude Code)",
+  "  - [ ] Review :: q4-reviewer (gpt-6.3-astra, Codex)",
+  "- [x] T2 The new pull request body: skill, helper and more :: q4-builder-pr (claude-opus-5-6, Claude Code)",
+  "  - [x] Review :: q4-reviewer (gpt-6.3-astra, Codex)",
+  "- [~] T3 Three trials of the new rules on real cases :: q4-trial-plan, q4-trial-pr, q4-trial-ci (claude-opus-5-6, Claude Code)",
+  "## Delivery", "- [ ] Not in the section",
+].join("\n");
+const Q6_TASKS = "## Tasks\n- [ ] T1 The new columns and colors in the band :: q6-builder (claude-opus-5-6, Claude Code)\n";
+const DISPATCH_ROWS = [
+  "│ ● Q4 More trust in agents: building          In progress  q4-agent-trust   claude-opus-5-6  Claude Code │",
+  "│   ✔ T1 The new rules in interrogate, dispa…  Done         q4-builder-plan  claude-opus-5-6  Claude Code │",
+  "│     □ Review                                 To do        q4-reviewer      gpt-6.3-astra    Codex       │",
+  "│   ● T3 Three trials of the new rules on re…  In progress  q4-trial-plan    claude-opus-5-6  Claude Code │",
+  "│                                                           q4-trial-pr      claude-opus-5-6  Claude Code │",
+  "│                                                           q4-trial-ci      claude-opus-5-6  Claude Code │",
+  "│ □ Q5 Orchestration skill as the third skill  To do                                                      │",
+  "│ ● Q6 Task columns, status and model colors…  In progress  q6-task-columns  claude-opus-5-6  Claude Code │",
+  "│   □ T1 The new columns and colors in the b…  To do        q6-builder       claude-opus-5-6  Claude Code │",
+];
+
+// The list "Dispatch" with its plans on disk in the folder `name`.
+function dispatchFiles(name: string) {
+  const folder = join(AGENT, name);
+  mkdirSync(folder, { recursive: true });
+  const [q4, q6] = [join(folder, "q4.md"), join(folder, "q6.md")];
+  writeFileSync(q4, Q4_TASKS);
+  writeFileSync(q6, Q6_TASKS);
+  return { q4, files: { "0-dispatch.md": DISPATCH.replaceAll("@Q4@", q4).replaceAll("@Q6@", q6) } };
+}
+
+test("Q7 R1, R7, R8: at 107 columns, the band and the full window draw the nested tasks and one line for each agent as Claude Code does; a changed mark shows at the next read", async () => {
+  const { q4, files } = dispatchFiles("q7-scene");
+  const band = await start({ files, rows: 30, columns: 107 });
+  assert.deepEqual(band.lines(), [frameTop("Dispatch 3/6", SHOW, 107), ...DISPATCH_ROWS, bottomOf(107)]);
+  writeFileSync(q4, Q4_TASKS.replace("  - [ ] Review", "  - [x] Review"));
+  await band.tick();
+  // T1 and its review are done: both go.
+  const after = DISPATCH_ROWS.filter((_, at) => at !== 1 && at !== 2);
+  assert.deepEqual(band.lines().slice(1, -1), after);
+  await band.command("", "sidecar");
+  assert.deepEqual(band.window.lines().slice(1, 1 + after.length), after);
+});
+
+test("Q7 R7: the wheel scrolls the nested rows, and the band keeps them during a question", async () => {
+  const { files } = dispatchFiles("q7-scroll");
+  // 14 rows: a body of 5 lines. The part starts at the first row in progress, and T3 is the row in progress below it.
+  const band = await start({ files, rows: 14, columns: 107 });
+  const more = (text: string) => sideOf(text, 107);
+  assert.deepEqual(band.lines().slice(1, -1), [...DISPATCH_ROWS.slice(0, 4), more("↓ 5 more, 1 in progress")]);
+  band.wheel(3);
+  assert.deepEqual(band.lines().slice(1, -1), [more("↑ 3 more"), ...DISPATCH_ROWS.slice(3, 6), more("↓ 3 more, 1 in progress")]);
+  band.wheel(100);
+  assert.deepEqual(band.lines().slice(1, -1), [more("↑ 5 more"), ...DISPATCH_ROWS.slice(5)]);
+  const asked = await start({ files, rows: 36, columns: 107 });
+  asked.dialog();
+  assert.deepEqual(asked.lines().slice(1, -1), DISPATCH_ROWS);
+});
+
+test("Q7 R3: a done row stays while a row below it at a deeper level is not done", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [x] A\n  - [x] A1\n    - [ ] A2\n  - [x] A3\n- [x] B\n- [ ] C\n" }, columns: 60 });
+  assert.deepEqual(band.lines().slice(1, -1), [sideOf("✔ A".padEnd(45) + "Done", 60), sideOf("  ✔ A1".padEnd(45) + "Done", 60), sideOf("    □ A2".padEnd(45) + "To do", 60), sideOf("□ C".padEnd(45) + "To do", 60)]);
+});
+
+test("Q7 R8: the plan table has one line for each agent, with the full names; in a done row, the agent and the harness are dim in each line", async () => {
+  piFiles = { "/d/q4.md": Q4_TASKS, "/d/done.md": "## Tasks\n- [x] Did :: a-one, a-two (kimi, Pi)\n" };
+  const band = await start({ columns: 105 });
+  await band.call("sidecar_show", { path: "/d/q4.md", title: "Plan: Q4" });
+  const drawn = band.lines().map((line) => line.trimEnd());
+  // A document has 1 empty column on each side. The rows of the plan have 1 level less than in the list "Dispatch".
+  const values = (line: string) => line.replaceAll("│", "").trim().split(/ {2,}/);
+  const at = drawn.findIndex((line) => line.includes("T3 Three trials"));
+  assert.deepEqual(drawn.slice(at, at + 3).map((line) => values(line).slice(-3)), DISPATCH_ROWS.slice(3, 6).map((line) => values(line).slice(-3)));
+  assert.deepEqual(drawn.slice(at + 1, at + 3).map((line) => values(line).length), [3, 3]);
+  const done = await start({ columns: 80, theme: marked });
+  await done.call("sidecar_show", { path: "/d/done.md", title: "Plan: Done" });
+  const dims = ["a-one", "a-two"].map((name) => done.lines().find((line) => line.includes(name))!);
+  for (const [index, name] of ["a-one", "a-two"].entries()) assert.match(dims[index]!, new RegExp(`<dim>${name}</> +<dim>kimi</> +<dim>Pi</>`));
 });
