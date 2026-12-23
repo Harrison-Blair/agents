@@ -130,6 +130,7 @@ function naturalOf(node: unknown): number {
   return cells(textOf(node))
 }
 function fit(text: string, width: number, ending: string) {
+  if (width === 0) return ''
   if (cells(text) <= width) return text + ' '.repeat(width - cells(text))
   let out = ''
   for (const one of text) {
@@ -1776,7 +1777,7 @@ test('T1 C2: the mark, the text and the status of a done task are green; only it
   await ui.unmount()
 })
 
-test('T1 R3: an open row stays plain', async ($, on) => {
+test('T1 R3: the mark, the text and the agent of an open row stay plain', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 70))
@@ -1906,7 +1907,7 @@ test('T1 R7: the widths of the agent and model columns', async () => {
   expect(widthsOf(rows([a(9), `${a(4)} (${m(6)})`, '']), 56)).toEqual({ agent: 9, model: 6 })
   // An odd inner width: the cap is 27 and its half is 13.
   expect(widthsOf(rows([`${a(20)} (${m(20)})`]), 55)).toEqual({ agent: 13, model: 12 })
-  // No note: no columns. Wide characters count 2 cells.
+  // No note: no agent column and no model column. Wide characters count 2 cells.
   expect(widthsOf(rows(['']), 56)).toEqual({ agent: 0, model: 0 })
   // A band too narrow for the columns has columns of 0 cells.
   expect(widthsOf(rows([`${a(4)} (${m(6)})`]), 1)).toEqual({ agent: 0, model: 0 })
@@ -3292,7 +3293,7 @@ test('Q6 R5: the name after the last "/" gives the color of the model, in any ca
   const colors: [string, string | undefined][] = [
     ['claude-opus-5-6', '#d97757'], ['opus-5-5', '#d97757'], ['sonnet-5-5', '#d97757'], ['haiku-5-5', '#d97757'], ['fable-5-2', '#d97757'],
     ['Opus 5.6', '#d97757'], ['anthropic/claude-x', '#d97757'], ['deepseek-v4-pro', '#5c9dff'], ['openrouter/deepseek/DeepSeek-V4', '#5c9dff'],
-    ['gpt-6.3', '#7ad67a'], ['GPT 6.3', '#7ad67a'], ['openai-codex/gpt-6.3-astra', '#7ad67a'], ['kimi-k3', undefined], ['my-gpt', undefined], ['gpt/other', undefined],
+    ['gpt-6.3', '#7ad67a'], ['GPT 6.3', '#7ad67a'], ['openrouter/openai/gpt-6', '#7ad67a'], ['anthropic/deepseek-v4', '#5c9dff'], ['openai-codex/gpt-6.3-astra', '#7ad67a'], ['kimi-k3', undefined], ['my-gpt', undefined], ['gpt/other', undefined],
   ]
   engine(on, { [`${BAND}/l.md`]: ['# M', ...colors.map(([model]) => `- [ ] t :: a (${model}, Pi)`)].join('\n') })
   await started($)
@@ -3359,5 +3360,15 @@ test('Q6 R3: in a list with no agent, the model takes half of the view, with no 
   const lines = ['● Build          claude-opus-5-6', '□ Check          claude-opus-5-5']
   expect(rows.text).toEqual(lines)
   expect((await tableOf(ui, 32)).text).toEqual(['  Task           Model          ', ...lines])
+  await ui.unmount()
+})
+
+test('Q6 R3: in a view of 14 cells, the indent of a nested row stays in the task column: each column starts at the same cell in each row', async ($, on) => {
+  const plan = '## Tasks\n- [~] Parent :: builder (opus-5-5, Pi)\n  - [ ] Review :: reviewer (gpt-6, Codex)\n    - [ ] Fix :: builder (opus-5-5, Pi)\n'
+  const { ui, rows } = await tableAndBand($, on, plan, 14)
+  // The task column has 5 cells: the row of the second level has 3 cells of indent, the mark and a space.
+  const lines = ['● Pa…  bu…  o…', '  □ …  re…  g…', '   □   bu…  o…']
+  expect(rows.text).toEqual(lines)
+  expect((await tableOf(ui, 14)).text.slice(1)).toEqual(lines)
   await ui.unmount()
 })

@@ -226,7 +226,7 @@ function side({ Box, Text }: Parts, columns: number, key: string, child: RenderC
 // A row of the list in the body, in columns: the task, the status, the agent, the model, and the harness (`rowCells` of
 // table.tsx).
 function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widths) {
-  return side(parts, columns, `row ${at}`, rowCells(parts, taskLineOf(row), widths, columns))
+  return side(parts, columns, `row ${at}`, rowCells(parts, taskLineOf(row), widths, columns - 4))
 }
 
 // The body of the band: the part of the rows that are not hidden that fits in `lines` lines, with the lines `↑ n more`

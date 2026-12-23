@@ -18,6 +18,7 @@ import {
   GRAPHEMES,
   hideAfterRead,
   hideLineOf,
+  indentIn,
   labelOf,
   type List,
   listInViewOf,
@@ -599,7 +600,8 @@ export class Band {
 // The pieces of a row of a task list between the side borders, `inner` columns: the mark, the task, the status, the
 // agent, the model and the harness, as the Claude Code band draws it. Each column starts at the same column in each row,
 // after `COLUMN_GAP` blank columns. A value that is too long ends with "…". The style is only on the values.
-function rowPieces({ indent, mark, task, columns }: TableLine, widths: Widths, inner: number, style: Style): Piece[] {
+function rowPieces({ indent: whole, mark, task, columns }: TableLine, widths: Widths, inner: number, style: Style): Piece[] {
+  const indent = indentIn(whole, widths, inner);
   const painted = ({ text, style: { color, bold, strikethrough, dimColor } }: Cell, width: number): Piece[] => {
     const paint = (one: string) => {
       let out = dimColor ? style.dim(one) : one;

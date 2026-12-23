@@ -1,5 +1,5 @@
 import type { Elements } from 'claude-code'
-import { COLUMN_GAP } from './list'
+import { COLUMN_GAP, indentIn } from './list'
 import type { Cell, CellStyle, TableLine, Widths } from './list'
 
 // The row of the plan table of the pane and of a task list in the band: the mark, the task, the status, the agent, the
@@ -34,15 +34,15 @@ function markOf({ Text }: Parts, indent: string, glyph: string, { color, bold }:
 
 // The cells of a row in columns after the mark: the task, then the columns of `widths`. Each column starts at the same
 // cell in each row, after `COLUMN_GAP` blank cells. A column of 0 cells does not show. A value that is too long ends
-// with …. The style of a cell is only on its value, not on the blank cells. `blank` is the most blank cells after the task.
-export function rowCells(parts: Parts, { indent, mark, task, columns }: TableLine, widths: Widths, blank: number) {
+// with …. The style of a cell is only on its value, not on the blank cells. `inner` is the width of the row.
+export function rowCells(parts: Parts, { indent, mark, task, columns }: TableLine, widths: Widths, inner: number) {
   const { Box, Text } = parts
   const valueOf = ({ text, style }: Cell) => <Text wrap="truncate" {...style}>{text}</Text>
   return [
-    markOf(parts, indent, mark.text, mark.style),
+    markOf(parts, indentIn(indent, widths, inner), mark.text, mark.style),
     <Box key="text" flexGrow={1} width={0}>
       {valueOf(task)}
-      {blankOf(parts, blank)}
+      {blankOf(parts, inner)}
     </Box>,
     ...columns.map((cell, at) => {
       const width = widths[at] as number

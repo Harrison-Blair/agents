@@ -216,6 +216,13 @@ export function columnsOf(rows: Row[], inner: number, hasHeader = false): Widths
   return [task >= TASK_CELLS ? status : 0, agent, model, task - taken(harness) >= TASK_CELLS ? harness : 0]
 }
 
+// The indent of a row in a view of `inner` cells: at most the cells that the task column has beside the mark and its space.
+// So a deep row in a narrow view does not move the columns after the task.
+export function indentIn(indent: string, widths: Widths, inner: number) {
+  const task = widths.reduce((rest, width) => rest - (width > 0 ? width + COLUMN_GAP : 0), inner)
+  return indent.slice(0, Math.max(0, task - 2))
+}
+
 // The lists in the sequence of their file names, by character code.
 export function byFile(lists: List[]) {
   return [...lists].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))

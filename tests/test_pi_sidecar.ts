@@ -3629,3 +3629,17 @@ test("Q6 R3, R4: a narrow plan table cuts neither Agent nor Model when half of t
   const band = await start({ files: { "m.md": `# M\n${models}` }, columns: 36 });
   assert.deepEqual(band.lines().slice(1, -1), ["│ ● Build          claude-opus-5-6 │", "│ □ Check          claude-opus-5-5 │"]);
 });
+
+test("Q6 R3: in a band of 18 columns, the indent of a nested row stays in the task column: each column starts at the same column in each row", async () => {
+  const rows = "- [~] Parent :: builder (opus-5-5, Pi)\n  - [ ] Review :: reviewer (gpt-6, Codex)\n    - [ ] Fix :: builder (opus-5-5, Pi)\n";
+  const lines = ["● Pa…  bu…  o…", "  □ …  re…  g…", "   □   bu…  o…"];
+  const band = await start({ files: { "review.md": `# Review\n${rows}` }, columns: 18 });
+  assert.deepEqual(band.lines().slice(1, -1), lines.map((line) => sideOf(line, 18)));
+  // A document has 1 empty column on each side: 16 columns give a table of 14.
+  piFiles = { "/d/nested.md": `## Tasks\n${rows}` };
+  const table = await start({ columns: 16 });
+  await table.call("sidecar_show", { path: "/d/nested.md", title: "Plan: Nested" });
+  const drawn = table.lines().map((line) => line.trimEnd());
+  const at = drawn.indexOf(` ${lines[0]}`);
+  assert.deepEqual(drawn.slice(at, at + 3), lines.map((line) => ` ${line}`));
+});
