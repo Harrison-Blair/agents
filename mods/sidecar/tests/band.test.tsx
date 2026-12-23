@@ -3520,6 +3520,17 @@ test('Q10 R2, R3: a row and the rows below it move together, by the state of the
   await ui.unmount()
 })
 
+test('Q10 R3: a first subrow that skips a level stays below its own row, and the done row after it stays hidden', async ($, on) => {
+  engine(on, { [`${BAND}/list.md`]: '# Work\n- [~] Release\n    - [-] Check docs\n  - [x] Build\n  - [~] Test\n- [ ] Publish\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 56))
+  const rows = async () => (await frameOf(ui, 56)).slice(1, -1)
+  expect(await rows()).toEqual(['● Release', '    – Check docs', '  ● Test', '□ Publish'].map(task56))
+  await ui.press({ key: 'completed' })
+  expect(await rows()).toEqual(['● Release', '    – Check docs', '  ● Test', '  ✔ Build', '□ Publish'].map(task56))
+  await ui.unmount()
+})
+
 test('Q10 R4: a list that names a plan, nested tasks and the box above a dialog have the order; the plan table keeps the sequence of the plan', async ($, on) => {
   const plan = '## Tasks\n- [-] T1 Docs\n- [ ] T2 Harness\n- [~] T3 Gradient\n'
   const { ui, rows, seen, clock } = await tableAndBand($, on, plan, 52)

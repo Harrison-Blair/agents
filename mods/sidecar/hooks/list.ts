@@ -453,7 +453,7 @@ export function partFrom(marks: Mark[], lines: number, start: number): Part {
 export function moreTexts(part: Part) {
   return {
     up: part.up > 0 ? `↑ ${part.up} more` : '',
-    down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in-progress` : ''}` : '',
+    down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} ${MARKS.doing.status}` : ''}` : '',
   }
 }
 
@@ -691,6 +691,9 @@ function stateOf(group: Row[]): Mark {
 // The rows in the order of their states. A row and the rows below it, at a deeper level, move together, and the rows below
 // it get the same order among themselves. Rows with the same state keep their sequence.
 function byState(rows: Row[]): Row[] {
+  // The rows before the first row at a higher level than the first row belong to the row above them. They stay there.
+  const cut = rows.findIndex(row => row.level < rows[0]!.level)
+  if (cut > 0) return [...byState(rows.slice(0, cut)), ...byState(rows.slice(cut))]
   const groups: [Row, ...Row[]][] = []
   for (const row of rows) {
     const group = groups.at(-1)
