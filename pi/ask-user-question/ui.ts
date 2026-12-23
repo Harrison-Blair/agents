@@ -77,7 +77,7 @@ export function createQuestionUI(
   kb: KeybindingsManager,
   questions: Question[],
   done: (state: State | null) => void,
-): Component & Focusable {
+): Component & Focusable & { dispose(): void } {
   const state = initialState(questions);
   const names = tabNames(questions);
   let editor: Editor | undefined;
@@ -90,9 +90,14 @@ export function createQuestionUI(
   let page = 1;
   let hold: Hold | undefined;
   let hitAt: (x: number, y: number) => Hit | undefined = () => undefined;
+  let drawnSize = "";
   let pressed: Hit | undefined;
   let quietUntil = 0;
   let closed = false; // Pi can send more input to the dialog before it draws the chat again.
+
+  function terminalSize() {
+    return `${tui.terminal.columns}x${tui.terminal.rows}`;
+  }
 
   function refresh() {
     cached = undefined;
@@ -103,10 +108,7 @@ export function createQuestionUI(
   function act(action: Action, input?: string) {
     if (!state.discard && action.type !== "cancel") scroll = undefined;
     const result = apply(state, questions, action);
-    if (result) {
-      closed = true;
-      return done(result === "send" ? state : null);
-    }
+    if (result) return done(result === "send" ? state : null); // Pi calls dispose before done returns.
     if (state.editing) {
       editor = new Editor(tui, { borderColor: (s) => s, selectList: getSelectListTheme() });
       editor.setText(state.answers[state.tab][state.editing]);
@@ -368,6 +370,7 @@ export function createQuestionUI(
   }
 
   function render(width: number): string[] {
+    drawnSize = terminalSize();
     const rows = tui.terminal.rows - rowsAbove(width);
     if (cached?.width === width && cached.rows === rows) return cached.lines;
     const w = Math.max(1, width);
@@ -473,6 +476,8 @@ export function createQuestionUI(
     };
     const offset = top - head.length;
     hitAt = (x, y) => {
+      // Pi knows a new size before it draws it.
+      if (drawnSize !== terminalSize()) return undefined;
       const target = targetAt(x, y);
       const row = target && "row" in target ? target.row : state.cursor[state.tab];
       return target && { target, hold: { row, offset: offset - owners.indexOf(row), width, rows } };
@@ -505,6 +510,9 @@ export function createQuestionUI(
     },
     invalidate() {
       cached = undefined;
+    },
+    dispose() {
+      closed = true;
     },
   };
   return component;

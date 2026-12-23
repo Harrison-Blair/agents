@@ -76,6 +76,7 @@ function ask(text: string, questions = [single, multi], signal?: AbortSignal, se
     overlay: false,
     getFocusedComponent: () => focus,
     setFocus(component: object | null) { focus = component; },
+    requestRender() {},
     hasOverlay() { return this.overlay; },
   };
   const theme = { fg: (_color, s) => s, style: (s) => s };
@@ -269,9 +270,11 @@ test("aborting the dialog returns to chat or leaves an intervening selector in c
     d.render();
     await setImmediate();
     assert.deepEqual(d.dialogs, [""]);
+    const dialog = d.tui.getFocusedComponent() as ReturnType<typeof createQuestionUI>;
     const panel = {}, input = {};
     if (displaced) d.focus(input, panel);
     controller.abort();
+    dialog.handleMouse({ type: "press", button: "left", x: 1, y: 1 }); // Pi can send it before the next draw.
     const cancelled = assert.rejects(d.result, { name: "AbortError" });
     await setImmediate();
     assert.equal(d.tui.getFocusedComponent(), displaced ? input : d.editor);
@@ -825,6 +828,7 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
     // Pi gives the keys back to the chat before the next draw.
     ui.focused = false;
     tui.focus = chat;
+    ui.dispose();
   });
   ui.focused = true;
   const lines = (): string[] => ui.render(width).map((line: string) => line.replace(/\x1b_[^\x07]*\x07|\x1b\[[\d;]*m/g, ""));
@@ -855,11 +859,9 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
     keys(...keys: string[]) {
       for (const key of keys) ui.handleInput(create === createQuestionUI ? key : BYTES[key] ?? key);
     },
-    // Pi draws the new size before the release.
     resize({ rows = tui.terminal.rows, columns = width }: { rows?: number; columns?: number }) {
       tui.terminal.rows = rows;
-      width = columns;
-      lines();
+      tui.terminal.columns = width = columns;
     },
     closed: () => closed,
     inChat: () => tui.focus === chat,
@@ -1156,17 +1158,30 @@ test("a resize between the press and the release cancels the click", (t) => {
   const tall = { ...multi, options: words.map((word) => ({ label: word, description: "text" })) };
   for (const question of [multi, tall]) {
     for (const size of [{ rows: 29 }, { columns: 90 }]) {
-      const d = mouse(t, [question], { rows: 20 });
-      d.keys("1", "right");
-      const { x, y } = d.at("Enter Send answer");
-      d.send("press", x, y);
-      d.resize(size);
-      d.send("click", x, y);
-      assert.equal(d.closed(), undefined);
-      d.click("Enter Send answer");
-      assert.ok(d.closed());
+      // Pi can send the release before or after it draws the new size.
+      for (const draws of [false, true]) {
+        const d = mouse(t, [question], { rows: 20 });
+        d.keys("1", "right");
+        const { x, y } = d.at("Enter Send answer");
+        d.send("press", x, y);
+        d.resize(size);
+        if (draws) d.lines();
+        d.send("click", x, y);
+        assert.equal(d.closed(), undefined);
+        d.click("Enter Send answer");
+        assert.ok(d.closed());
+      }
     }
   }
+});
+
+test("the mouse still works after a resize that leaves the size of the dialog", (t) => {
+  // The pane of sidecar beside the chat can take all new columns.
+  const d = mouse(t, [multi]);
+  d.lines();
+  d.tui.terminal.columns += 10;
+  d.click("Title");
+  assert.match(d.text(), /\[x\] Title/);
 });
 
 test("a press that brings the keys back still clicks when the open field moves the list", (t) => {
