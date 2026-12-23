@@ -167,7 +167,7 @@ def check_snapshot(snapshot):
 
 
 def check_local_checks(local_checks):
-    if not isinstance(local_checks, list):
+    if not isinstance(local_checks, (list, tuple)):
         raise ValueError("Expected a list of local checks")
     for row in local_checks:
         if not isinstance(row, dict) or set(row) != {"result", "check", "evidence", "commit"}:
@@ -190,9 +190,14 @@ def markdown_text(value):
 
 def local_text(value):
     """Keep the Markdown of the author, but no text can end the cell or start an HTML block."""
-    value = re.sub(r"\\*\|", r"\\|", " ".join(value.split()))
-    parts = re.split(r"(`[^`]*`)", value)
-    return "".join(part if i % 2 else html.escape(part, quote=False) for i, part in enumerate(parts))
+    def escape(match):
+        if match[1]:
+            # A backslash in a code span is literal. The table removes only the one before the pipe.
+            return match[0].replace("|", r"\|")
+        return html.escape(re.sub(r"\\*\|", r"\\|", match[0]), quote=False)
+
+    # A code span ends at a run of backticks with the length of its start.
+    return re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|[^`]+|`+", escape, " ".join(value.split()))
 
 
 def verification(snapshot, local_checks, no_ci):
@@ -233,9 +238,8 @@ def verification(snapshot, local_checks, no_ci):
     return lines
 
 
-def report(snapshot, categories, local_checks=None, no_ci=False):
+def report(snapshot, categories, local_checks=(), no_ci=False):
     check_snapshot(snapshot)
-    local_checks = [] if local_checks is None else local_checks
     check_local_checks(local_checks)
     if no_ci and snapshot["checks"]:
         raise ValueError("The snapshot has a CI check, so the repository has CI")

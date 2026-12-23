@@ -41,6 +41,11 @@ def total(result):
     return result.split("## Verification", 1)[1].split("<details>", 1)[0].split("\n|", 1)[0].strip()
 
 
+def shown_code(cell):
+    """Return the code spans that a reader sees. The table removes the backslash before each pipe."""
+    return [match[2] for match in re.finditer(r"(`+)(.+?)\1", cell.replace(r"\|", "|"))]
+
+
 def snapshot(files=None, checks=None):
     return {"repository": "owner/project", "base": OLD_SHA, "head": SHA,
             "merge_base": OLD_SHA, "files": [] if files is None else files,
@@ -204,7 +209,8 @@ class VerificationTests(unittest.TestCase):
 
     def test_verification_is_open_and_stands_before_loc(self):
         result = EVIDENCE.report(snapshot(checks=[ci("build")]), {}, [local()])
-        self.assertTrue(result.startswith("## Verification\n\n**2 checks passed.**\n\n| Result | Check | Evidence |\n"))
+        self.assertTrue(result.startswith("## Verification\n\n**2 checks passed.**\n\n"
+                                          "| Result | Check | Evidence |\n| --- | --- | --- |\n| ✅ Passed |"))
         self.assertLess(result.index("| ✅ Passed | Unit tests |"), result.index("<details>"))
         self.assertIn("<summary>LOC by category</summary>", result)
         self.assertEqual(result.count("<details>"), 1)
@@ -223,6 +229,13 @@ class VerificationTests(unittest.TestCase):
             ("✅ Passed", "good, `aaaaaaa`")])
         self.assertEqual(total(result), "**1 check failed. 1 timed out. 1 waiting for action. 1 canceled. 1 stale. "
                                         "1 pending. 1 skipped. 1 neutral. 1 passed.**")
+
+    def test_ci_errors_count_as_one_failed_row(self):
+        checks = [ci("test", "failure"), ci("deploy", "error"), ci("lint", "startup_failure"), ci("build")]
+        result = EVIDENCE.report(snapshot(checks=checks), {})
+        self.assertEqual(table(result), [["❌ Failed", "CI, 3 jobs", "test, deploy, lint, `aaaaaaa`"],
+                                         ["✅ Passed", "CI, 1 job", "build, `aaaaaaa`"]])
+        self.assertEqual(total(result), "**1 check failed. 1 passed.**")
 
     def test_passed_ci_with_an_unverified_row(self):
         gap = local("Restart of the app", "not verified", "Covered by tests only", None)
@@ -273,6 +286,14 @@ class VerificationTests(unittest.TestCase):
             ["✅ Passed", "CI, 1 job", r"[lint \| types fast](https://example.invalid/a%7Cb), `aaaaaaa`"],
             ["✅ Passed", r"Run `a \| b` then &lt;/details&gt;", r"see [log](https://example.invalid) \| ok, `aaaaaaa`"]])
         self.assertEqual(result.count("</details>"), 1)
+
+    def test_commands_in_code_spans_stay_the_same(self):
+        for command in (r'grep "a\|b"', "ps | wc", r'grep "a\\|b" <in && x', r"end\|"):
+            with self.subTest(command=command):
+                result = EVIDENCE.report(snapshot(), {}, [local(f"Run `{command}`", evidence=f"``{command}`` | ok")])
+                [[_, check, evidence]] = table(result)
+                self.assertEqual(shown_code(check), [command])
+                self.assertEqual(shown_code(evidence), [command, "aaaaaaa"])
 
 
 class BoundaryTests(unittest.TestCase):
@@ -329,6 +350,19 @@ class BoundaryTests(unittest.TestCase):
             text = result.stdout.decode("utf-8")
             self.assertEqual(total(text.replace("\r\n", "\n")), "**No CI in this repository. 1 check passed.**")
             self.assertIn("| ✅ Passed | Größe |", text)
+
+    def test_report_cli_rejects_null_as_local_checks(self):
+        with tempfile.TemporaryDirectory(prefix="pr report ") as temp:
+            root = Path(temp)
+            for name, data in (("snapshot", snapshot(checks=[ci("build")])), ("categories", {}), ("checks", None)):
+                (root / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+            result = subprocess.run([sys.executable, "-B", str(SCRIPT), "report",
+                                     "--snapshot", str(root / "snapshot.json"),
+                                     "--categories", str(root / "categories.json"),
+                                     "--checks", str(root / "checks.json")], capture_output=True, encoding="utf-8")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("Expected a list of local checks", result.stderr)
 
     def test_report_cli_accepts_file_paths_with_spaces(self):
         with tempfile.TemporaryDirectory(prefix="pr report ") as temp:
