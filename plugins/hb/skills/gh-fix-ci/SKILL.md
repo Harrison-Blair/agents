@@ -1,6 +1,6 @@
 ---
 name: gh-fix-ci
-description: Wait for the checks of a GitHub pull request, report which checks ran, and fix each failure that the pull request caused. Use after you open a pull request or push to one, and when USER asks to watch the checks or to fix failed CI. Do not use for a branch without a pull request.
+description: Wait for the checks of a GitHub pull request, report which checks ran, and fix each failure that the pull request caused. Use after you open a pull request or push to one in a repository with CI, and when USER asks to watch the checks or to fix failed CI. Do not use for a branch without a pull request.
 ---
 
 # Fix the Checks of a Pull Request
