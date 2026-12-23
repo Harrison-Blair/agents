@@ -180,6 +180,9 @@ If a feature cannot have the same form in a harness, record the difference and i
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the band and the count of the tasks of a plan.
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
+An indented `plan:` line belongs to the row above it. While that row is in progress, the tasks of its plan are nested rows below it.
+The count of the list and the box above a dialog leave out the nested rows.
+A row with more than one agent has one line for each agent. The added lines are not tasks.
 It also contains the mark, the status text, and the style of each row state.
 It also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains the layout of the top line of the band and of the plan table, as cells with style names.
@@ -200,6 +203,8 @@ While the pane has no seat, the band also shows the documents of the tool `show`
 After a close of the pane beside the chat, the band does not show them until `/sidecar`, `open_pane` or a new `show`.
 In Pi, `isDismissed` of `band.ts` holds that close. A document and the task lists are tabs of one top line.
 Claude Code scrolls the band. The mod does not move a document in the band itself.
+`band.tsx` draws each row of the task list in view. When a different list comes into view, it moves the band to its start with `$.ui.scroll`.
+In Pi, the band shows a part of a long list, and `pi/sidecar/band.ts` moves that part.
 The skill `tasks` of `sidecar` is in `mods/sidecar/skills/tasks/SKILL.md`. It gives the agent the rules of the band.
 The skill has the name `tasks`, not `band`. Claude Code refuses a command of a mod that has the name of a skill of the same mod. The test kit does not show that refusal.
 The skill `pane` of `sidecar` is in `mods/sidecar/skills/pane/SKILL.md`. It gives the agent the rules of the pane.

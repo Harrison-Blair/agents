@@ -27,7 +27,9 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - One line is one row: `- [ ] text`. Use `[~]` for a row in progress and `[x]` for a done row.
 - Put 2 spaces before a row for each level below the first level.
 - To show who does a row, add ` :: agent (model, harness)` at the end of its line, for example ` :: reviewer (gpt-6.3-astra, Codex)`. Write the model name without its provider. The band and the plan table show the status, the agent, the model, and the harness in columns. A narrow view leaves out the harness first, then the status.
+- When more than one agent does a row, divide their names with a comma and a space, for example ` :: builder-1, builder-2 (opus-5-5, Codex)`. The band and the plan table show one line for each agent. The lines after the first have no mark. They are not tasks.
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan. It ignores the rows of the list file.
+- A row of a list file can also name a plan. Write the line `plan: <path>` below that row, with 4 spaces before it. While the row is `[~]`, the band shows the tasks of that plan below the row, one level deeper. The count of the list does not include these tasks. A `plan:` line at the start of a line has priority over these lines.
 - In a plan, a row has the same form: `- [ ] text`, `[~]` for a row in progress, `[x]` for a done row, and ` :: agent (model, harness)` at the end.
 - For work from an approved plan, each agent changes its rows in the plan. Only the coordinator changes a review row. If the work needs a list, reuse the planning list for that work when one exists. Keep only the heading and the `plan:` line. If the work needs no list, clear the finished planning list.
 - A row with subrows becomes `[x]` only after its last subrow is `[x]`. Only the agent that made the list makes that change.
@@ -41,14 +43,14 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - To write a list file with no content, use the Write tool. Do not use a shell command.
 - The band shares its top line with the documents of `mcp__sidecar__show` while the pane does not show them. A new list or a change of a list does not take the view from a document.
 - USER hides the band with `/band`, documents included. A new list file or a new document shows it again.
-- **Show completed** adds finished tasks to all lists for the session. A list with all tasks done does not show. A long list shows the part around the task in focus.
-- Question dialogs and permission prompts show the list in a box above them. A tall question dialog cuts the box top.
+- **Show completed** adds finished tasks to all lists for the session. A done task also shows while a task below it at a deeper level is open. A list with all tasks done does not show. The band contains each row of a long list. USER scrolls it with the mouse wheel. A different list starts at its first row.
+- Question dialogs and permission prompts show the list in a box above them. The box does not show the tasks of a plan that a row names. A tall question dialog cuts the box top.
 
 ## Pi
 
 - With no band folder in the system prompt, make no list. Example: `pi --no-session`.
 - To write a list file with no content, use the `write` tool. Do not use a shell command.
 - USER hides the band with `/band`. A new list file shows it again.
-- **Show completed** adds finished tasks to all lists for the session. A list with all tasks done does not show. A long list shows the part around the task in focus.
+- **Show completed** adds finished tasks to all lists for the session. A done task also shows while a task below it at a deeper level is open. A list with all tasks done does not show. A long list shows the part around the task in focus.
 - USER scrolls a long list with Shift+PageUp and Shift+PageDown. In fullscreen mode, the mouse wheel over the band also scrolls it. Alt+[ and Alt+] show the list before or after the list in view.
 - A question dialog shows the band above it. The band then takes at most a third of the terminal rows. In a short terminal, the dialog can take all rows. Then the band does not show, and its keys go to the dialog until the dialog closes.
