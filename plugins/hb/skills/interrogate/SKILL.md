@@ -18,7 +18,7 @@ For an implementation plan, use [the plan form](../dispatch/references/owner.md#
 
 ## Choose what to ask
 
-Facts are your job. Decisions belong to USER. Ask about a choice only when the answer changes what USER gets, the project does not settle it, and a wrong guess is costly. Examples include what a close button does with a document, a public interface, data loss, platform support and a step that is hard to reverse.
+Facts are your job. Decisions belong to USER. Ask about a choice only when the answer changes what USER gets, the project does not settle it, and a wrong guess is costly. Examples include something that moves or disappears by default, a public interface, data loss, platform support and a step that is hard to reverse.
 
 1. Check facts first, within current permissions. Use the project, logs, tools or a small experiment in a scratch location. Show the result instead of a question USER must answer from memory. If a fact is unavailable, say so. Never base an option on a guess.
 2. Check the premise of each choice, including premises that several questions share. For example, first ask whether sessions should resume. Only a yes permits questions about which saved tab to open.
