@@ -10,6 +10,9 @@ import { type Homes, Picker, type PickStyle } from "./picker.ts";
 import {
   bandCommandOf,
   bandViewOf,
+  type Cell,
+  type Color,
+  COLUMN_GAP,
   columnsOf,
   cutTo,
   GRAPHEMES,
@@ -26,11 +29,11 @@ import {
   readLists,
   type Row,
   rowsInBand,
-  TABLE_HEADER,
   type TableLine,
   taskLineOf,
   toggledHide,
   topCellsOf,
+  type Widths,
 } from "../../mods/sidecar/hooks/list.ts";
 
 // The styles of the band. The frame has the style of the frame of the Claude Code band ("subtle").
@@ -39,7 +42,8 @@ export type Style = {
   dim(text: string): string;
   bold(text: string): string;
   strikethrough(text: string): string;
-  color(name: "success" | "warning", text: string): string;
+  // A color of the theme, or the hex color of a model family.
+  color(color: Color, text: string): string;
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
   // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
   widthOf(text: string): number;
@@ -592,39 +596,39 @@ export class Band {
 
 }
 
-// The pieces of a row of a task list between the side borders, `inner` columns: the mark, the task, the agent and the
-// model, as the Claude Code band draws it. Each column starts at the same column in each row. 1 column is before the
-// agent column and before the model column. A value that is too long ends with "…". The style is only on the values.
-function rowPieces(line: TableLine, widths: { agent: number; model: number }, inner: number, style: Style, isDim = false): Piece[] {
-  const { indent, glyph, style: rowStyle, values } = line;
-  const paint = (text: string) => {
-    let out = isDim ? style.dim(text) : text;
-    if (rowStyle.strikethrough) out = style.strikethrough(out);
-    if (rowStyle.bold) out = style.bold(out);
-    return rowStyle.color ? style.color(rowStyle.color, out) : out;
-  };
-  const mark = (text: string) => {
-    const bold = rowStyle.bold ? style.bold(text) : text;
-    return rowStyle.color ? style.color(rowStyle.color, bold) : bold;
-  };
-  const value = (text: string, width: number): Piece[] => {
+// The pieces of a row of a task list between the side borders, `inner` columns: the mark, the task, the status, the
+// agent, the model and the harness, as the Claude Code band draws it. Each column starts at the same column in each row,
+// after `COLUMN_GAP` blank columns. A value that is too long ends with "…". The style is only on the values.
+function rowPieces({ indent, mark, task, columns }: TableLine, widths: Widths, inner: number, style: Style): Piece[] {
+  const painted = ({ text, style: { color, bold, strikethrough, dimColor } }: Cell, width: number): Piece[] => {
+    const paint = (one: string) => {
+      let out = dimColor ? style.dim(one) : one;
+      if (strikethrough) out = style.strikethrough(out);
+      if (bold) out = style.bold(out);
+      return color ? style.color(color, out) : out;
+    };
     const cut = cutTo(text, width, style.widthOf);
     return [[cut, paint], [" ".repeat(Math.max(0, width - style.widthOf(cut))), asIs]];
   };
-  const column = (text: string, width: number): Piece[] => (width === 0 ? [] : [[" ", asIs], ...value(text, width)]);
-  const room = Math.max(0, inner - style.widthOf(indent + glyph) - 1 - (widths.agent > 0 ? widths.agent + 1 : 0) - (widths.model > 0 ? widths.model + 1 : 0));
-  return [[indent, asIs], [glyph, mark], [" ", asIs], ...value(values[0], room), ...column(values[1], widths.agent), ...column(values[2], widths.model)];
+  const taken = widths.reduce((sum, width) => sum + (width > 0 ? width + COLUMN_GAP : 0), 0);
+  const markWidth = style.widthOf(mark.text);
+  const room = Math.max(0, inner - style.widthOf(indent) - markWidth - 1 - taken);
+  return [
+    [indent, asIs], ...painted(mark, markWidth), [" ", asIs], ...painted(task, room),
+    ...columns.flatMap((cell, at): Piece[] => {
+      const width = widths[at] as number;
+      return width === 0 ? [] : [[" ".repeat(COLUMN_GAP), asIs], ...painted(cell, width)];
+    }),
+  ];
 }
 
 // The plan table of a plan document, `width` columns: a dim header row, then one row for each task line, with the marks
 // and the styles of the band (`planTableOf` of list.ts).
 function tableLines(rows: Row[], width: number, style: Style) {
-  const { widths, lines } = planTableOf(rows, width);
-  const header: TableLine = { indent: "", glyph: " ", style: { bold: false, strikethrough: false }, values: TABLE_HEADER };
-  const line = (pieces: Piece[]) => {
-    const cut = fit(pieces, width, style.widthOf);
+  const { widths, header, lines } = planTableOf(rows, width);
+  return [header, ...lines].map((one) => {
+    const cut = fit(rowPieces(one, widths, width, style), width, style.widthOf);
     const room = Math.max(0, width - cut.reduce((sum, [text]) => sum + style.widthOf(text), 0));
     return paintOf([...cut, [" ".repeat(room), asIs]]);
-  };
-  return [line(rowPieces(header, widths, width, style, true)), ...lines.map((one) => line(rowPieces(one, widths, width, style)))];
+  });
 }

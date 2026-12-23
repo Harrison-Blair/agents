@@ -13,6 +13,7 @@ import {
   HStack,
   isKeyRelease,
   matchesKey,
+  parseColor,
   ScrollView,
   type TuiAltScreen,
   type TuiMainScreen,
@@ -25,7 +26,7 @@ import { access, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closedOf, hasDockRoom, isDocument, isOneLine } from "../../mods/sidecar/hooks/helpers.ts";
-import { BAND_COMMAND, graphemesOf, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
+import { BAND_COMMAND, type Color, graphemesOf, isPlan, planTasks } from "../../mods/sidecar/hooks/list.ts";
 import {
   CLOSE_PANE_REPLY,
   bandNote,
@@ -164,7 +165,8 @@ function styleOf(theme: Theme) {
     dim: (text: string) => theme.fg("dim", text),
     bold: (text: string) => theme.bold(text),
     strikethrough: (text: string) => theme.strikethrough(text),
-    color: (name: "success" | "warning", text: string) => theme.fg(name, text),
+    // `theme.fg` takes only the names of the theme and refuses a hex color.
+    color: (color: Color, text: string) => (color === "success" || color === "warning" ? theme.fg(color, text) : theme.style(text, { fg: parseColor(color) })),
     chosen: (text: string) => theme.bg("selectedBg", text),
     widthOf: visibleWidth,
     // Pi exits when a line is wider than the terminal. An overlay goes over the screen with `compositeTuiLine`, which

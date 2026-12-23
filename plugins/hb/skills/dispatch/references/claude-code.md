@@ -9,7 +9,7 @@ Read this file only in Claude Code. If the session instructions require a differ
 - For a builder that works alone, get the absolute path of its checkout and the current commit there from the owner. Put both in the brief. The builder checks both before its first change and works only there.
 - Start each parallel builder in its own Git worktree. A worktree of the Agent tool can start from the default branch. So get the full commit of the owner's branch from the owner, and put it in the brief. The builder first makes its branch from that commit. It reports the name of its branch.
 - When `sidecar:tasks` is available, load it. Its rules decide each list in the band. Keep the backlog in the band, in the list file `0-dispatch.md` in the band folder. Its first line is `# Dispatch`. The band shows its lists in the sequence of the file names, so this list comes first.
-  - Each request is one row: `- [~] <ID> <short name>: <state> :: <owner> (<model>)`. Put the words of USER on the next line, after 4 spaces and `> `. The band does not show that line.
+  - Each request is one row: `- [~] <ID> <short name>: <state> :: <owner> (<model>, <harness>)`. Write the model name without its provider. Put the words of USER on the next line, after 4 spaces and `> `. The band does not show that line.
   - Use `[ ]` for a request that starts later, `[x]` for a request that is done or stopped, and `[~]` for each other state.
   - When you start an owner, also write the list file `<ID>.md` in the band folder: the line `# <ID> <short name>`, then the line `plan: <plan path>`. The band shows the tasks of that plan.
   - When a request is done or stopped, write its file `<ID>.md` with no content. When USER ends Dispatch, also write `0-dispatch.md` with no content.

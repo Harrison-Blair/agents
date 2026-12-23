@@ -151,8 +151,8 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
   It also gives the parts of a document (`piecesOf`) to the pane and to the band.
 - `inband.tsx`: the documents in the band. It gives the tabs and the drawing of the document in view to `band.tsx`.
   It also moves the band to its top and to the target of a place with `$.ui.scroll`.
-- `table.tsx`: the row of the plan table and of a task list in the band: the mark, the task, the agent, and the model.
-  It imports only types from `claude-code`. `band.tsx` and `pane.tsx` draw their rows with it.
+- `table.tsx`: the row of the plan table and of a task list in the band: the mark, the task, the status, the agent, the model, and the harness.
+  It imports only types from `claude-code`. It also imports `./list`. `band.tsx` and `pane.tsx` draw their rows with it.
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
 
 A module imports only the modules that are before it in this sequence:
@@ -180,7 +180,8 @@ If a feature cannot have the same form in a harness, record the difference and i
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
 `list.ts` contains the task-line rules of the band and the count of the tasks of a plan.
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the band.
-It also contains the mark and the style of each row state.
+It also contains the mark, the status text, and the style of each row state.
+It also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains the layout of the top line of the band and of the plan table, as cells with style names.
 It also contains the decisions of the band: the list in view, the hide, the rows of a task list, and the answer of /band.
 It also contains the parts of a document (`documentParts`): the sections, and the plan table of a plan.
