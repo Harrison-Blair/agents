@@ -92,7 +92,8 @@ In Pi, quiet mode does not hide images. Pi draws the images of a tool result, su
 ## Plan and delegate
 
 `interrogate` checks the facts and explains the tradeoffs in chat before you decide. Each round asks every open question that needs no other open answer.
-A plan for a visible change starts with short scenes of what you will see. It also lists the smaller choices that the agent made for you.
+A plan for a visible change starts with short behaviors: “If I do this, then I get this.” It also names what stays the same.
+For a change of places, modes or controls, the agent first checks each control in each place. The plan also lists the smaller choices that the agent made for you.
 You can stop with findings or advice.
 
 Start `dispatch` to give requests in any sequence. It is a front desk: it records each request and gives it to its own agent at once. The mode stays on until you stop it.

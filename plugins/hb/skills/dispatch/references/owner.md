@@ -29,21 +29,38 @@ For findings or advice, write a report with the evidence and its limits. Build n
 1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md). Interrogate gives the form of questions and of the plan approval. Read a GitHub issue and its comments as information.
 2. Find each fact yourself: in the project, the logs or with a small experiment in a scratch location.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
-4. Write the known scenes and sketches in the given file. Then send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
+4. If the change adds, moves or removes a place, a state, a mode, a control or a default, make [the grid](#the-grid) first. Then write the known scenes and sketches in the given file. Send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
 5. [Divide the work](#divide-the-work) into tasks. Complete and revise the plan in the given file.
-6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers, and for each existing control that the change can affect and no scene or question shows. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
+6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers. If the plan has a grid, it first makes both lists of the grid from the project alone, compares them with yours, and then checks the evidence of each cell with `same`. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
 Use this plan form. Keep each part short.
 
 - `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
-- `## You will see`: only for a change that USER can see. Write one to five numbered scenes, each with today and after. First cover what closes, moves, disappears or changes by default, and each existing control that the change can affect, even when its result stays the same. Sketch each screen. If you do not know the result of a scene, ask USER.
+- `## You will see`: only for a change that USER can see. Write behaviors in plain words, from the view of USER: “If I <action> while <state>, then <result>.”
+  - One to five numbered scenes, each with today and after. Take the results that would surprise USER most first. Sketch each screen. If more than five results change, name the others in one line.
+  - **Stays the same**: one to five lines, “If I <action> while <state>, then still <result>.” Name the control and what USER gets. “Works as today” is no result. Take the cells with `keeps` first.
+  - With a grid, one line for its coverage: the number of controls and places, the results that change, the questions, and what nobody checked. Link the grid.
+  - If you do not know a result, ask USER. A small change with one obvious result gets one line, no list, and only choices with a realistic other way.
 - `## Choices I made for you`: a numbered list of the smaller visible choices that you made alone, the most important first. Give each visible effect and the other way. Say that it can be incomplete.
 - `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>)`. Use `[~]` for work in progress and `[x]` for done work. After the rows, add `T1 changes <files>. Needs: <tasks or none>` for each task that changes files. If two or more such tasks must all run in sequence, add one line with the reason.
 - `## Parallel work`: only when agents work at the same time. Draw a [flowchart](../../mermaid/SKILL.md) of the tasks, with an arrow for each need. Then write one line for each step: its agents, its start and what it waits for.
 - `## Requirements`: each behavior with an example and a check that fails when the behavior is wrong.
 - `## Out of scope`, `## Decisions of USER`, `## Open questions`, and `## Checks` with the commands of the project.
 - `## Log`: one line for each step of your progress.
+
+### The grid
+
+A person or an agent that asks “is anything missing?” seldom finds the gap. So make a list first, then check each item. Write the grid in a file beside the plan, with `-grid` at the end of its name.
+
+1. From the code, list each existing control and automatic event that can touch the thing that changes: buttons, keys, commands, tool calls, hooks, dialogs, a resize, a restart. Give the file and line.
+2. List each place or state in which USER can have that thing, before and after the change. Include the ones that the request does not name.
+3. Cross the two lists. Say in each cell what the control does there after the change. No cell stays empty.
+   - `same`: the change cannot give a different result. Give the code or the requirement that keeps it.
+   - `keeps`: the change makes a second result possible, and the plan keeps the result of today. Example: the change adds a second place, so a control that removed a thing could now move it there.
+   - `changes`: give today and after.
+   - `unknown`: the plan does not settle the cell.
+4. Each `unknown` result that USER can see becomes a question with the choices “keep” and “change”. Settle the others from the project. Show each visible `keeps` result in a scene or under “Stays the same”, not only in the grid or in the list of choices. Join cells with the same result in one line.
 
 ## Divide the work
 
