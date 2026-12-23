@@ -125,7 +125,8 @@ async function showQuestions(ui: ExtensionUIContext, questions: Question[], sign
         slot.children = children;
         tui.setFocus(focus);
       };
-      return Object.assign(current, { dispose() { dialog = undefined; } });
+      const { dispose } = current;
+      return Object.assign(current, { dispose() { dispose(); dialog = undefined; } });
     });
   } finally {
     signal?.removeEventListener("abort", abort);

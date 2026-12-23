@@ -226,13 +226,6 @@ export function formatResult(
   return { text: lines.join("\n"), structured: { declined: false, answers: entries } };
 }
 
-export function bodyWithFooter(view: string[], height: number, foot: string[]): string[] {
-  const lines = [...view];
-  while (lines.length < height) lines.push("");
-  lines.push(...foot);
-  return lines;
-}
-
 // Picks the tabs to show when they do not all fit. `widths` are the display
 // widths of each tab; tabs are joined by `gap` columns. Returns [start, end).
 // Grows from the current tab, rightward first, while the total fits `available`.
