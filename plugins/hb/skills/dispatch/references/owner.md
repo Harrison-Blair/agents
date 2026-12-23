@@ -34,17 +34,18 @@ For findings or advice, write a report with the evidence and its limits. Build n
 6. If the plan has a grid or the change is not tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers. If the plan has a grid, it first makes both lists of the grid from the project alone, compares them with yours, and then checks the evidence of each cell with `same`. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
-Use this plan form. Keep each part short.
+Use this plan form in this sequence. Keep each part short. Only the title and the graph stand above the tasks.
 
-- `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
+- `# Plan: <ID> <title>`. The title says what changes, because no text explains it above the graph.
+- `## Execution`: only a [flowchart](../../mermaid/SKILL.md), also for one task. Draw one box for each task, one for the review and one for the delivery, with an arrow for each need. Name the end that USER chose in the last box, for example `PR, merge, install`. Before that answer, write `Delivery`.
+- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>, <harness>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>, <harness>)`. Write the model name without its provider. Use `[~]` for work in progress and `[x]` for done work. After the rows, add `T1 changes <files>. Needs: <tasks or none>` for each task that changes files. If two or more such tasks must all run in sequence, add one line with the reason. If agents work at the same time, then write one line for each step: its agents, its start and what it waits for.
+- `## Summary`: what changes and why, what USER can lose, and where an approved build stops.
 - `## You will see`: only for a change that USER can see. Write behaviors in plain words, from the view of USER: “If I <action> while <state>, then <result>.”
   - One to five numbered scenes, each with today and after. Take first what closes, moves, disappears or changes by default. Sketch each screen. If more than five results change, name the others in one line.
   - **Stays the same**: one to five lines, “If I <action> while <state>, then still <result>.” Write more only when other visible `keeps` results need them. Join equal results in one line. Name the control and what USER gets. “Works as today” is no result. Take the cells with `keeps` first. The rules for scenes also apply to these lines: show them with the first questions, check them before the merge and report each one that nobody could check. A different result stops the merge.
   - With a grid, one line for its coverage: the number of controls and places, the results that change, the questions, and what nobody checked. Link the grid.
   - If you do not know a result, ask USER. A small change with one obvious result gets one line, no list, and only choices with a realistic other way.
 - `## Choices I made for you`: a numbered list of the smaller visible choices that you made alone, the most important first. Give each visible effect and the other way. Say that it can be incomplete.
-- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>, <harness>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>, <harness>)`. Write the model name without its provider. Use `[~]` for work in progress and `[x]` for done work. After the rows, add `T1 changes <files>. Needs: <tasks or none>` for each task that changes files. If two or more such tasks must all run in sequence, add one line with the reason.
-- `## Parallel work`: only when agents work at the same time. Draw a [flowchart](../../mermaid/SKILL.md) of the tasks, with an arrow for each need. Then write one line for each step: its agents, its start and what it waits for.
 - `## Requirements`: each behavior with an example and a check that fails when the behavior is wrong.
 - `## Out of scope`, `## Decisions of USER`, `## Open questions`, and `## Checks` with the commands of the project.
 - `## Log`: one line for each step of your progress.
