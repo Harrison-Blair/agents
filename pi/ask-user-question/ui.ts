@@ -161,7 +161,7 @@ export function createQuestionUI(
   }
 
   function handleMouse(event: TuiMouseEvent) {
-    if (closed || event.button !== "left") return undefined;
+    if (closed || dockPlace().at < 0 || event.button !== "left") return undefined;
     if (event.type === "press") {
       const hit = hitAt(event.x, event.y);
       pressed = Date.now() < quietUntil ? undefined : hit;
@@ -487,14 +487,19 @@ export function createQuestionUI(
     return lines;
   }
 
-  // The rows of the widgets above the dialog, such as the band of task lists of sidecar. Both Pi renderers mount the
-  // transcript first, then the sections of the input dock. The widgets are in the section before the section of the
-  // dialog, after 1 spacer row that HOST_ROWS counts.
-  function rowsAbove(width: number) {
+  // Both Pi renderers mount the transcript first, then the sections of the input dock. No section has the dialog while a
+  // selector covers it.
+  function dockPlace() {
     const dock = tui.children.slice(1) as Container[];
-    const at = dock.findIndex((section) => section.children.includes(component));
+    return { dock, at: dock.findIndex((section) => section.children.includes(component)) };
+  }
+
+  // The rows of the widgets above the dialog, such as the band of task lists of sidecar. The widgets are in the section
+  // before the section of the dialog, after 1 spacer row that HOST_ROWS counts.
+  function rowsAbove(width: number) {
+    const { dock, at } = dockPlace();
     if (at < 1) return 0;
-    const lines = (dock[at - 1] as Container).children.reduce((sum, child) => sum + child.render(width).length, 0);
+    const lines = dock[at - 1].children.reduce((sum, child) => sum + child.render(width).length, 0);
     return Math.max(0, lines - 1);
   }
 
@@ -505,6 +510,7 @@ export function createQuestionUI(
     get focused() { return focused; },
     set focused(value) {
       focused = value;
+      if (!value) pressed = undefined; // A selector can cover the dialog before the release.
       if (editor) editor.focused = value;
       cached = undefined;
     },

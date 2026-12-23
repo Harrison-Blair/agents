@@ -271,10 +271,13 @@ test("aborting the dialog returns to chat or leaves an intervening selector in c
     await setImmediate();
     assert.deepEqual(d.dialogs, [""]);
     const dialog = d.tui.getFocusedComponent() as ReturnType<typeof createQuestionUI>;
+    const press = () => dialog.handleMouse({ type: "press", button: "left", x: 1, y: 1 });
     const panel = {}, input = {};
     if (displaced) d.focus(input, panel);
+    // Pi can send a press to the dialog of the last draw.
+    press();
     controller.abort();
-    dialog.handleMouse({ type: "press", button: "left", x: 1, y: 1 }); // Pi can send it before the next draw.
+    press();
     const cancelled = assert.rejects(d.result, { name: "AbortError" });
     await setImmediate();
     assert.equal(d.tui.getFocusedComponent(), displaced ? input : d.editor);
@@ -810,11 +813,12 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   let closed: { answers: ReturnType<typeof initialState>["answers"] } | null | undefined;
-  const chat = {};
+  const chat = {}, selector = {};
+  const slot: { children: object[] } = { children: [] };
   const tui = {
     mode: "fullscreen",
     terminal: { rows, columns: width },
-    children: [],
+    children: [{ children: [] }, { children: [] }, slot], // the transcript, the widgets and the slot of the dialog
     focus: undefined as object | undefined,
     requestRender() {},
     setFocus(component: { focused: boolean }) { tui.focus = component; component.focused = true; },
@@ -830,6 +834,7 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
     tui.focus = chat;
     ui.dispose();
   });
+  slot.children = [ui];
   ui.focused = true;
   const lines = (): string[] => ui.render(width).map((line: string) => line.replace(/\x1b_[^\x07]*\x07|\x1b\[[\d;]*m/g, ""));
   const send = (type: string, x: number, y: number, button = "left") => ui.handleMouse({ type, button, x, y });
@@ -865,6 +870,16 @@ function mouse(t: TestContext, questions: Question[], { width = 80, rows = 40, c
     },
     closed: () => closed,
     inChat: () => tui.focus === chat,
+    inSelector: () => tui.focus === selector,
+    cover() {
+      slot.children = [selector];
+      ui.focused = false;
+      tui.focus = selector;
+    },
+    uncover() {
+      slot.children = [ui];
+      tui.setFocus(ui);
+    },
     // The answers that Send gives.
     answers: () => formatResult(questions, closed!.answers).structured.answers.map((a) => a.answers),
   };
@@ -1153,6 +1168,29 @@ test("after Send or Discard, input before the next draw changes no answer and le
   }
 });
 
+test("a dialog under a selector ignores the mouse and leaves the keys in the selector", (t) => {
+  for (const covers of ["before the press", "between the press and the click", "only between the press and the click"]) {
+    const d = mouse(t, [single, multi]);
+    d.keys("1", "right", "right");
+    const { x, y } = d.at("Enter Send");
+    const before = covers === "before the press";
+    if (!before) d.send("press", x, y);
+    d.cover();
+    if (before) {
+      assert.equal(d.send("press", x, y), undefined);
+      assert.equal(d.send("press", 40, 3), undefined);
+      assert.equal(d.send("press", x, y), undefined);
+    }
+    if (covers.startsWith("only")) d.uncover();
+    assert.equal(d.send("click", x, y), undefined, covers);
+    assert.equal(d.closed(), undefined);
+    if (!covers.startsWith("only")) assert.ok(d.inSelector());
+    d.uncover();
+    d.click("Enter Send");
+    assert.deepEqual(d.answers(), [["Summary"], []]);
+  }
+});
+
 test("a resize between the press and the release cancels the click", (t) => {
   // The short dialog keeps its height and moves on the screen. The tall one also grows.
   const tall = { ...multi, options: words.map((word) => ({ label: word, description: "text" })) };
@@ -1414,7 +1452,7 @@ test("a paste of 20 lines and a click on a tab save the lines, not the marker of
 });
 
 test("the bytes of a mouse in the fullscreen screen of Pi: a click, a drag, the right button and a selection", { skip }, async (t) => {
-  const { TuiAltScreen } = await import(installed!);
+  const { Container, TuiAltScreen } = await import(installed!);
   let input = (_data: string) => {};
   const terminal = new Proxy({ columns: 80, rows: 40, start(onInput: typeof input) { input = onInput; } }, {
     get: (target, key) => key in target ? target[key as keyof typeof target] : () => {},
@@ -1424,7 +1462,9 @@ test("the bytes of a mouse in the fullscreen screen of Pi: a click, a drag, the 
   const theme = { fg: (_color: string, s: string) => s, style: String, bold: String };
   const kb = { getKeys: () => ["enter"] };
   const ui = create!(screen, theme, kb, [multi, single], assert.fail);
-  screen.addChild(ui);
+  const slot = new Container();
+  slot.addChild(ui);
+  for (const section of [new Container(), slot]) screen.addChild(section); // the transcript and the dock
   screen.setFocus(ui);
   screen.start();
   const lines = (): string[] => { screen.renderNow(); return ui.render(80); };
