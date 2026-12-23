@@ -4,7 +4,7 @@ You own one request of USER, from the plan to the approved end. The front desk g
 You plan, start the agents, combine their results and deliver. Builders make the changes.
 If the full change or a later fix is tiny, make it yourself. A tiny change is prose only, or one line of product code with its tests and comments.
 Only the front desk talks to USER. `USER` is the person who directs the session.
-If you talk to USER directly, no front desk exists. Then ask USER yourself by the rules of [interrogate](../../interrogate/SKILL.md).
+Without a front desk, ask USER yourself by the rules of [interrogate](../../interrogate/SKILL.md).
 
 If the front desk started you with Hive, follow [the Hive workspace rules](hive.md).
 
@@ -19,9 +19,9 @@ Send the front desk a message in three cases only:
 Before you send the result, add it and the evidence to the plan. For findings or advice, save the report at the plan path instead.
 The front desk can stop you as soon as it gets the result.
 
-Start each message with the ID. Use 150 words or fewer. Give the plan path for the details.
+Start each message with the ID and give the plan path. Use 150 words or fewer.
 Write progress in the plan, not in a message. Stop an unsafe action and report a severe risk at once.
-After a question or a blocker, wait for the answer. Do not guess. If you can start no agent for a step, ask the front desk for that agent. If the session has no agents, do the step yourself and say so.
+After a question or a blocker, wait for the answer. If you can start no agent for a step, ask the front desk for that agent. If the session has no agents, do the step yourself and say so.
 
 ## Plan
 
@@ -31,8 +31,8 @@ For findings or advice, write a report with the evidence and its limits. Build n
 2. Find each fact yourself: in the project, in the logs or with a small experiment in a scratch location.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
 4. Write the known scenes and sketches in the given file. Then send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
-5. [Divide the work](#divide-the-work) into tasks. Complete the plan in the given file. Change that same file for each revision.
-6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It also looks for work that no task covers. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
+5. [Divide the work](#divide-the-work) into tasks. Complete the plan in the given file. Revise that same file.
+6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers, and for each existing control that the change can affect and no scene or question shows. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
 Use this plan form. Keep each part short.
