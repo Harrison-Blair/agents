@@ -6,8 +6,9 @@ import { codeLinesOf, sectionsOf } from './helpers.ts'
 
 export type Mark = 'open' | 'doing' | 'done'
 // `agent`, `model` and `harness` are the note split for the columns of the band. `note` is the note for the box above a
-// dialog: the note without the harness.
-export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string; harness: string }
+// dialog: the note without the harness. `plan` is the path of the plan that an indented line below the row names.
+// `isNested` is a row of such a plan. `isAgentLine` is a line that `agentLinesOf` adds for one more agent: it is no task.
+export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string; harness: string; plan?: string; isNested?: true; isAgentLine?: true }
 
 // The mark of each state, its text in the column Status, and its style. In the band and in the plan table of the pane,
 // only the mark, the task, and the status have the color of the state, and only the name of a done task is struck through.
@@ -50,6 +51,8 @@ const NAME_CHARACTERS = 24
 const GROUP = /^(.*)\(([^()]*)\)$/s
 // The line of a list file that names a plan: "plan: " in any case, then an absolute path that ends with .md.
 const PLAN_LINE = /^plan: (.+)$/i
+// The same line with an indent names the plan of the nearest task row above it.
+const ROW_PLAN_LINE = /^\s+plan: (.+)$/i
 const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/])/
 const MARKDOWN = /\.md$/i
 // The first line of the task section of a plan, and a heading of level 1 or 2 that ends the section.
@@ -99,11 +102,17 @@ function rowOf(line: string): Row | undefined {
   }
 }
 
+// The path in a line of the form `form`: an absolute path that ends with .md, else undefined.
+function planIn(line: string, form: RegExp) {
+  const path = form.exec(line)?.[1]
+  return path !== undefined && ABSOLUTE.test(path) && MARKDOWN.test(path) ? path : undefined
+}
+
 // The path of the plan that a list file names: the first line "plan: <path>" with an absolute path that ends with .md.
 export function planOf(text: string) {
   for (const line of linesOf(text)) {
-    const path = PLAN_LINE.exec(line)?.[1]
-    if (path !== undefined && ABSOLUTE.test(path) && MARKDOWN.test(path)) return path
+    const path = planIn(line, PLAN_LINE)
+    if (path !== undefined) return path
   }
   return undefined
 }
@@ -156,7 +165,8 @@ export function planRows(text: string): Row[] {
 }
 
 // The list of the file, or undefined when it has no task line. `plan` is the text of the plan that the file names:
-// then the rows come from the plan, and the task lines of the file do not count. The name comes from the file.
+// then the rows come from the plan, and the task lines of the file do not count. The name comes from the file. A row
+// keeps the path of the first indented line "plan: <path>" between it and the next row.
 export function parse(path: string, file: string, text: string, plan?: string): List | undefined {
   const rows: Row[] = []
   let name: string | undefined
@@ -165,6 +175,9 @@ export function parse(path: string, file: string, text: string, plan?: string): 
     if (heading && name === undefined) name = heading[1]
     const row = plan === undefined ? rowOf(line) : undefined
     if (row) rows.push(row)
+    const above = rows.at(-1)
+    const rowPlan = planIn(line, ROW_PLAN_LINE)
+    if (above && rowPlan !== undefined) above.plan ??= rowPlan
   }
   if (plan !== undefined) rows.push(...planRows(plan))
   if (rows.length === 0) return undefined
@@ -443,14 +456,16 @@ type Dialog = { names: { label: string; isView: boolean }[]; more: string; body:
 export function dialogOf(lists: List[], view: number): Dialog {
   const { shown, hidden, labels } = namesOf(lists.map(labelOf), view, LINE_CELLS)
   const list = lists[view] as List
-  const rows = list.rows.map(row => {
+  // The rows of the plans of the rows do not show here: the box has room for few lines.
+  const own = list.rows.filter(row => !row.isNested)
+  const rows = own.map(row => {
     const indent = '  '.repeat(Math.min(row.level, DIALOG_LEVELS))
     const before = cellsOf(`${indent}□ `)
     const note = row.note === '' ? '' : cutTo(row.note, NOTE_CELLS - before - 2)
     const room = note === '' ? LINE_CELLS - before : NOTE_CELLS - before - 2 - cellsOf(note)
     return { kind: 'row' as const, indent, mark: row.mark, text: cutTo(row.text, room), note }
   })
-  const part = partOf(list.rows.map(row => row.mark), DIALOG_LINES, rows.map(row => (row.note === '' ? 1 : 2)))
+  const part = partOf(own.map(row => row.mark), DIALOG_LINES, rows.map(row => (row.note === '' ? 1 : 2)))
   const more = moreTexts(part)
   const body: DialogLine[] = []
   if (more.up !== '') body.push({ kind: 'more', text: more.up })
@@ -516,23 +531,32 @@ export type Cell = { text: string; style: CellStyle }
 export type TableLine = { indent: string; mark: Cell; task: Cell; columns: [status: Cell, agent: Cell, model: Cell, harness: Cell] }
 
 // The mark, the task and the status have the color of the state. The model has the color of its family. The other cells
-// have the text color, and are dim in a done row.
+// have the text color, and are dim in a done row. An added line of an agent has no mark, no task and no status.
 export function taskLineOf(row: Row): TableLine {
   const { glyph, status, color, bold, strikethrough } = MARKS[row.mark]
   const state = { color, bold }
   const other = { dimColor: row.mark === 'done' }
   const family = modelColorOf(row.model)
+  const none = { text: '', style: {} }
   return {
     indent: '  '.repeat(row.level),
-    mark: { text: glyph, style: state },
-    task: { text: row.text, style: { ...state, strikethrough } },
+    mark: row.isAgentLine ? { text: ' ', style: {} } : { text: glyph, style: state },
+    task: row.isAgentLine ? none : { text: row.text, style: { ...state, strikethrough } },
     columns: [
-      { text: status, style: state },
+      row.isAgentLine ? none : { text: status, style: state },
       { text: row.agent, style: other },
       { text: row.model, style: family ? { color: family } : other },
       { text: row.harness, style: other },
     ],
   }
+}
+
+// The lines of a row: one line for each name of its agent text, divided by ", ". An added line of a row in progress has
+// the mark `open`, so that the counts of the rows in progress do not count it.
+function agentLinesOf(row: Row): Row[] {
+  const [agent, ...others] = row.agent.split(', ') as [string, ...string[]]
+  const mark = row.mark === 'done' ? 'done' : 'open'
+  return [{ ...row, agent }, ...others.map(one => ({ ...row, mark, agent: one, isAgentLine: true }) as const)]
 }
 
 // The header of the plan table. It is dim. The band has no header.
@@ -546,9 +570,10 @@ const HEADER_LINE: TableLine = {
 }
 
 // The plan table of `width` columns: the widths of the columns from the header and all rows, with the rules of the band
-// (`columnsOf`), the header line, and one line for each task line.
+// (`columnsOf`), the header line, and the lines of each task (`agentLinesOf`).
 export function planTableOf(rows: Row[], width: number) {
-  return { widths: columnsOf(rows, width, true), header: HEADER_LINE, lines: rows.map(taskLineOf) }
+  const lines = rows.flatMap(agentLinesOf)
+  return { widths: columnsOf(lines, width, true), header: HEADER_LINE, lines: lines.map(taskLineOf) }
 }
 
 // The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
@@ -589,16 +614,37 @@ export function bandViewOf(tabs: { path: string }[], view: string, lists: List[]
   return { isDocument, index }
 }
 
-// The rows of a task list in the band: with "Show completed" on, each row, else the rows that are not done.
-export function rowsInBand(list: List, isExpanded: boolean) {
-  return isExpanded ? list.rows : list.rows.filter(row => row.mark !== 'done')
+// Whether a row below the row `at`, at a deeper level, is not done.
+function hasOpenBelow(rows: Row[], at: number) {
+  const { level } = rows[at] as Row
+  const below = rows.slice(at + 1)
+  const end = below.findIndex(row => row.level <= level)
+  return below.slice(0, end < 0 ? below.length : end).some(row => row.mark !== 'done')
+}
+
+// The lines of a task list in the band (`agentLinesOf`): with "Show completed" on, of each row, else of the rows that are
+// not done, and of the done rows with a row below them that is not done.
+export function rowsInBand({ rows }: List, isExpanded: boolean) {
+  return rows.filter((row, at) => isExpanded || row.mark !== 'done' || hasOpenBelow(rows, at)).flatMap(agentLinesOf)
 }
 
 // An entry of a folder: its name, and whether it is a file.
 export type FolderEntry = { name: string; isFile: boolean }
 
+// The list with the tasks of the plan of each row in progress directly below that row, one level deeper. A plan that
+// cannot be read adds no row.
+async function withRowPlans(list: List, textOf: (path: string) => Promise<string | undefined>): Promise<List> {
+  const rows = await Promise.all(list.rows.map(async row => {
+    const text = row.plan !== undefined && row.mark === 'doing' ? await textOf(row.plan) : undefined
+    const nested = text === undefined ? [] : planRows(text)
+    return [row, ...nested.map(one => ({ ...one, level: row.level + 1 + one.level, isNested: true as const }))]
+  }))
+  return { ...list, rows: rows.flat() }
+}
+
 // Read each list file of the band folder. A file that cannot be read is skipped.
 // A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
+// A list file with its own rows also gets the tasks of the plans of its rows (`withRowPlans`).
 // A finished list is left out: the view, the names, and the hide use the lists that stay.
 // The harness gives the entries of a folder (`entriesOf`: none for a folder that it cannot read) and the text of a file
 // (`textOf`: undefined for a file that it cannot read). `separator` joins the folder and a file name.
@@ -612,7 +658,10 @@ export async function readLists(folder: string, separator: string, entriesOf: (f
         const text = await textOf(path)
         if (text === undefined) return undefined
         const plan = planOf(text)
-        if (plan === undefined) return parse(path, entry.name, text)
+        if (plan === undefined) {
+          const list = parse(path, entry.name, text)
+          return list && withRowPlans(list, textOf)
+        }
         const planText = await textOf(plan)
         return planText === undefined ? undefined : parse(path, entry.name, text, planText)
       }),

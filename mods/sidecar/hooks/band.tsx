@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
-import { BAND_COMMAND, bandCommandOf, bandViewOf, columnsOf, dialogOf, labelOf, MARKS, moreTexts, hideAfterRead, hideLineOf, listInViewOf, partOf, readLists, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
+import { BAND_COMMAND, bandCommandOf, bandViewOf, columnsOf, dialogOf, labelOf, MARKS, hideAfterRead, hideLineOf, listInViewOf, readLists, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
 import type { List, Row, Widths } from './list'
 import { GAP, rowCells } from './table'
 
@@ -50,6 +50,8 @@ let documentCount = 0
 // the press, and the document in view is in view again when the documents come back to the band. A draw cannot write the
 // atom `covered`: the next read of the lists writes the end of the cover.
 let isForgotten = false
+// The path of the task list that the band drew last, or '' after a document or after the end of all lists.
+let drawnList = ''
 
 // Whether a task list covers the document in view of the band.
 async function isCovered($: EngineInterface) {
@@ -229,19 +231,11 @@ function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widt
   return side(parts, columns, `row ${at}`, rowCells(parts, taskLineOf(row), widths, columns - 4))
 }
 
-// The body of the band: the part of the rows that are not hidden that fits in `lines` lines, with the lines `↑ n more`
-// and `↓ n more`. The two counts count only the rows that are not hidden.
-function bodyOf(parts: Parts, rows: Row[], lines: number, columns: number) {
-  const { Text } = parts
-  const part = partOf(rows.map(row => row.mark), lines)
-  const more = moreTexts(part)
-  // The widths come from each row that is not hidden, also the rows out of the part. 4 columns are the borders.
+// The body of the band: each line of the rows that are not hidden. Claude Code scrolls the band.
+function bodyOf(parts: Parts, rows: Row[], columns: number) {
+  // 4 columns are the borders.
   const widths = columnsOf(rows, columns - 4)
-  const body: RenderChildren[] = []
-  if (more.up !== '') body.push(side(parts, columns, 'up', <Text wrap="truncate">{more.up}</Text>))
-  rows.slice(part.start, part.end).forEach((row, at) => body.push(rowOf(parts, columns, row, part.start + at, widths)))
-  if (more.down !== '') body.push(side(parts, columns, 'down', <Text wrap="truncate">{more.down}</Text>))
-  return body
+  return rows.map((row, at) => rowOf(parts, columns, row, at, widths))
 }
 
 // The band step of `session.start`. The entry module calls it after `next`.
@@ -283,7 +277,7 @@ export async function showDocument($: EngineInterface, isInBand: boolean) {
 }
 
 // The band: the top line with the names of the documents and of the task lists, the document or the list in view, and the
-// bottom line. A task list fits in the band. A document is as tall as its text, and Claude Code scrolls the band.
+// bottom line. A task list has all its lines, and a document is as tall as its text: Claude Code scrolls the band.
 export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, next: Next<'ui.render', RenderInput<'AbovePrompt'>>, docs: BandDocuments) {
   isCollapsed = e.props.isCollapsed
   hasSurvey = e.props.hasSurvey
@@ -298,20 +292,27 @@ export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>
   if (documentCount === 0 && !isForgotten && (await read($, covered))) isForgotten = true
   const isListPressed = docs.tabs.length > 0 && lists.length > 0 && (await isCovered($))
   const { isDocument, index } = bandViewOf(docs.tabs, docs.view, lists, path, isListPressed)
+  const list = isDocument ? undefined : lists[index - docs.tabs.length]
+  if (!list) drawnList = ''
   if (hide !== null || e.props.hasSurvey || (lists.length === 0 && docs.tabs.length === 0) || lines < 1) return next(e)
   const parts = $.ui.resolve(e)
   const { Box, Text } = parts
   const columns = e.props.bodyColumns
   const expanded = completed === listsFolder
-  const rows = isDocument ? [] : rowsInBand(lists[index - docs.tabs.length] as List, expanded)
+  // A different list starts at its first row: Claude Code keeps the scroll of the band. The move is after this draw. A
+  // collapsed band does not scroll, so there the move waits.
+  if (list && list.path !== drawnList && !e.props.isCollapsed) {
+    drawnList = list.path
+    $.clock.after(0, () => $.ui.scroll({ to: 'start', in: e.requestId }))
+  }
   // The document has 1 empty column on each side, so that a wide Mermaid diagram fits.
   return (
     <Box flexDirection="column" width={columns}>
       <Box key="top" width={columns}>{topLineOf($, parts, docs, index, columns, expanded)}</Box>
-      {isDocument ? (
+      {!list ? (
         <Box key="document" flexDirection="column" paddingLeft={1} width={columns}>{await docs.draw(columns - 2)}</Box>
       ) : (
-        bodyOf(parts, rows, lines, columns)
+        bodyOf(parts, rowsInBand(list, expanded), columns)
       )}
       <Text key="bottom" color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
     </Box>

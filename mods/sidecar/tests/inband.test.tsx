@@ -1092,3 +1092,38 @@ for (const [name, isOpen, before, after, tabs, opens] of [
     expect(count).toBe(opens)
   })
 }
+
+test('Q7 R6: the band moves to its first row when a different list comes into view, after a document and after the end of a list; a change in the list in view keeps the position', async () => {
+  const [A, B] = [`${BAND}/a.md`, `${BAND}/b.md`]
+  const files: Record<string, string> = { [A]: '# A\n- [ ] a1\n- [ ] a2\n', [B]: '# B\n- [ ] b1\n' }
+  const engine = standInEngine(files)
+  const { $, store, scrolls } = engine
+  await startBand($, { isInteractive: true } as never)
+  const none = { tabs: [], view: '', draw: async () => null, select: async () => {}, close: async () => {} }
+  const withDocument = { ...none, tabs: [{ path: GUIDE, title: 'Guide' }], view: GUIDE }
+  // The moves that a draw asks for. They go out after the draw.
+  const movesOf = async (docs: typeof none = none, props: Record<string, unknown> = {}) => {
+    scrolls.length = 0
+    await drawBand($, { ...ABOVE, props: { ...ABOVE.props, ...props } } as never, (() => null) as never, docs as never)
+    expect(scrolls).toEqual([])
+    await engine.flush()
+    return [...scrolls]
+  }
+  const read = () => (engine.every[0] as () => Promise<unknown>)()
+  expect(await movesOf()).toEqual([TO_START])
+  expect(await movesOf()).toEqual([])
+  files[A] = '# A\n- [x] a1\n- [~] a2\n- [ ] a3\n'
+  await read()
+  expect(await movesOf()).toEqual([])
+  // A press on the other list. While Claude Code collapsed the band, the move waits.
+  store.set('view', B)
+  expect(await movesOf(none, { isCollapsed: true })).toEqual([])
+  expect(await movesOf()).toEqual([TO_START])
+  // The end of the list in view: the list before it comes into view.
+  delete files[B]
+  await read()
+  expect(await movesOf()).toEqual([TO_START])
+  // A document, then the same list again.
+  expect(await movesOf(withDocument)).toEqual([])
+  expect(await movesOf()).toEqual([TO_START])
+})

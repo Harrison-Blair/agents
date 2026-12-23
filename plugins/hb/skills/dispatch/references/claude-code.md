@@ -12,6 +12,7 @@ Read this file only in Claude Code. If the session instructions require a differ
   - Each request is one row: `- [~] <ID> <short name>: <state> :: <owner> (<model>, <harness>)`. Write the model name without its provider. Put the words of USER on the next line, after 4 spaces and `> `. The band does not show that line.
   - Use `[ ]` for a request that starts later, `[x]` for a request that is done or stopped, and `[~]` for each other state.
   - When you start an owner, also write the list file `<ID>.md` in the band folder: the line `# <ID> <short name>`, then the line `plan: <plan path>`. The band shows the tasks of that plan.
+  - Also write the line `plan: <plan path>` in `0-dispatch.md`, below the row of the request and the words of USER. Put 4 spaces before it. While the row is `[~]`, the list `Dispatch` shows the open tasks of that plan below the row.
   - When a request is done or stopped, write its file `<ID>.md` with no content. When USER ends Dispatch, also write `0-dispatch.md` with no content.
 - When `mcp__sidecar__show` is available, load `sidecar:pane` before you show a plan. Show the plan once in the pane. The pane refreshes the same file after edits. Do not reopen it for a task change.
 - If the pane is out of view, give USER the instructions from the tool reply. Use your own words for the [full plan in chat](../SKILL.md#questions).
