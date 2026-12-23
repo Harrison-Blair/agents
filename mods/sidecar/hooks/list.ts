@@ -33,7 +33,7 @@ const GPT: Stops = ['#7ad67a']
 const FAMILIES: [RegExp, Stops][] = [
   [/^(?:claude|opus|sonnet|haiku|fable)/i, CLAUDE],
   [/^deepseek/i, ['#5c9dff']],
-  [/^gpt/i, GPT],
+  [/^(?:gpt|codex[- ]?\d)/i, GPT],
   [/^gemini/i, ['#4c95ff', '#a884dc', '#e8747d']],
   [/^minimax/i, ['#f23a94', '#ff7045']],
   [/^muse/i, ['#2e98ff', '#b47bff']],
@@ -579,9 +579,10 @@ function companyCell(text: string, name: string, companies: [RegExp, Stops][], o
   return { text, style: {}, groups }
 }
 
-// The mark and the status have the color of the state. The model and the harness have the colors of their company. The
-// other cells have the text color, and are dim in a done row and in a row to do. An added line of an agent has no mark, no
-// task and no status.
+// The mark and the status have the color of the state. The name of the task has the text color, and is dim in a
+// row to do. The model and the harness have the colors of their company. The agent, and a model or a harness with no company
+// color, have the text color, and are dim in a done row and in a row to do. An added line of an agent has no mark, no task
+// and no status.
 export function taskLineOf(row: Row): TableLine {
   const { glyph, status, color, ...name } = MARKS[row.mark]
   const state = { color, bold: name.bold, dimColor: name.dimColor }

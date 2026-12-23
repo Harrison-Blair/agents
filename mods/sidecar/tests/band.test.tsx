@@ -3142,6 +3142,7 @@ test('Q6 R5: the name after the last "/" gives the color of the model, in any ca
     ['ergo-1-0', '#ff9900'], ['Amazon Ergo', '#ff9900'], ['aws-bedrock-ergo-1-0-medium', '#ff9900'],
     ['hy4', '#00bcff'], ['hy-4', '#00bcff'], ['Hy 4', '#00bcff'], ['step5', '#00a9ff'], ['step-5', '#00a9ff'], ['Step 5', '#00a9ff'],
     ['hybrid-1', undefined], ['stepwise', undefined], ['jev-1.16', undefined], ['my-ergo', undefined],
+    ['Codex 5.3', '#7ad67a'], ['Codex 5.3 Extra High Fast', '#7ad67a'], ['codex-5.3', '#7ad67a'], ['codex5', '#7ad67a'], ['Codex', undefined], ['codex-mini', undefined],
   ]
   engine(on, { [`${BAND}/l.md`]: ['# M', ...colors.map(([model]) => `- [ ] t :: a (${model}, Pi)`)].join('\n') })
   await started($)
@@ -3388,7 +3389,8 @@ function gradientsOf(node: unknown): [string, unknown][][] {
   return children.flatMap(gradientsOf)
 }
 
-// The colors are the colors of the plan Q9, at 0, 1/3, 2/3 and 1 of the way through the stops.
+// The colors are the colors of the plan Q9, at equal steps through the stops: 0, 1/3, 2/3 and 1 for 4 groups, and 0, 1/2 and
+// 1 for 3 groups.
 const GRADIENTS: [string, [string, string][]][] = [
   ['gemini-4-argon', [['gemi', '#4c95ff'], ['ni-', '#898ae8'], ['4-ar', '#bd7fbc'], ['gon', '#e8747d']]],
   ['minimax-m4', [['min', '#f23a94'], ['im', '#f64c7a'], ['ax-', '#fb5e5f'], ['m4', '#ff7045']]],
@@ -3401,6 +3403,8 @@ const GRADIENTS: [string, [string, string][]][] = [
   ['glm-5.4', [['gl', '#e8f4ff'], ['m-', '#c5d5e6'], ['5.', '#a2b6ce'], ['4', '#7f97b5']]],
   // Fewer than 4 letters: one group for each letter.
   ['glm', [['g', '#e8f4ff'], ['l', '#b4c6da'], ['m', '#7f97b5']]],
+  // A joined emoji is one letter.
+  ['模👩‍🔬/gemini-4-argon', [['模👩‍🔬/ge', '#4c95ff'], ['mini', '#898ae8'], ['-4-a', '#bd7fbc'], ['rgon', '#e8747d']]],
 ]
 
 test('Q9 R1, R2: a model of a company with a gradient has 4 groups of letters, in the band and in the plan table, in each state', async ($, on) => {

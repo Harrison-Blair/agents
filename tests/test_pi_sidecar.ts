@@ -153,6 +153,8 @@ Object.defineProperty(globalThis, "piFiles", { get: () => piFiles });
 
 const AGENT = mkdtempSync(join(tmpdir(), "pi-sidecar-"));
 (globalThis as Record<string, unknown>).piAgentDir = AGENT;
+// The installed Pi gets its agent folder from this variable. With no value, it writes to the real folder of the person.
+process.env.PI_CODING_AGENT_DIR = AGENT;
 process.on("exit", () => rmSync(AGENT, { recursive: true, force: true }));
 const CWD = "/home/u/app";
 let sessions = 0;
@@ -3570,7 +3572,7 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   assert.deepEqual(lines.slice(at + 1, at + 7).map(cellsIn), expected);
 });
 
-test("Q6 R7: with the installed Pi, the model colors draw in a terminal with truecolor and with 256 colors, in the band, the plan table and the full window", { skip: installed ? false : "no installed Pi" }, async () => {
+test("Q6 R7: with the installed Pi, the model colors draw in a terminal with truecolor and with 256 colors, in the band, the plan table, the full window and the pane beside the chat", { skip: installed ? false : "no installed Pi" }, async () => {
   const url = (name: string) => pathToFileURL(join(packages, name, "dist", "index.js")).href;
   const real = registerHooks({
     resolve(specifier, context, next) {
@@ -3583,7 +3585,9 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
   const interactive = join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme");
   const { loadThemeFromPath } = await import(pathToFileURL(join(interactive, "theme.js")).href);
   const { initTheme } = await import(url("pi-coding-agent"));
-  const { visibleWidth } = await import(url("pi-tui"));
+  const tuiPackage = await import(url("pi-tui"));
+  const { visibleWidth } = tuiPackage;
+  const { renderLayoutFrame } = await import(pathToFileURL(join(packages, "pi-tui", "dist", "layout.js")).href);
   real.deregister();
   initTheme("dark");
   // The colors of the plan, as codes: the red, green and blue of each hex color, and its nearest of the 256 colors.
@@ -3616,13 +3620,19 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
     }
     // The groups of a gradient, also in a cut name.
     for (const [columns, groups] of [[100, ["gemi", "ni-", "4-ar", "gon"]], [40, ["gemi", "ni-", "4-a…"]]] as const) {
-      const gradient = await start({ files: { "g.md": "# G\n- [ ] One :: agent (gemini-4-argon, Pi)\n" }, columns, theme, extension: withPi, id: `gradient-${process.pid}-${mode}-${columns}` });
-      // The installed Pi writes to its own agent folder, not to AGENT.
-      rmSync(join(gradient.folder as string, ".."), { recursive: true, force: true });
+      const gradient = await start({ files: { "g.md": "# G\n- [ ] One :: agent (gemini-4-argon, Pi)\n" }, columns, theme, extension: withPi });
       const line = gradient.lines()[1]!;
       for (const [index, group] of groups.entries()) assert.ok(line.includes(`\x1b[${gemini[mode as keyof typeof gemini][index]}m${group}\x1b[`), `${mode} ${columns} ${group}: ${JSON.stringify(line)}`);
       assert.equal(visibleWidth(line), columns);
     }
+    // The pane beside the chat, drawn by the layout of the installed Pi.
+    const split = await start({ fullscreen: true, columns: 200, theme, extension: withPi, classes: tuiPackage });
+    const paneFile = join(AGENT, "pane.md");
+    writeFileSync(paneFile, "## Tasks\n- [~] Work :: agent (gemini-4-argon, Codex)\n");
+    assert.equal((await split.call("sidecar_show", { path: paneFile, title: "Plan: Pane" })).isError, false);
+    const row = (renderLayoutFrame(split.tui.layoutRoot, 200, 30, () => {}).lines as string[]).find((line) => line.includes("Work")) ?? "";
+    const groups = ["gemi", "ni-", "4-ar", "gon"].map((group, index) => `\x1b[${gemini[mode as keyof typeof gemini][index]}m${group}\x1b[`);
+    for (const run of [...groups, `\x1b[${colors["gpt-6.3-astra"]}mCodex\x1b[`]) assert.ok(row.includes(run), `${mode} pane ${JSON.stringify(run)}: ${JSON.stringify(row)}`);
   }
 });
 
@@ -3756,23 +3766,25 @@ test("Q7 R8: the plan table has one line for each agent, with the full names; in
 });
 
 test("Q9 R2, R9: a gradient has the groups of the whole name in the band, the full window and the plan table; a cut name keeps them, and the frame keeps its width", async () => {
-  const rows = "- [ ] One :: agent (gemini-4-argon, Pi)\n- [x] Two :: agent (xiaomi/mimo-v2.6-pro, Pi)\n- [~] Three :: agent (glm, Pi)\n";
+  const rows = "- [ ] One :: agent (gemini-4-argon, Pi)\n- [x] Two :: agent (xiaomi/mimo-v2.6-pro, Pi)\n- [~] Three :: agent (glm, Pi)\n- [ ] Four :: agent (模👩‍🔬/gemini-4-argon, Pi)\n";
   piFiles = { "/d/g.md": `## Tasks\n${rows}` };
   const models = [
     "<#4c95ff>gemi</><#898ae8>ni-</><#bd7fbc>4-ar</><#e8747d>gon</>",
     "<#fff3e2>xiaom</><#e2d3bf>i/mim</><#c5b39d>o-v2.</><#a8937a>6-pro</>",
     "<#e8f4ff>g</><#b4c6da>l</><#7f97b5>m</>",
+    // The joined emoji is one letter.
+    "<#4c95ff>模👩‍🔬/ge</><#898ae8>mini</><#bd7fbc>-4-a</><#e8747d>rgon</>",
   ];
   const wide = await start({ files: { "g.md": `# G\n${rows}` }, columns: 100, theme: marked });
   pressPlain(wide, "▸");
   const surfaces: Record<string, string[]> = { band: wide.lines().slice(1, -1) };
   await wide.command("", "sidecar");
-  surfaces.window = wide.window.lines().slice(1, 4);
+  surfaces.window = wide.window.lines().slice(1, 5);
   const plan = await start({ columns: 100, theme: marked });
   await plan.call("sidecar_show", { path: "/d/g.md", title: "Plan: G" });
   const lines = plan.lines();
   const at = lines.findIndex((line) => line.includes("Agent"));
-  surfaces.table = lines.slice(at + 1, at + 4);
+  surfaces.table = lines.slice(at + 1, at + 5);
   for (const [name, drawn] of Object.entries(surfaces)) for (const [index, model] of models.entries()) assert.ok(drawn[index]!.includes(`  ${model}  `), `${name}: ${drawn[index]}`);
   const files = { "g.md": "# G\n- [ ] One :: agent (gemini-4-argon, Pi)\n- [ ] Two :: agent (jev-1.16-long-x, Pi)\n" };
   const narrow = await start({ files, columns: 40, theme: marked });
