@@ -38,7 +38,7 @@ For findings or advice, write a report with the evidence and its limits. Build n
 Use this plan form. Write each part as short as the work permits.
 
 - `# Plan: <ID> <name>`. Then say what changes and why, what USER can lose, and where an approved build stops.
-- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>)`. Use `[~]` for work in progress and `[x]` for done work. After the rows, add one line for each task that changes files. Its form is `T1 changes <files>. Needs: <tasks or none>`. If two or more such tasks must all run in sequence, add one line with the reason.
+- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>, <harness>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>, <harness>)`. Write the model name without its provider. Use `[~]` for work in progress and `[x]` for done work. After the rows, add one line for each task that changes files. Its form is `T1 changes <files>. Needs: <tasks or none>`. If two or more such tasks must all run in sequence, add one line with the reason.
 - `## Parallel work`: only when agents work at the same time. Draw a [flowchart](../../mermaid/SKILL.md) of the tasks, with an arrow for each need. Then write one line for each step: its agents, when it starts and what it waits for.
 - `## Requirements`: each behavior with an example and a check that fails when the behavior is wrong.
 - `## Out of scope`, `## Decisions of USER`, `## Open questions`, and `## Checks` with the commands of the project.

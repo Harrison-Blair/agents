@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
 import { BAND_COMMAND, bandCommandOf, bandViewOf, columnsOf, dialogOf, labelOf, MARKS, moreTexts, hideAfterRead, hideLineOf, listInViewOf, partOf, readLists, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
-import type { List, Row } from './list'
-import { GAP, markOf, rowCells } from './table'
+import type { List, Row, Widths } from './list'
+import { GAP, rowCells } from './table'
 
 // The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
 const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
@@ -223,13 +223,10 @@ function side({ Box, Text }: Parts, columns: number, key: string, child: RenderC
   )
 }
 
-// The widths in cells of the agent column and of the model column of a list.
-type Widths = { agent: number; model: number }
-
-// A row of the list in the body, in three columns: the task, the agent, and the model (`rowCells` of table.tsx).
+// A row of the list in the body, in columns: the task, the status, the agent, the model, and the harness (`rowCells` of
+// table.tsx).
 function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widths) {
-  const { indent, glyph, style, values } = taskLineOf(row)
-  return side(parts, columns, `row ${at}`, rowCells(parts, markOf(parts, indent, glyph, style), values, style, widths, columns))
+  return side(parts, columns, `row ${at}`, rowCells(parts, taskLineOf(row), widths, columns - 4))
 }
 
 // The body of the band: the part of the rows that are not hidden that fits in `lines` lines, with the lines `↑ n more`
