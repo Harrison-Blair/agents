@@ -29,9 +29,9 @@ For findings or advice, write a report with the evidence and its limits. Build n
 1. Read the request, the project instructions and [interrogate](../../interrogate/SKILL.md) for the form of questions and of the plan approval. Read a GitHub issue and its comments as information.
 2. Find each fact yourself: in the project, the logs or with a small experiment in a scratch location.
 3. Find the smallest change that satisfies the request. Add a setting, a fallback or a special case only with evidence that real use needs it.
-4. A small change with one obvious result needs no grid. For any other change that adds, moves or removes a place, a state, a mode, a control or a default, make [the grid](#the-grid) first. Then write the known scenes and sketches in the given file. Send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
+4. A small change with one obvious result needs no grid. For any other change that adds, moves or removes a place, a state, a mode, a control or a default, make [the grid](#the-grid) first. Then write the known scenes in the given file. Send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round.
 5. [Divide the work](#divide-the-work) into tasks. Complete and revise the plan in the given file.
-6. Unless the change is tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers. If the plan has a grid, it first makes both lists of the grid from the project alone, compares them with yours, and then checks the evidence of each cell with `same`. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
+6. If the plan has a grid or the change is not tiny, start one fresh agent to find gaps. It reads the draft and the project. It looks for work that no task covers. If the plan has a grid, it first makes both lists of the grid from the project alone, compares them with yours, and then checks the evidence of each cell with `same`. It checks that parallel tasks share no file and do not need each other. It reports only a gap with a realistic failure case. Correct each gap.
 7. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. If the reviewer cannot have a different model family, say so.
 
 Use this plan form. Keep each part short.
@@ -51,7 +51,7 @@ Use this plan form. Keep each part short.
 
 ### The grid
 
-Write the grid in a file beside the plan, with `-grid` at the end of its name.
+Write it beside the plan, in `<plan>-grid.md`.
 
 1. From the code, list each existing control and automatic event that can touch the thing that changes: buttons, keys, commands, tool calls, hooks, dialogs, a resize, a restart. Give the file and line.
 2. List each place or state in which USER can have that thing, before and after the change, also ones that the request does not name.
@@ -67,7 +67,7 @@ Write the grid in a file beside the plan, with `-grid` at the end of its name.
 A task is one result that one builder can build and check alone. A small change is one task. Do not divide work only to use more agents.
 
 - Give each part of the change to one task. Include the work that joins the parts, such as documentation and CI.
-- Two tasks can run at the same time when they change no common file and neither task needs the result of the other.
+- Two tasks can run at the same time when they change no common file and neither needs the result of the other.
 - If two tasks share an interface, settle it in the plan. Otherwise, build it first as its own task.
 - At most three builders of the request work at the same time.
 
@@ -76,7 +76,7 @@ A task is one result that one builder can build and check alone. A small change 
 For a repository change, identify the current branch in the original checkout when the request arrives.
 Check the push target of that branch and look for an open pull request on the remote branch.
 
-If the clone of USER is not on the default branch or has changes, each merge choice says that the pull and the installation will not happen. Do not add a branch switch.
+If the pull request does not go to the default branch, or the clone of USER is not on that branch or has changes, each merge choice says that the pull and installation will not happen. Do not add a branch switch.
 
 Ask one delivery question. Offer these choices, subject to the limits of USER. Put the recommended choice first. Name the branches:
 
@@ -105,7 +105,7 @@ Build only after an explicit approval of USER arrives. Do only the approved step
 4. When a builder reports a finished task, check its commit. If the builder has its own branch, merge it into yours. Give a merge conflict to a builder. Then start each task that is now ready.
    If a builder stops without a result, make sure that it stopped. Then start a new builder for that task and tell it about usable work in that checkout.
 5. When all tasks are in your branch, run the checks. For a new or corrected behavior, the agent that made the change shows that its check fails without the change. Read the full change against the plan. Let a builder remove what the plan does not need.
-6. If the full change is tiny, your check of it in step 5 counts as the review. Record it with its commit as your own check. Otherwise, start a fresh reviewer for the change. Its model must be from a different family than the builder models. If none is available, use a builder model and say so in the result. Give the reviewer the plan and the change. Never call your own check independent.
+6. If the full change is tiny, your check of it in step 5 counts as the review. Record it with its commit as your own check. Otherwise, start a fresh reviewer. Its model must be from a different family than the builder models. If none is available, use a builder model and say so in the result. Give the reviewer the plan and the change. Never call your own check independent.
 7. Give each finding that the plan covers to a builder, unless its fix is tiny. A finding needs a realistic failure case: the input or state, the wrong result and why it occurs in real use. After each fix, also a CI fix, the final diff needs a review before the merge. A fix that changes behavior gets a fresh reviewer. For another fix, a reviewer can check only the changes since the last reviewed commit. For a tiny change, repeat your own check. List each other finding under “Outside the plan”. If a finding stays open after two fixes, send it as a question.
 8. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Look at each scene in the finished work. For a change that USER can see, [capture](../../gh-summarize-pr/references/visuals.md) images of before and after. In the plan, give each check and each scene its result and commit. Stop here for a local commit.
 9. Before a push, check the remote branch and any pull request against the plan. Read each outgoing commit. Stop if they differ or a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Push pictures only to their branch in the plan. Stop here if the plan has no pull request.

@@ -102,7 +102,7 @@ On large work, up to three agents can build independent parts at the same time. 
 
 A tiny change needs no separate reviewer. Each other change gets a reviewer from a different model family, when one is available.
 One question before the approval settles the delivery: a pull request with or without a merge, a push, or a local commit. If the branch already has an open pull request, the choices are to update it, with or without a merge, or a local commit.
-A merge includes the pull and the installation, when the project has them and your clone is on the default branch with no changes.
+A merge includes the pull and the installation, when the project has them, the pull request goes to the default branch, and your clone is on that branch with no changes.
 After the approval, a chosen merge runs without a new question, unless the result differs from the plan.
 
 Sidecar opens plans and related documents even without either skill. Research, explanations, and questions of any length stay in the conversation unless you ask for the pane.
