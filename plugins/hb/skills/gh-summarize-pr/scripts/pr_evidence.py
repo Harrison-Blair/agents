@@ -9,10 +9,22 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import quote, urlsplit
 
 
 CATEGORIES = ("Code", "Tests", "Docs", "Other")
+# Each result with its mark. The total names the results in this order.
+RESULTS = {
+    "failed": "❌", "timed out": "❌", "waiting for action": "⚠️", "canceled": "🚫", "stale": "⚠️",
+    "not verified": "⚠️", "pending": "⏳", "skipped": "⏭️", "neutral": "➖", "passed": "✅",
+}
+CI_RESULTS = {
+    "success": "passed", "failure": "failed", "error": "failed", "startup_failure": "failed",
+    "timed_out": "timed out", "action_required": "waiting for action", "cancelled": "canceled",
+    "stale": "stale", "skipped": "skipped", "neutral": "neutral", "pending": "pending", "queued": "pending",
+    "in_progress": "pending", "waiting": "pending", "requested": "pending",
+}
 
 
 def require_sha(value):
@@ -145,12 +157,30 @@ def check_snapshot(snapshot):
                 raise ValueError("Expected nonnegative text line counts")
     for check in snapshot["checks"]:
         require_sha(check["sha"])
-        for key in ("name", "status"):
-            if not isinstance(check[key], str) or not check[key].strip():
-                raise ValueError(f"Expected a nonempty check {key}")
+        if not isinstance(check["name"], str) or not check["name"].strip():
+            raise ValueError("Expected a nonempty check name")
+        if check["status"] not in CI_RESULTS:
+            raise ValueError(f"Unexpected check status: {check['status']!r}")
         url = check["url"]
         if url is not None and (not isinstance(url, str) or urlsplit(url).scheme not in {"http", "https"} or not urlsplit(url).netloc):
             raise ValueError("Expected an HTTP(S) evidence URL or null")
+
+
+def check_local_checks(local_checks):
+    if not isinstance(local_checks, (list, tuple)):
+        raise ValueError("Expected a list of local checks")
+    for row in local_checks:
+        if not isinstance(row, dict) or set(row) != {"result", "check", "evidence", "commit"}:
+            raise ValueError("Expected result, check, evidence, and commit for each local check")
+        for key in ("result", "check", "evidence"):
+            if not isinstance(row[key], str) or not row[key].strip():
+                raise ValueError(f"Expected a nonempty {key} for each local check")
+        if row["result"] not in RESULTS:
+            raise ValueError(f"Unexpected result of a local check: {row['result']!r}")
+        if row["result"] != "not verified":
+            require_sha(row["commit"])
+        elif row["commit"] is not None:
+            raise ValueError("Expected the commit null for a check that is not verified")
 
 
 def markdown_text(value):
@@ -158,8 +188,61 @@ def markdown_text(value):
     return re.sub(r"([\\`*_[\]|])", r"\\\1", value)
 
 
-def report(snapshot, categories):
+def local_text(value):
+    """Keep the Markdown of the author, but no text can end the cell or start an HTML block."""
+    def escape(match):
+        if match[1]:
+            # A backslash in a code span is literal. The table removes only the one before the pipe.
+            return match[0].replace("|", r"\|")
+        return html.escape(re.sub(r"\\*\|", r"\\|", match[0]), quote=False)
+
+    # A code span ends at a run of backticks with the length of its start.
+    return re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|[^`]+|`+", escape, " ".join(value.splitlines()))
+
+
+def verification(snapshot, local_checks, no_ci):
+    head = snapshot["head"]
+    groups = {}
+    for check in snapshot["checks"]:
+        label = markdown_text(check["name"])
+        if check["url"] is not None:
+            label = f"[{label}]({quote(check['url'], safe=':/#?=&%+@')})"
+        groups.setdefault((CI_RESULTS[check["status"]], check["sha"]), []).append(label)
+    rows = [(result, f"CI, {len(names)} job{'s' if len(names) > 1 else ''}", ", ".join(names), sha)
+            for (result, sha), names in groups.items()]
+    rows += [(row["result"], local_text(row["check"]), local_text(row["evidence"]), row["commit"])
+             for row in local_checks]
+
+    total = []
+    for result in RESULTS:
+        commits = [row[3] for row in rows if row[0] == result]
+        if commits:
+            noun = "" if total else " check" if len(commits) == 1 else " checks"
+            older = sum(commit not in (None, head) for commit in commits)
+            total += [f"{len(commits)}{noun} {result}{f' ({older} on an older commit)' if older else ''}."]
+    if not rows:
+        total = ["No verification evidence available for the reviewed commit."]
+    if no_ci:
+        total.insert(0, "No CI in this repository.")
+    elif not any(check["sha"] == head for check in snapshot["checks"]):
+        total.insert(0, "No CI result for the reviewed commit.")
+
+    lines = ["## Verification", "", f"**{' '.join(total)}**", ""]
+    if rows:
+        lines += ["| Result | Check | Evidence |", "| --- | --- | --- |"]
+        for result, check, evidence, commit in rows:
+            if commit is not None:
+                evidence += f", {'' if commit == head else 'on the older commit '}`{commit[:7]}`"
+            lines += [f"| {RESULTS[result]} {result.capitalize()} | {check} | {evidence} |"]
+        lines += [""]
+    return lines
+
+
+def report(snapshot, categories, local_checks=(), no_ci=False):
     check_snapshot(snapshot)
+    check_local_checks(local_checks)
+    if no_ci and snapshot["checks"]:
+        raise ValueError("The snapshot has a CI check, so the repository has CI")
     if not isinstance(categories, dict):
         raise ValueError("Expected an object mapping file paths to categories")
     paths = {file["path"] for file in snapshot["files"]}
@@ -176,7 +259,8 @@ def report(snapshot, categories):
         else:
             row[1] += file["added"]
             row[2] += file["removed"]
-    lines = ["<details>", "<summary>LOC by category</summary>", ""]
+    lines = verification(snapshot, local_checks, no_ci)
+    lines += ["<details>", "<summary>LOC by category</summary>", ""]
     if paths:
         lines += ["| Category | Files | Added | Removed |", "| --- | ---: | ---: | ---: |"]
         lines += [f"| {category} | {row[0]} | {row[1]} | {row[2]} |" for category, row in totals.items()]
@@ -186,22 +270,6 @@ def report(snapshot, categories):
                 lines += [f"- {category}: {row[3]} binary file(s) excluded from line counts."]
     else:
         lines += ["No changed files."]
-    lines += ["", "</details>", "", "<details>", "<summary>Verification</summary>", "",
-              f"Reviewed commit: `{snapshot['head']}`.", ""]
-    groups = {}
-    for check in snapshot["checks"]:
-        key = (check["sha"], check["status"])
-        label = markdown_text(check["name"])
-        if check["url"] is not None:
-            label = f"[{label}]({quote(check['url'], safe=':/#?=&%+@')})"
-        groups.setdefault(key, []).append(label)
-    if not groups:
-        lines += ["No verification evidence available for the reviewed commit."]
-    for (sha, status), names in groups.items():
-        coverage = "CI" if sha == snapshot["head"] else f"CI at `{sha}` (outside reviewed commit)"
-        lines += [f"- {coverage} {markdown_text(status)} ({len(names)}): {', '.join(names)}."]
-    if groups and not any(sha == snapshot["head"] for sha, _ in groups):
-        lines += ["", "No verification evidence available for the reviewed commit."]
     lines += ["", "</details>", ""]
     return "\n".join(lines)
 
@@ -214,16 +282,21 @@ def main():
     collector.add_argument("--repo", required=True)
     collector.add_argument("--base", required=True)
     collector.add_argument("--head", required=True)
-    reporter = commands.add_parser("report", help="Render category totals and verification details")
+    reporter = commands.add_parser("report", help="Render the Verification section and the category totals")
     reporter.add_argument("--snapshot", required=True, type=Path)
     reporter.add_argument("--categories", required=True, type=Path)
+    reporter.add_argument("--checks", type=Path, help="JSON list of the checks outside CI")
+    reporter.add_argument("--no-ci", action="store_true", help="The repository has no CI")
     args = parser.parse_args()
     if args.command == "collect":
         print(json.dumps(collect(args.repo_dir, args.repo, args.base, args.head), indent=2))
     else:
         snapshot = json.loads(args.snapshot.read_text(encoding="utf-8"))
         categories = json.loads(args.categories.read_text(encoding="utf-8"))
-        print(report(snapshot, categories), end="")
+        local_checks = json.loads(args.checks.read_text(encoding="utf-8")) if args.checks else []
+        # Windows can use an encoding without the marks for a redirected output.
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(report(snapshot, categories, local_checks, args.no_ci), end="")
 
 
 if __name__ == "__main__":

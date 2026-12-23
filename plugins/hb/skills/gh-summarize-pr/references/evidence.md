@@ -44,34 +44,53 @@ Use destination paths for renames and original paths for deletions. Include bina
 The report command rejects missing paths, extra paths, and unknown categories.
 
 ```sh
-python3 scripts/pr_evidence.py report --snapshot <snapshot.json> --categories <categories.json> > <details.md>
+python3 scripts/pr_evidence.py report --snapshot <snapshot.json> --categories <categories.json> --checks <checks.json> > <sections.md>
 ```
 
-Insert both generated expandable sections into the PR body. The helper calculates the table, including zero categories.
+[Verification](#verification) describes `--checks` and `--no-ci`.
+Insert the generated Verification section and LOC block after Changes. The helper calculates the LOC table, including zero categories.
 Binary files count as files. Their content contributes no text lines, and the report discloses exclusions by category.
 Pure renames and mode-only changes contribute zero text lines. For an empty diff, the report states `No changed files.`
-Briefly explain a nonempty Other category below the table, without listing individual files.
+Briefly explain a nonempty Other category below the LOC table, without listing individual files.
 
 ## Verification
 
-The report groups CI evidence by actual status and preserves its commit coverage.
-GitHub check runs and commit statuses are separate evidence sources. The collector reads both for the captured head.
-Add available local results and specific evidence gaps before the Verification block's closing `</details>`.
+The helper writes the table and the total. The total counts each row and names failed and missing checks first.
+CI jobs with the same result share one row. The collector reads the check runs and the commit statuses of GitHub for the captured head.
+If the repository has no CI, add `--no-ci`. [Next step](../SKILL.md#next-step) has the test for this state.
 
-- Report results as current only when evidence covers the captured head.
-- Label older results with their commit or scope. Disclose uncertain coverage.
-- Keep failed, pending, skipped, cancelled, neutral, and other reported states distinct from success.
-- Preserve useful evidence links. Do not claim that this skill executed the reported checks.
-- Derive relevant gaps from affected behavior and repository practices. Avoid unrelated generic checklists.
-- Without usable evidence, state `No verification evidence available for the reviewed commit.`
+Write each check outside CI in the file for `--checks`. Get the checks from these sources:
+
+- The plan of the work and its log.
+- An earlier report, or the present PR body.
+- This session.
+
+Include trials, live checks, reviews, and tests that failed before the fix. The file is a JSON list with one object for each check:
+
+```json
+[
+  {"result": "passed", "check": "Unit tests", "evidence": "295 tests, 28 skipped", "commit": "<full-sha>"},
+  {"result": "not verified", "check": "`close` in the app", "evidence": "Covered by tests only", "commit": null}
+]
+```
+
+- `result`: `passed`, `failed`, `pending`, `skipped`, `neutral`, `canceled`, or `not verified`. Use the newest result of each check.
+- `check` and `evidence`: one line of Markdown without an end period. The evidence can contain links. Write each command in a code span without a change. The helper escapes each `|`.
+- `commit`: the full SHA of the commit that the check used. Only `not verified` has `null`. The helper adds the commit to the row and names an older commit as older.
+
+If the plan names a check but no source has its result, write `not verified`.
+If a source reports a result but no source gives its commit, also write `not verified`, with `commit` as `null`. In the evidence, keep the reported result and its scope. Say that the commit is unknown. Do not use the commit of the footer.
+Derive other relevant gaps from affected behavior and repository practices. Avoid unrelated generic checklists.
+Do not write a private path in a row, such as the path of the plan.
+Do not claim that this skill executed the reported checks.
 
 Do not run checks or wait for pending CI to populate the body. Visual capture follows its separate workflow.
 The evidence is a snapshot when this skill runs. It does not update continuously as CI progresses.
-Remove temporary snapshots, category maps, and reports after publishing or returning the requested draft.
+Remove temporary snapshots, category maps, check files, and reports after publishing or returning the requested draft.
 
 ## Without Python
 
-Read the statistics with Git. This works before and after the creation of the PR. Then write the two expandable sections yourself:
+Read the statistics with Git. This works before and after the creation of the PR. Then write the Verification section and the closed LOC block yourself, in the format of [the body](../SKILL.md#prepare-the-body):
 
 ```sh
 git merge-base <full-base-sha> <full-head-sha>
@@ -80,5 +99,6 @@ git diff-tree -r -M --numstat <merge-base> <full-head-sha>
 
 - Assign each file to one category, as [Classify and report](#classify-and-report) describes. A `-` in place of a number marks a binary file.
 - For an existing PR, read the checks with `gh pr view <PR> --repo <OWNER/REPO> --json statusCheckRollup`. For a new PR, do this after you create it.
+- Give each result a mark and a word. Count each row in the total, and name failed and missing checks first.
 - Under Verification, write that the helper did not run because Python is not available.
 - Publish as for each other PR: `gh pr create` for a new PR, `gh pr edit` for an existing PR.

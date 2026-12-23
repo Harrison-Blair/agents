@@ -1,13 +1,16 @@
 # Visual Capture and Storage
 
-Capture useful screenshots for visible changes. Capture a short demo when motion or interaction matters.
-Use diagrams when they explain relevant behavior or relationships. Skip decorative images and irrelevant visuals.
+Skip visuals for a change that USER cannot see, such as a refactor. Such a change also gets no diagram.
+
+For a visible change, capture real images. Capture a short demo when motion or interaction matters.
+A terminal screen also needs an image, for example a render of its output with the colors. Use a text capture only when no image is possible, and state why.
+Use a diagram of a visible change when it explains relevant behavior or relationships. Skip decorative images and irrelevant visuals.
 
 ## Capture
 
 1. Find the repository's existing app launch or rendering procedure.
-2. Use the captured head's code. Run the app or rendering harness with representative data.
-3. Show the changed states. Include before-and-after views only when they help explain the change.
+2. Use the captured head's code for the result. Run the app or rendering harness with representative data.
+3. Show the changed states. For a state that existed before the change, show one image before and one after. Use the code of the base for the image before.
 4. Inspect each capture for readability and accurate content before publishing it.
 5. State what each capture shows. Label test data, fixture-driven renders, historical captures, and device limitations accurately.
 
@@ -43,7 +46,7 @@ If upload or reader access fails, report it. Do not silently change the reposito
 
 ## Present
 
-Keep useful visuals visible after Changes. Give each image meaningful alt text and a short caption.
+Put Visuals first in the body, above Changes, and keep it visible. Give each image meaningful alt text and a short caption.
 State capture provenance and coverage without claiming real-device testing from fixture-only renders.
 For motion, embed a supported animation or link to the playable demo with a description.
 Preserve published assets as deliverables. Remove unused captures and temporary resources after checking the result.

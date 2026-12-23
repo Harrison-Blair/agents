@@ -13,33 +13,34 @@ Only the session that talks to USER asks USER. An owner in [Dispatch](../dispatc
 ## Start
 
 State the goal as you understand it in a sentence or two. If two readings lead to different work, ask which one USER means.
-For findings or advice, answer in chat with the evidence and stop there. No request here grants permission to build.
-For an implementation plan, settle the choices first. Then write the plan in [the plan form](../dispatch/references/owner.md#plan).
+For findings or advice, answer in chat with the evidence and stop.
+For an implementation plan, use [the plan form](../dispatch/references/owner.md#plan). Before the first questions, write the known part of `## You will see` in the plan file, in a private scratch folder. Show it in full in chat with those questions. For a repository change, include the [delivery question](../dispatch/references/owner.md#delivery). Complete the plan after the answers.
 
 ## Choose what to ask
 
-Facts are your job. Decisions belong to USER. Ask about a choice only when reasonable answers change the outcome or a cost that matters to USER. Examples include a public interface, data loss, platform support and a step that is hard to reverse.
+Facts are your job. Decisions belong to USER. Ask about a choice only when the answer changes what USER gets, the project does not settle it, and a wrong guess is costly. Examples include something that moves or disappears by default, a public interface, data loss, platform support and a step that is hard to reverse.
 
 1. Check facts first, within current permissions. Use the project, logs, tools or a small experiment in a scratch location. Show the result instead of a question USER must answer from memory. If a fact is unavailable, say so. Never base an option on a guess.
-2. Check the premise of each choice, including premises that several questions share. For example, first ask whether sessions should resume. Only a yes permits questions about which saved tab to open.
-3. Use answers that USER already gave, including notes. Decide routine details from project conventions. Give the reason for each assumption that affects the result. USER can correct it.
+2. Check the premise of each choice, including premises that several questions share. For example, ask whether sessions should resume before you ask which saved tab to open.
+3. Use answers that USER already gave, including notes. Decide routine details from project conventions. In a plan, list each smaller visible choice under `## Choices I made for you`. Give the reason for each assumption that affects the result.
 
 Require evidence for a case: the input or state and why it occurs in real use. Without it, prefer no special handling.
 
 ## Explain in chat
 
-Start with the situation that calls for this decision. Say why the choice matters now. Keep simple choices brief. For a defect, first investigate it under [Defect decisions](references/defect-decisions.md).
+Start with the situation and why the choice matters now. Keep simple choices brief. For a defect, first investigate it under [Defect decisions](references/defect-decisions.md).
 
 - Show what happens today and what the user would see or do after each choice. Say what stays the same when it matters. Use plain words and visible names. Explain necessary terms where they occur. Give an example for a difficult comparison.
 - Cite each fact with a file and line, a log or a source title and link. Distinguish facts from examples, proposals, assumptions and estimates. Name uncertainties that could change the choice.
-- Compare the benefits and costs in steps, time, risk or later work. Include a real way to avoid the decision when one exists. Do not invent alternatives.
+- Compare the benefits and costs in steps, time, risk or later work. Include a real way to avoid the decision when one exists. Offer only alternatives that can work.
 - Recommend one choice with a reason from the goal and limits. Prefer fewer changes, settings and modes when they meet the same need. Prefer cheap evidence when it could settle the choice.
 
 Show a picture when it helps USER compare outcomes:
 
 - For flow, timing or structure, use [mermaid](../mermaid/SKILL.md).
 - For screen layout, sketch each screen, side by side when both fit. Label current and proposed behavior.
-- For color, appearance, sound or motion, use a real preview or clip. Inspect the result first. Give USER the result or the exact command.
+- For an open layout or behavior, show two or three versions that differ in structure. Give the effect of each control. A settled design or a small fix gets no versions.
+- For color, feel, sound or motion, make a preview that runs. Inspect it first. Give USER the exact command or link.
 
 Show each question in chat with its own numbered list of options. Include any relevant condition in the question itself. Give the effect of each option.
 
@@ -55,8 +56,7 @@ Show each question in chat with its own numbered list of options. Include any re
 ## Ask in rounds
 
 A round has every open question that needs no answer from a different open question. Number the questions in sequence.
-A question that needs an open answer waits for the next round. Settle a disputed premise before the questions that need it.
-Finish the fact checks of a round before you ask. Do not ask while an agent still looks for a fact of that round.
+Finish the fact checks of a round, also those of other agents, before you ask.
 
 In Claude Code, read [the provider rules](references/claude-code.md) first. Safety stops take priority. Follow any required escalation path instead of a direct question to USER.
 
@@ -86,5 +86,5 @@ Read the whole reply and all notes before you act. Accept numbers, labels, free 
 - **Decline or dismissal.** If USER declines or the tool says to stop, wait silently for USER. Otherwise, after dismissal or an empty reply, name the open choice once in chat. Wait for a chat reply. Reopen the dialog only if USER asks.
 - **Insufficient evidence.** If USER cannot judge, do not repeat the question. Seek better evidence. Report the supported conclusion and its sources. Do not infer permission.
 
-After each round, find the questions that the answers opened. Ask them in the next round. Reopen a settled choice only for a correction or new evidence.
+Ask the questions that the answers opened in the next round. Reopen a settled choice only for a correction or new evidence.
 The interview ends when no question is open. Then wait for USER to agree before any work starts.

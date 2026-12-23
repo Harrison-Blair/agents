@@ -49,7 +49,7 @@ Choose the simplest solution that fully meets the request. Keep what works. Befo
 
 - Unless USER specifies a scope, “commit” covers only changes for the current task. Leave unrelated work alone. Ask if ownership is unclear. List the files in the commit. Never credit an agent as a co-author.
 - Use `gh-summarize-pr` before you open a GitHub pull request. After a push to an existing pull request, use it to refresh the title and body. Respect limits on publication and individual fields.
-- After you open or push to a pull request, follow `gh-fix-ci` until the checks end. Use the installed name of each skill, including any namespace. Permission to open a pull request does not authorize a merge.
+- After you open or push to a pull request in a repository with CI, follow `gh-fix-ci` until the checks end. Use the installed name of each skill, including any namespace. Permission to open a pull request does not authorize a merge.
 
 ## Keep a private friction log
 
