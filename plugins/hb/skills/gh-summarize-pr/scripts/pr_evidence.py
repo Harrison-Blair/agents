@@ -197,7 +197,7 @@ def local_text(value):
         return html.escape(re.sub(r"\\*\|", r"\\|", match[0]), quote=False)
 
     # A code span ends at a run of backticks with the length of its start.
-    return re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|[^`]+|`+", escape, " ".join(value.split()))
+    return re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|[^`]+|`+", escape, " ".join(value.splitlines()))
 
 
 def verification(snapshot, local_checks, no_ci):

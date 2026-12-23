@@ -218,13 +218,13 @@ class VerificationTests(unittest.TestCase):
 
     def test_each_result_differs_from_passed(self):
         checks = [ci("one", "skipped"), ci("two", "skipped"), ci("stop", "cancelled"), ci("maybe", "neutral"),
-                  ci("bad", "failure"), ci("slow", "timed_out"), ci("run", "queued"), ci("ask", "action_required"),
-                  ci("lost", "stale"), ci("good")]
+                  ci("bad", "failure"), ci("slow", "timed_out"), ci("run", "queued"), ci("gate", "waiting"),
+                  ci("new", "requested"), ci("ask", "action_required"), ci("lost", "stale"), ci("good")]
         result = EVIDENCE.report(snapshot(checks=checks), {})
         self.assertEqual([(row[0], row[2]) for row in table(result)], [
             ("⏭️ Skipped", "one, two, `aaaaaaa`"), ("🚫 Canceled", "stop, `aaaaaaa`"),
             ("➖ Neutral", "maybe, `aaaaaaa`"), ("❌ Failed", "bad, `aaaaaaa`"),
-            ("❌ Timed out", "slow, `aaaaaaa`"), ("⏳ Pending", "run, `aaaaaaa`"),
+            ("❌ Timed out", "slow, `aaaaaaa`"), ("⏳ Pending", "run, gate, new, `aaaaaaa`"),
             ("⚠️ Waiting for action", "ask, `aaaaaaa`"), ("⚠️ Stale", "lost, `aaaaaaa`"),
             ("✅ Passed", "good, `aaaaaaa`")])
         self.assertEqual(total(result), "**1 check failed. 1 timed out. 1 waiting for action. 1 canceled. 1 stale. "
@@ -248,6 +248,11 @@ class VerificationTests(unittest.TestCase):
         result = EVIDENCE.report(snapshot(checks=[ci("build")]), {}, [local(), local("Lint", "failed", "2 errors")])
         self.assertEqual(total(result), "**1 check failed. 2 passed.**")
         self.assertEqual(table(result)[2], ["❌ Failed", "Lint", "2 errors, `aaaaaaa`"])
+
+    def test_skipped_local_check_is_not_passed(self):
+        result = EVIDENCE.report(snapshot(checks=[ci("build")]), {}, [local("Windows tests", "skipped", "No Windows here")])
+        self.assertEqual(total(result), "**1 check skipped. 1 passed.**")
+        self.assertEqual(table(result)[1], ["⏭️ Skipped", "Windows tests", "No Windows here, `aaaaaaa`"])
 
     def test_no_ci_with_one_local_check(self):
         result = EVIDENCE.report(snapshot(), {}, [local()], no_ci=True)
@@ -288,7 +293,8 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(result.count("</details>"), 1)
 
     def test_commands_in_code_spans_stay_the_same(self):
-        for command in (r'grep "a\|b"', "ps | wc", r'grep "a\\|b" <in && x', r"end\|"):
+        for command in (r'grep "a\|b"', "ps | wc", r'grep "a\\|b" <in && x', r"end\|",
+                        'grep "^  - " task.md', "printf 'a\tb'"):
             with self.subTest(command=command):
                 result = EVIDENCE.report(snapshot(), {}, [local(f"Run `{command}`", evidence=f"``{command}`` | ok")])
                 [[_, check, evidence]] = table(result)
