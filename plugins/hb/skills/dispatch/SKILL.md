@@ -25,7 +25,8 @@ The backlog is one small temporary list. Use the task list of the harness when i
 
 - Add each request when USER gives it, before any other work. Use the words of USER. Each result that USER asks for is one request, also when two results concern the same part of the project.
 - Give each request a short ID, such as `Q2`. Use the ID in each message about that request.
-- Each line has the ID, the request, the owner and one state: planning, question open, building, blocked, stopped or done.
+- Each line has the ID, the request, the owner and one state: planning, question open, building, blocked, on hold, stopped or done.
+- A request is on hold when USER tells you to do it later.
 - Change a state only after a message of the owner or an instruction of USER. Never infer progress from silence.
 
 ## Owners

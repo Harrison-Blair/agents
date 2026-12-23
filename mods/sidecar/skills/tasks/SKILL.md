@@ -24,13 +24,14 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 ## List files
 
 - One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.
-- One line is one row: `- [ ] text`. Use `[~]` for a row in progress and `[x]` for a done row.
+- One line is one row: `- [ ] text`. Use `[~]` for a row in progress, `[x]` for a done row, and `[-]` for a row on hold.
+- The band sorts the rows of each level by state: in progress, to do, done, on hold. Write the rows in the sequence of the work. Do not move a row when its state changes.
 - Put 2 spaces before a row for each level below the first level.
 - To show who does a row, add ` :: agent (model, harness)` at the end of its line, for example ` :: reviewer (gpt-6.3-astra, Codex)`. Write the model name without its provider. The band and the plan table show the status, the agent, the model, and the harness in columns. A narrow view leaves out the harness first, then the status.
 - When more than one agent does a row, divide their names with a comma and a space, for example ` :: builder-1, builder-2 (opus-5-5, Codex)`. The band and the plan table show one line for each agent. The lines after the first have no mark. They are not tasks.
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan. It ignores the rows of the list file.
 - A row of a list file can also name a plan. Write the line `plan: <path>` below that row, with 4 spaces before it. While the row is `[~]`, the band shows the tasks of that plan below the row, one level deeper. The count of the list does not include these tasks. A `plan:` line at the start of a line has priority over these lines.
-- In a plan, a row has the same form: `- [ ] text`, `[~]` for a row in progress, `[x]` for a done row, and ` :: agent (model, harness)` at the end.
+- In a plan, a row has the same form, with the same marks and with ` :: agent (model, harness)` at the end. The plan table keeps the sequence of the plan.
 - For work from an approved plan, each agent changes its rows in the plan. Only the coordinator changes a review row. If the work needs a list, reuse the planning list for that work when one exists. Keep only the heading and the `plan:` line. If the work needs no list, clear the finished planning list.
 - A row with subrows becomes `[x]` only after its last subrow is `[x]`. Only the agent that made the list makes that change.
 - Change a row with an edit of that one line. Do not write the full file again.

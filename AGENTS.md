@@ -184,6 +184,7 @@ An indented `plan:` line belongs to the row above it. While that row is in progr
 The count of the list and the box above a dialog leave out the nested rows.
 A row with more than one agent has one line for each agent. The added lines are not tasks.
 It also contains the mark, the status text, and the style of each row state.
+`readLists` sorts the rows of each level by state: in progress, to do, done, on hold. The plan table keeps the sequence of the plan.
 It also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains the layout of the top line of the band and of the plan table, as cells with style names.
 It also contains the decisions of the band: the list in view, the hide, the rows of a task list, and the answer of /band.
