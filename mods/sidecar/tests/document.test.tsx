@@ -288,8 +288,8 @@ test('T1 C11, C14, C15: the count uses the section rule, the task-line rule, and
   // C11: a "## Tasks" in a 4-backtick example with a 3-backtick line is not the section; "### T1" stays in the section.
   const fenced = ['````md', '## Tasks', '```', '- [ ] Example', '````', '## Tasks', '- [x] T1', '### T1', '- [~] T2', '## Next', '- [ ] After'].join('\n')
   expect(await reply(fenced)).toBe('The plan has 1 open task.')
-  // C14: "* [ ] x", "   - [ ] x", "- [-] x", and "- [ ]" with no text are no task lines.
-  expect(await reply('## Tasks\n* [ ] x\n   - [ ] x\n- [-] x\n- [ ]\n- [x] Real\n')).toBe('Each task of the plan is done.')
+  // C14: "* [ ] x", "   - [ ] x", and "- [ ]" with no text are no task lines. "- [-] x" is a task on hold: it is open.
+  expect(await reply('## Tasks\n* [ ] x\n   - [ ] x\n- [-] x\n- [ ]\n- [x] Real\n')).toBe('The plan has 1 open task.')
   // A fence under a list item, with 4 or more spaces, is a fence: its task line does not count.
   expect(await reply('## Tasks\n- [ ] T1\n    ```md\n    - [ ] In a fence of a list item\n    ```\n- [x] T2\n')).toBe('The plan has 1 open task.')
   // C15: CRLF line ends give the same count as LF.

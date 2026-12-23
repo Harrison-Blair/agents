@@ -197,9 +197,9 @@ const frameTop = (names: string, control: string, columns: number) =>
   `╭─ ${names} ${"─".repeat(columns - 8 - names.length - control.length)} ${control} ─╮`;
 const sideOf = (text: string, columns: number) => `│ ${text}${" ".repeat(columns - 4 - text.length)} │`;
 // The line of a list with no agents, which also has the column Status. A line with no mark has no status.
-const STATUS: Record<string, string> = { "□": "To do", "●": "In progress", "✔": "Done" };
+const STATUS: Record<string, string> = { "□": "to-do", "●": "in-progress", "✔": "done", "–": "on-hold" };
 const taskOf = (text: string, columns: number) => {
-  const status = STATUS[text[0]!];
+  const status = STATUS[text.trim()[0]!];
   return sideOf(status ? `${text.padEnd(columns - 15)}${status}` : text, columns);
 };
 const bottomOf = (columns: number) => `╰${"─".repeat(columns - 2)}╯`;
@@ -211,51 +211,51 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
   "two 88": {
     collapsed: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────────────────────────────────── ▸ Show completed ─╮",
-      "│ ● Draw the task list                              In progress  builder-1  sonnet-5-5 │",
-      "│   ● Indented rows                                 In progress  builder-1  sonnet-5-5 │",
-      "│ □ Review the mod                                  To do                              │",
+      "│ ● Draw the task list                              in-progress  builder-1  sonnet-5-5 │",
+      "│   ● Indented rows                                 in-progress  builder-1  sonnet-5-5 │",
+      "│ □ Review the mod                                  to-do                              │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────────────────────────────────── ▾ Hide completed ─╮",
-      "│ ✔ Read the band API                              Done         explorer-1  haiku-5-5  │",
-      "│   ✔ Find the row limits                          Done         explorer-1  haiku-5-5  │",
-      "│ ● Draw the task list                             In progress  builder-1   sonnet-5-5 │",
-      "│   ✔ Frame with names                             Done         builder-1   sonnet-5-5 │",
-      "│   ● Indented rows                                In progress  builder-1   sonnet-5-5 │",
-      "│ □ Review the mod                                 To do                               │",
+      "│ ● Draw the task list                             in-progress  builder-1   sonnet-5-5 │",
+      "│   ● Indented rows                                in-progress  builder-1   sonnet-5-5 │",
+      "│   ✔ Frame with names                             done         builder-1   sonnet-5-5 │",
+      "│ □ Review the mod                                 to-do                               │",
+      "│ ✔ Read the band API                              done         explorer-1  haiku-5-5  │",
+      "│   ✔ Find the row limits                          done         explorer-1  haiku-5-5  │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
   },
   "three 88": {
     collapsed: [
       "╭─ Review notes for PR 1234 0/1 ── +2 ────────────────────────────── ▸ Show completed ─╮",
-      "│ □ Check the names                               To do        review-1  gpt-6.2-astra │",
+      "│ □ Check the names                               to-do        review-1  gpt-6.2-astra │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Review notes for PR 1234 0/1 ── +2 ────────────────────────────── ▾ Hide completed ─╮",
-      "│ □ Check the names                               To do        review-1  gpt-6.2-astra │",
+      "│ □ Check the names                               to-do        review-1  gpt-6.2-astra │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
   },
   "thirty 88": {
     collapsed: [
       "╭─ Tasks 9/30 ────────────────────────────────────────────────────── ▸ Show completed ─╮",
-      "│ □ Task 10                                         To do        builder-1  sonnet-5-5 │",
-      "│ □ Task 11                                         To do                              │",
-      "│ □ Task 12                                         To do                              │",
-      "│ □ Task 13                                         To do                              │",
+      "│ □ Task 10                                         to-do        builder-1  sonnet-5-5 │",
+      "│ □ Task 11                                         to-do                              │",
+      "│ □ Task 12                                         to-do                              │",
+      "│ □ Task 13                                         to-do                              │",
       "│ ↓ 17 more                                                                            │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Tasks 9/30 ────────────────────────────────────────────────────── ▾ Hide completed ─╮",
-      "│ ↑ 7 more                                                                             │",
-      "│ ✔ Task 8                                          Done                               │",
-      "│ ✔ Task 9                                          Done                               │",
-      "│ □ Task 10                                         To do        builder-1  sonnet-5-5 │",
-      "│ ↓ 20 more                                                                            │",
+      "│ □ Task 10                                         to-do        builder-1  sonnet-5-5 │",
+      "│ □ Task 11                                         to-do                              │",
+      "│ □ Task 12                                         to-do                              │",
+      "│ □ Task 13                                         to-do                              │",
+      "│ ↓ 26 more                                                                            │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
   },
@@ -269,12 +269,12 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
     ],
     expanded: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────── ▾ Hide completed ─╮",
+      "│ ● Draw the task list              builder-1   sonnet-5-5 │",
+      "│   ● Indented rows                 builder-1   sonnet-5-5 │",
+      "│   ✔ Frame with names              builder-1   sonnet-5-5 │",
+      "│ □ Review the mod                                         │",
       "│ ✔ Read the band API               explorer-1  haiku-5-5  │",
       "│   ✔ Find the row limits           explorer-1  haiku-5-5  │",
-      "│ ● Draw the task list              builder-1   sonnet-5-5 │",
-      "│   ✔ Frame with names              builder-1   sonnet-5-5 │",
-      "│   ● Indented rows                 builder-1   sonnet-5-5 │",
-      "│ □ Review the mod                                         │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
   },
@@ -302,11 +302,11 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
     ],
     expanded: [
       "╭─ Tasks 9/30 ────────────────────────── ▾ Hide completed ─╮",
-      "│ ↑ 7 more                                                 │",
-      "│ ✔ Task 8                                                 │",
-      "│ ✔ Task 9                                                 │",
       "│ □ Task 10                          builder-1  sonnet-5-5 │",
-      "│ ↓ 20 more                                                │",
+      "│ □ Task 11                                                │",
+      "│ □ Task 12                                                │",
+      "│ □ Task 13                                                │",
+      "│ ↓ 26 more                                                │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
   },
@@ -575,7 +575,7 @@ test("the name in view is bold, the other names are dim; +1 puts list 3 in view,
   assert.equal(band.mouse({ type: "press", button: "left", x: 1, y: 0 }), undefined);
   assert.equal(band.mouse({ type: "press", button: "left", x: 4, y: 1 }), undefined);
   band.press("Review notes");
-  assert.equal(band.lines()[1], sideOf("□ Check the names".padEnd(53) + "  To do        review-1  gpt-6.2-astra", 95));
+  assert.equal(band.lines()[1], sideOf("□ Check the names".padEnd(53) + "  to-do        review-1  gpt-6.2-astra", 95));
 });
 
 test("a list file that names a plan draws the rows of the plan section; a change of the plan shows at the next read", async () => {
@@ -591,10 +591,10 @@ test("a list file that names a plan draws the rows of the plan section; a change
     `│ ${lead}${mark} ${task.padEnd(26 - lead.length)}  ${agent.padEnd(13)}  ${model.padEnd(11)} │`;
   assert.deepEqual(band.lines(), [
     frameTop("Band demo 1/3", HIDE, 60),
-    r("✔", "T1 Band", "builder-band", "opus-5-5"),
-    r("✔", "Review round 1", "review-band-1", "gpt-6.1-sol", "  "),
     r("●", "T2 Pane", "builder-pane", "opus-5-5"),
     r("□", "T3 Table", "builder-pane", "opus-5-5"),
+    r("✔", "T1 Band", "builder-band", "opus-5-5"),
+    r("✔", "Review round 1", "review-band-1", "gpt-6.1-sol", "  "),
     bottomOf(60),
   ]);
   writeFileSync(plan, PLAN_TEXT.replace("- [~] T2 Pane", "- [x] T2 Pane"));
@@ -602,7 +602,7 @@ test("a list file that names a plan draws the rows of the plan section; a change
   // The read runs each second.
   assert.equal(band.interval, 1000);
   await band.tick();
-  assert.equal(band.lines()[3], r("✔", "T2 Pane", "builder-pane", "opus-5-5"));
+  assert.equal(band.lines()[4], r("✔", "T2 Pane", "builder-pane", "opus-5-5"));
   assert.match(band.lines()[0]!, /Band demo 2\/3/);
   assert.equal(band.tui.renders, renders + 1);
 });
@@ -755,25 +755,25 @@ test("alt+] and alt+[ put the next and the list before in view, at the part arou
 });
 
 test("a tab switch after a scroll shows the part around the task in focus again", async () => {
-  // Task 15 is in progress: the part starts 2 rows above it.
+  // Task 15 is in progress: it is the first row.
   const band = await start({ files: { "tasks.md": thirty(9).replace("- [ ] Task 15", "- [~] Task 15"), "x-review.md": REVIEW }, rows: 14, columns: 60 });
-  const focus = body(["↑ 3 more", "□ Task 13", "□ Task 14", "● Task 15", "↓ 15 more"]);
+  const focus = body(["● Task 15", "□ Task 10", "□ Task 11", "□ Task 12", "↓ 17 more"]);
   assert.deepEqual(band.lines().slice(1, -1), focus);
-  band.wheel(-3);
-  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "↓ 17 more, 1 in progress"]));
+  band.wheel(3);
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 3 more", "□ Task 12", "□ Task 13", "□ Task 14", "↓ 15 more"]));
   band.press("Review notes");
   band.lines();
   band.press("Tasks 9/30");
   assert.deepEqual(band.lines().slice(1, -1), focus);
-  band.wheel(-3);
+  band.wheel(3);
   band.key("alt+]");
   band.lines();
   band.key("alt+[");
   assert.deepEqual(band.lines().slice(1, -1), focus);
   // alt+[ at the first list keeps its scroll.
-  band.wheel(-3);
+  band.wheel(3);
   assert.deepEqual(band.key("alt+["), { consume: true });
-  assert.match(band.lines()[1]!, /□ Task 10/);
+  assert.match(band.lines()[1]!, /↑ 3 more/);
 });
 
 test("in a dialog the band takes at most a third of the terminal rows, and leaves rows for the dialog and other widgets", async () => {
@@ -858,18 +858,18 @@ const inProgress = (doing: number[]) => ["# Tasks", ...Array.from({ length: 30 }
 const cells = (line: string) => [...line].length;
 
 test("in a band of 24 and of 18 columns each line keeps its borders, as in the Claude Code band (C30)", async () => {
-  const wide = await start({ files: { "list.md": inProgress([1, 30]) }, rows: 10, columns: 24 });
+  const wide = await start({ files: { "list.md": inProgress([1, 2, 30]) }, rows: 10, columns: 24 });
   wide.press("▸");
   assert.deepEqual(wide.lines(), [
     frameTop("Tasks 0/30", "▾", 24),
     `│ ● Task 1${" ".repeat(12)} │`,
-    `│ □ Task 2${" ".repeat(12)} │`,
-    "│ ↓ 28 more, 1 in pro… │",
+    `│ ● Task 2${" ".repeat(12)} │`,
+    "│ ↓ 28 more, 1 in-pro… │",
     bottomOf(24),
   ]);
   const narrow = await start({ files: { "list.md": inProgress([30]) }, rows: 10, columns: 18 });
   narrow.press("▸");
-  assert.deepEqual(narrow.lines(), ["╭─ T… 0/30 ── ▾ ─╮", "│ ↑ 28 more      │", "│ □ Task 29      │", "│ ● Task 30      │", bottomOf(18)]);
+  assert.deepEqual(narrow.lines(), ["╭─ T… 0/30 ── ▾ ─╮", "│ ● Task 30      │", "│ □ Task 1       │", "│ ↓ 28 more      │", bottomOf(18)]);
 });
 
 test("at 18 columns a second list and a deep row keep each line in the terminal width, also at a redraw", async () => {
@@ -924,7 +924,7 @@ test("/reload keeps the list in view, Show completed and the hide of the same se
   first.press("▸ Show");
   await first.stop("reload");
   const second = await start({ id: "reloaded", columns: 40 });
-  assert.deepEqual(second.lines(), [frameTop("A 1/2 ── B 1/2", HIDE, 40), sideOf("✔ b1", 40), sideOf("□ b2", 40), bottomOf(40)]);
+  assert.deepEqual(second.lines(), [frameTop("A 1/2 ── B 1/2", HIDE, 40), sideOf("□ b2", 40), sideOf("✔ b1", 40), bottomOf(40)]);
   await second.command();
   await second.stop("reload");
   const third = await start({ id: "reloaded", columns: 40 });
@@ -959,7 +959,7 @@ test("a Burmese name and task keep each line at the terminal width of Pi, also a
   const lines = band.lines();
   assert.equal(lines.length, 4);
   for (const line of lines) assert.equal(cells(line), 88, line);
-  assert.match(lines[1]!, /^│ □ မြန်မာ +To do +│$/);
+  assert.match(lines[2]!, /^│ □ မြန်မာ +to-do +│$/);
 });
 
 test("a long Burmese task is cut in its own column: the agent and the model keep their columns", async () => {
@@ -1152,10 +1152,10 @@ test("a plan draws its task section as the plan table of the mod, with the text 
   assert.deepEqual(body, [
     " Plan", "", " Intro.", "", " Tasks", "",
     "   Task                                                    Status       Agent     Model",
-    " ✔ T1 Build                                                Done         builder   opus",
-    " ● T2 Review                                               In progress  reviewer  gpt",
-    "   □ T2a Fix                                               To do",
-    " □ T3 Ship                                                 To do",
+    " ✔ T1 Build                                                done         builder   opus",
+    " ● T2 Review                                               in-progress  reviewer  gpt",
+    "   □ T2a Fix                                               to-do",
+    " □ T3 Ship                                                 to-do",
     "", " After the table.", "", " Notes", "", " End.",
   ]);
   await band.call("sidecar_show", { path: PLAN_DOC, title: "Not a plan" });
@@ -3495,26 +3495,26 @@ const Q4_FRAMES: Record<number, string[]> = {
   60: [
     "│ ● T1 The new rules in int…  q4-builder-pl…  claude-opus… │",
     "│   □ Review                  q4-reviewer     gpt-6.3-ast… │",
-    "│ ✔ T2 The new pull request…  q4-builder-pr   claude-opus… │",
     "│ □ T3 Trials of the new ru…  q4-trial        deepseek-v4… │",
+    "│ ✔ T2 The new pull request…  q4-builder-pr   claude-opus… │",
   ],
   80: [
-    "│ ● T1 The new rules in interr…  In progress  q4-builder-plan  claude-opus-5-6 │",
-    "│   □ Review                     To do        q4-reviewer      gpt-6.3-astra   │",
-    "│ ✔ T2 The new pull request bo…  Done         q4-builder-pr    claude-opus-5-6 │",
-    "│ □ T3 Trials of the new rules…  To do        q4-trial         deepseek-v4-pro │",
+    "│ ● T1 The new rules in interr…  in-progress  q4-builder-plan  claude-opus-5-6 │",
+    "│   □ Review                     to-do        q4-reviewer      gpt-6.3-astra   │",
+    "│ □ T3 Trials of the new rules…  to-do        q4-trial         deepseek-v4-pro │",
+    "│ ✔ T2 The new pull request bo…  done         q4-builder-pr    claude-opus-5-6 │",
   ],
   88: [
-    "│ ● T1 The new rules in i…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
-    "│   □ Review                To do        q4-reviewer      gpt-6.3-astra    Codex       │",
-    "│ ✔ T2 The new pull reque…  Done         q4-builder-pr    claude-opus-5-6  Claude Code │",
-    "│ □ T3 Trials of the new …  To do        q4-trial         deepseek-v4-pro  Pi          │",
+    "│ ● T1 The new rules in i…  in-progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
+    "│   □ Review                to-do        q4-reviewer      gpt-6.3-astra    Codex       │",
+    "│ □ T3 Trials of the new …  to-do        q4-trial         deepseek-v4-pro  Pi          │",
+    "│ ✔ T2 The new pull reque…  done         q4-builder-pr    claude-opus-5-6  Claude Code │",
   ],
   100: [
-    "│ ● T1 The new rules in interrogate a…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
-    "│   □ Review                            To do        q4-reviewer      gpt-6.3-astra    Codex       │",
-    "│ ✔ T2 The new pull request body and …  Done         q4-builder-pr    claude-opus-5-6  Claude Code │",
-    "│ □ T3 Trials of the new rules on rea…  To do        q4-trial         deepseek-v4-pro  Pi          │",
+    "│ ● T1 The new rules in interrogate a…  in-progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
+    "│   □ Review                            to-do        q4-reviewer      gpt-6.3-astra    Codex       │",
+    "│ □ T3 Trials of the new rules on rea…  to-do        q4-trial         deepseek-v4-pro  Pi          │",
+    "│ ✔ T2 The new pull request body and …  done         q4-builder-pr    claude-opus-5-6  Claude Code │",
   ],
 };
 const Q4_PLAN = Q4.replace("# Q4", "## Tasks");
@@ -3535,13 +3535,14 @@ test("Q6 R3, R4: the band, the plan table and the full window draw the rows of Q
     assert.deepEqual(band.lines().slice(1, -1), Q4_FRAMES[columns], `${columns} band`);
     await band.command("", "sidecar");
     assert.deepEqual(band.window.lines().slice(1, 5), Q4_FRAMES[columns], `${columns} window`);
-    // A document has 1 empty column on each side: the table has the width of the rows of a band of 2 columns more.
+    // A document has 1 empty column on each side: the table has the width of the rows of a band of 2 columns more. The
+    // table keeps the sequence of the plan: T2 is before T3.
     const table = await start({ columns: columns - 2 });
     await table.call("sidecar_show", { path: "/d/q4.md", title: "Plan: Q4" });
     const lines = table.lines();
     const at = lines.findIndex((line) => line.includes("Agent"));
     assert.match(lines[at]!, columns === 60 ? /^ {3}Task +Agent +Model *$/ : columns === 80 ? /^ {3}Task +Status +Agent +Model *$/ : /^ {3}Task +Status +Agent +Model +Harness *$/);
-    assert.deepEqual(lines.slice(at + 1, at + 5).map((line) => line.trimEnd()), Q4_FRAMES[columns]!.map((line) => line.slice(1, -2).trimEnd()), `${columns} table`);
+    assert.deepEqual([1, 2, 4, 3].map((row) => lines[at + row]!.trimEnd()), Q4_FRAMES[columns]!.map((line) => line.slice(1, -2).trimEnd()), `${columns} table`);
   }
   const short = await start({ columns: 82 });
   await short.call("sidecar_show", { path: "/d/pi.md", title: "Plan: Pi" });
@@ -3552,18 +3553,18 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   const text = "# S\n- [~] Doing :: agent (opus-5-5, Pi)\n- [x] Did :: agent (jev-1.16, Pi)\n- [x] Did too :: agent (deepseek-v4, Pi)\n- [ ] Open :: agent (openai-codex/gpt-6.3-astra, Codex)\n- [ ] Open too :: agent (jev-1.16, Pi)\n- [~] Doing too :: agent (kimi, claude code)\n";
   piFiles = { "/d/s.md": text.replace("# S", "## Tasks") };
   const expected = [
-    ["<warning><b>●</></>", "<b>Doing</>", "<warning><b>In progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
-    ["<success>✔</>", "<s>Did</>", "<success>Done</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
-    ["<success>✔</>", "<s>Did too</>", "<success>Done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
-    ["<dim>□</>", "<dim>Open</>", "<dim>To do</>", "<dim>agent</>", "<#7ad67a>openai-codex/gpt-6.3-astra</>", "<#7ad67a>Codex</>"],
-    ["<dim>□</>", "<dim>Open too</>", "<dim>To do</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
-    ["<warning><b>●</></>", "<b>Doing too</>", "<warning><b>In progress</></>", "agent", "<#3d97ff>kimi</>", "<#d97757>claude code</>"],
+    ["<warning><b>●</></>", "<b>Doing</>", "<warning><b>in-progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
+    ["<success>✔</>", "<s>Did</>", "<success>done</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
+    ["<success>✔</>", "<s>Did too</>", "<success>done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
+    ["<dim>□</>", "<dim>Open</>", "<dim>to-do</>", "<dim>agent</>", "<#7ad67a>openai-codex/gpt-6.3-astra</>", "<#7ad67a>Codex</>"],
+    ["<dim>□</>", "<dim>Open too</>", "<dim>to-do</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
+    ["<warning><b>●</></>", "<b>Doing too</>", "<warning><b>in-progress</></>", "agent", "<#3d97ff>kimi</>", "<#d97757>claude code</>"],
   ];
   // The mark and the task have 1 cell between them, the columns 2 or more.
   const cellsIn = (line: string) => line.trim().split(/ {2,}/).flatMap((cell, at) => (at === 0 ? [cell.slice(0, cell.indexOf(" ")), cell.slice(cell.indexOf(" ") + 1)] : [cell]));
   const band = await start({ files: { "s.md": text }, columns: 120, theme: marked });
   pressPlain(band, "▸");
-  assert.deepEqual(band.lines().slice(1, -1).map((line) => cellsIn(line.replaceAll(/<borderMuted>[^<]*<\/>/g, ""))), expected);
+  assert.deepEqual(band.lines().slice(1, -1).map((line) => cellsIn(line.replaceAll(/<borderMuted>[^<]*<\/>/g, ""))), [0, 5, 3, 4, 1, 2].map((at) => expected[at]));
   const plan = await start({ columns: 120, theme: marked });
   await plan.call("sidecar_show", { path: "/d/s.md", title: "Plan: S" });
   const lines = plan.lines();
@@ -3695,15 +3696,15 @@ const Q4_TASKS = [
 ].join("\n");
 const Q6_TASKS = "## Tasks\n- [ ] T1 The new columns and colors in the band :: q6-builder (claude-opus-5-6, Claude Code)\n";
 const DISPATCH_ROWS = [
-  "│ ● Q4 More trust in agents: building          In progress  q4-agent-trust   claude-opus-5-6  Claude Code │",
-  "│   ✔ T1 The new rules in interrogate, dispa…  Done         q4-builder-plan  claude-opus-5-6  Claude Code │",
-  "│     □ Review                                 To do        q4-reviewer      gpt-6.3-astra    Codex       │",
-  "│   ● T3 Three trials of the new rules on re…  In progress  q4-trial-plan    claude-opus-5-6  Claude Code │",
+  "│ ● Q4 More trust in agents: building          in-progress  q4-agent-trust   claude-opus-5-6  Claude Code │",
+  "│   ✔ T1 The new rules in interrogate, dispa…  done         q4-builder-plan  claude-opus-5-6  Claude Code │",
+  "│     □ Review                                 to-do        q4-reviewer      gpt-6.3-astra    Codex       │",
+  "│   ● T3 Three trials of the new rules on re…  in-progress  q4-trial-plan    claude-opus-5-6  Claude Code │",
   "│                                                           q4-trial-pr      claude-opus-5-6  Claude Code │",
   "│                                                           q4-trial-ci      claude-opus-5-6  Claude Code │",
-  "│ □ Q5 Orchestration skill as the third skill  To do                                                      │",
-  "│ ● Q6 Task columns, status and model colors…  In progress  q6-task-columns  claude-opus-5-6  Claude Code │",
-  "│   □ T1 The new columns and colors in the b…  To do        q6-builder       claude-opus-5-6  Claude Code │",
+  "│ ● Q6 Task columns, status and model colors…  in-progress  q6-task-columns  claude-opus-5-6  Claude Code │",
+  "│   □ T1 The new columns and colors in the b…  to-do        q6-builder       claude-opus-5-6  Claude Code │",
+  "│ □ Q5 Orchestration skill as the third skill  to-do                                                      │",
 ];
 
 // The list "Dispatch" with its plans on disk in the folder `name`.
@@ -3731,12 +3732,12 @@ test("Q7 R1, R7, R8: at 107 columns, the band and the full window draw the neste
 
 test("Q7 R7: the wheel scrolls the nested rows, and the band keeps them during a question", async () => {
   const { files } = dispatchFiles("q7-scroll");
-  // 14 rows: a body of 5 lines. The part starts at the first row in progress, and T3 is the row in progress below it.
+  // 14 rows: a body of 5 lines. The part starts at the first row that is not done.
   const band = await start({ files, rows: 14, columns: 107 });
   const more = (text: string) => sideOf(text, 107);
-  assert.deepEqual(band.lines().slice(1, -1), [...DISPATCH_ROWS.slice(0, 4), more("↓ 5 more, 1 in progress")]);
+  assert.deepEqual(band.lines().slice(1, -1), [...DISPATCH_ROWS.slice(0, 4), more("↓ 5 more, 1 in-progress")]);
   band.wheel(3);
-  assert.deepEqual(band.lines().slice(1, -1), [more("↑ 3 more"), ...DISPATCH_ROWS.slice(3, 6), more("↓ 3 more, 1 in progress")]);
+  assert.deepEqual(band.lines().slice(1, -1), [more("↑ 3 more"), ...DISPATCH_ROWS.slice(3, 6), more("↓ 3 more, 1 in-progress")]);
   band.wheel(100);
   assert.deepEqual(band.lines().slice(1, -1), [more("↑ 5 more"), ...DISPATCH_ROWS.slice(5)]);
   const asked = await start({ files, rows: 36, columns: 107 });
@@ -3746,7 +3747,7 @@ test("Q7 R7: the wheel scrolls the nested rows, and the band keeps them during a
 
 test("Q7 R3: a done row stays while a row below it at a deeper level is not done", async () => {
   const band = await start({ files: { "a.md": "# A\n- [x] A\n  - [x] A1\n    - [ ] A2\n  - [x] A3\n- [x] B\n- [ ] C\n" }, columns: 60 });
-  assert.deepEqual(band.lines().slice(1, -1), [sideOf("✔ A".padEnd(45) + "Done", 60), sideOf("  ✔ A1".padEnd(45) + "Done", 60), sideOf("    □ A2".padEnd(45) + "To do", 60), sideOf("□ C".padEnd(45) + "To do", 60)]);
+  assert.deepEqual(band.lines().slice(1, -1), [sideOf("✔ A".padEnd(45) + "done", 60), sideOf("  ✔ A1".padEnd(45) + "done", 60), sideOf("    □ A2".padEnd(45) + "to-do", 60), sideOf("□ C".padEnd(45) + "to-do", 60)]);
 });
 
 test("Q7 R8: the plan table has one line for each agent, with the full names; in a done row, the agent and the harness are dim in each line", async () => {
@@ -3785,7 +3786,8 @@ test("Q9 R2, R9: a gradient has the groups of the whole name in the band, the fu
   const lines = plan.lines();
   const at = lines.findIndex((line) => line.includes("Agent"));
   surfaces.table = lines.slice(at + 1, at + 5);
-  for (const [name, drawn] of Object.entries(surfaces)) for (const [index, model] of models.entries()) assert.ok(drawn[index]!.includes(`  ${model}  `), `${name}: ${drawn[index]}`);
+  // The band and the window have the order of the states: Three, One, Four, Two. The table has the sequence of the plan.
+  for (const [name, drawn] of Object.entries(surfaces)) for (const [index, at] of (name === "table" ? [0, 1, 2, 3] : [2, 0, 3, 1]).entries()) assert.ok(drawn[index]!.includes(`  ${models[at]}  `), `${name}: ${drawn[index]}`);
   const files = { "g.md": "# G\n- [ ] One :: agent (gemini-4-argon, Pi)\n- [ ] Two :: agent (jev-1.16-long-x, Pi)\n" };
   const narrow = await start({ files, columns: 40, theme: marked });
   // "…" is in the place of the letter "r", which is in the third group.
@@ -3799,4 +3801,54 @@ test("Q9 R7: an added line of a task in progress is not dim, and an added line o
   const lineOf = (name: string) => styled.lines().find((line) => line.includes(name))!;
   for (const name of ["a-one", "a-two"]) assert.match(lineOf(name), new RegExp(` ${name}  jev-1\\.16  Pi`));
   for (const name of ["b-one", "b-two"]) assert.match(lineOf(name), new RegExp(`<dim>${name}</>  <dim>jev-1\\.16</>  <dim>Pi</>`));
+});
+
+// The plan Q10: a list with a request in each state, not in the order of the band.
+const Q10_PLAN = join(AGENT, "q10-plan.md");
+const Q10 = [
+  "# Dispatch", "- [-] Q5 Skill", `    plan: ${Q10_PLAN}`, "- [x] Q1 Icon", "- [~] Q9 Colors", `    plan: ${Q10_PLAN}`, "- [ ] Q12 Example", "- [~] Q10 Order", "",
+].join("\n");
+const Q10_TASKS = "## Tasks\n- [-] T1 Docs\n- [ ] T2 Harness\n- [~] T3 Gradient\n  - [ ] Review\n";
+
+test("Q10 R1 to R5, R8: the band and the full window have the rows by state at each level, with the four status names; the plan table keeps the sequence of the plan", async () => {
+  writeFileSync(Q10_PLAN, Q10_TASKS);
+  piFiles = { "/d/q10.md": Q10_TASKS };
+  const rows = (lines: string[]) => lines.map((line) => taskOf(line, 60));
+  const band = await start({ files: { "0-dispatch.md": Q10 }, rows: 40, columns: 60 });
+  // The request Q5 is on hold: the tasks of its plan do not show.
+  const nested = ["● Q9 Colors", "  ● T3 Gradient", "    □ Review", "  □ T2 Harness", "  – T1 Docs", "● Q10 Order", "□ Q12 Example"];
+  assert.deepEqual(band.lines(), [frameTop("Dispatch 1/5", SHOW, 60), ...rows([...nested, "– Q5 Skill"]), bottomOf(60)]);
+  band.press(SHOW);
+  const all = rows([...nested, "✔ Q1 Icon", "– Q5 Skill"]);
+  assert.deepEqual(band.lines().slice(1, -1), all);
+  await band.command("", "sidecar");
+  assert.deepEqual(band.window.lines().slice(1, 1 + all.length), all);
+  const plan = await start({ columns: 58 });
+  await plan.call("sidecar_show", { path: "/d/q10.md", title: "Plan: Q10" });
+  const lines = plan.lines();
+  const at = lines.findIndex((line) => line.includes("Status"));
+  assert.deepEqual(lines.slice(at + 1, at + 5).map((line) => line.trim().split(/ {2,}/)), [["– T1 Docs", "on-hold"], ["□ T2 Harness", "to-do"], ["● T3 Gradient", "in-progress"], ["□ Review", "to-do"]]);
+});
+
+test("Q10 R5: a row on hold and its added agent lines are dim", async () => {
+  const styled = await start({ files: { "a.md": "# A\n- [-] Later :: a-one, a-two (jev-1.16, Pi)\n" }, columns: 90, theme: marked });
+  const [first, second] = styled.lines().slice(1, 3) as [string, string];
+  assert.match(first, /<dim>–<\/> <dim>Later<\/> +<dim>on-hold<\/> +<dim>a-one<\/>  <dim>jev-1\.16<\/>  <dim>Pi<\/>/);
+  assert.match(second, /<dim>a-two<\/>  <dim>jev-1\.16<\/>  <dim>Pi<\/>/);
+});
+
+test("Q10 R6: a changed mark moves the row and the rows below it at the next read", async () => {
+  const text = "# A\n- [~] One\n  - [ ] One a\n- [ ] Two\n";
+  const band = await start({ files: { "a.md": text }, columns: 60 });
+  const rows = (lines: string[]) => lines.map((line) => taskOf(line, 60));
+  assert.deepEqual(band.lines().slice(1, -1), rows(["● One", "  □ One a", "□ Two"]));
+  band.write("a.md", text.replace("[~] One", "[-] One").replace("[ ] Two", "[~] Two"));
+  await band.tick();
+  assert.deepEqual(band.lines().slice(1, -1), rows(["● Two", "– One", "  □ One a"]));
+});
+
+test("Q10 R7: with a task on hold whose review is in progress, a short band starts at the next task", async () => {
+  const text = "# A\n- [x] T1\n- [-] T2\n  - [~] Review\n- [ ] T3\n- [ ] T4\n- [ ] T5\n- [ ] T6\n";
+  const band = await start({ files: { "a.md": text }, rows: 14, columns: 60 });
+  assert.deepEqual(band.lines().slice(1, -1), [...["□ T3", "□ T4", "□ T5", "□ T6"].map((line) => taskOf(line, 60)), sideOf("↓ 2 more, 1 in-progress", 60)]);
 });

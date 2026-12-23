@@ -4,7 +4,7 @@
 // The module of the show handler of the sidecar part imports the count.
 import { codeLinesOf, sectionsOf } from './helpers.ts'
 
-export type Mark = 'open' | 'doing' | 'done'
+export type Mark = 'open' | 'doing' | 'done' | 'hold'
 // `agent`, `model` and `harness` are the note split for the columns of the band. `note` is the note for the box above a
 // dialog: the note without the harness. `plan` is the path of the plan that an indented line below the row names.
 // `isNested` is a row of such a plan. `isAgentLine` is a line that `agentLinesOf` adds for one more agent: it is no task.
@@ -15,9 +15,10 @@ export type Row = { level: number; mark: Mark; text: string; note: string; agent
 // state. The name of a task has the text color. Only the name of a done task is struck through. In the box above a dialog,
 // the note has the style of the name.
 export const MARKS: Record<Mark, { glyph: string; status: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean; dimColor: boolean }> = {
-  done: { glyph: '✔', status: 'Done', color: 'success', bold: false, strikethrough: true, dimColor: false },
-  doing: { glyph: '●', status: 'In progress', color: 'warning', bold: true, strikethrough: false, dimColor: false },
-  open: { glyph: '□', status: 'To do', bold: false, strikethrough: false, dimColor: true },
+  done: { glyph: '✔', status: 'done', color: 'success', bold: false, strikethrough: true, dimColor: false },
+  doing: { glyph: '●', status: 'in-progress', color: 'warning', bold: true, strikethrough: false, dimColor: false },
+  open: { glyph: '□', status: 'to-do', bold: false, strikethrough: false, dimColor: true },
+  hold: { glyph: '–', status: 'on-hold', bold: false, strikethrough: false, dimColor: true },
 }
 
 type Hex = `#${string}`
@@ -56,9 +57,9 @@ const HARNESSES: [RegExp, Stops][] = [
 
 export type List = { path: string; file: string; name: string; rows: Row[] }
 
-// A task line: 2 spaces for each level, then `- [M] text`. M is a space, x, X, or ~.
+// A task line: 2 spaces for each level, then `- [M] text`. M is a space, x, X, ~, or -.
 // The flag s lets `.` match a carriage return in the line: it draws as a space.
-const TASK = /^((?:  )*)- \[([ xX~])\] (.+)$/s
+const TASK = /^((?:  )*)- \[([ xX~-])\] (.+)$/s
 // A heading: one #, one or more spaces, and text.
 const HEADING = /^# +(\S.*)$/s
 // A list file: a name that ends with .md in upper or lower case and does not start with a dot. The flag s lets `.` match a carriage return.
@@ -116,7 +117,7 @@ function rowOf(line: string): Row | undefined {
   if (text.trim() === '') return undefined
   return {
     level: indent.length / 2,
-    mark: box === ' ' ? 'open' : box === '~' ? 'doing' : 'done',
+    mark: box === ' ' ? 'open' : box === '~' ? 'doing' : box === '-' ? 'hold' : 'done',
     text,
     ...splitNote(note),
   }
@@ -209,7 +210,7 @@ export function isFinished(list: List) {
   return list.rows.every(row => row.mark === 'done')
 }
 
-// The count of the task lines of the `## Tasks` section of a plan, and of its open task lines. `[~]` is open.
+// The count of the task lines of the `## Tasks` section of a plan, and of its open task lines. `[~]` and `[-]` are open.
 export function planTasks(text: string) {
   const rows = planRows(text)
   return { tasks: rows.length, open: rows.filter(row => row.mark !== 'done').length }
@@ -359,7 +360,7 @@ export function nextHidden(count: number, shown: number[], view: number) {
 }
 
 // The part of a long list that the band and the box above a dialog show: the first row, the row after the last row,
-// the line `↑ n more` (up > 0), and the line `↓ n more, m in progress` (down > 0).
+// the line `↑ n more` (up > 0), and the line `↓ n more, m in-progress` (down > 0).
 type Part = { start: number; end: number; up: number; down: number; doing: number }
 
 // The count of the rows in progress from `from` to `to`.
@@ -372,12 +373,11 @@ function costIn(marks: Mark[], costs: number[], from: number, to: number) {
   return marks.slice(from, to).reduce((sum, _, at) => sum + (costs[from + at] ?? 1), 0)
 }
 
-// The row in focus: the first row in progress, else the first row that is not done, else the last row.
+// The row in focus: the first row that is not done, else the last row. The rows are in the order of `byState`, so that row
+// is in the first group.
 function focusOf(marks: Mark[]) {
-  let focus = marks.indexOf('doing')
-  if (focus < 0) focus = marks.findIndex(mark => mark !== 'done')
-  if (focus < 0) focus = marks.length - 1
-  return focus
+  const focus = marks.findIndex(mark => mark !== 'done')
+  return focus < 0 ? marks.length - 1 : focus
 }
 
 // The part of the rows that a body of `lines` lines shows. A row uses the lines that `costs` gives, else 1 line.
@@ -449,11 +449,11 @@ export function partFrom(marks: Mark[], lines: number, start: number): Part {
   return part(from, from + lines - up - 1)
 }
 
-// The texts of the lines `↑ n more` and `↓ n more, m in progress` of a part: '' for a line that the part does not have.
+// The texts of the lines `↑ n more` and `↓ n more, m in-progress` of a part: '' for a line that the part does not have.
 export function moreTexts(part: Part) {
   return {
     up: part.up > 0 ? `↑ ${part.up} more` : '',
-    down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in progress` : ''}` : '',
+    down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} in-progress` : ''}` : '',
   }
 }
 
@@ -580,9 +580,9 @@ function companyCell(text: string, name: string, companies: [RegExp, Stops][], o
 }
 
 // The mark and the status have the color of the state. The name of the task has the text color, and is dim in a
-// row to do. The model and the harness have the colors of their company. The agent, and a model or a harness with no company
-// color, have the text color, and are dim in a done row and in a row to do. An added line of an agent has no mark, no task
-// and no status.
+// row to do or on hold. The model and the harness have the colors of their company. The agent, and a model or a harness
+// with no company color, have the text color, and are dim in each row that is not in progress. An added line of an agent
+// has no mark, no task and no status.
 export function taskLineOf(row: Row): TableLine {
   const { glyph, status, color, ...name } = MARKS[row.mark]
   const state = { color, bold: name.bold, dimColor: name.dimColor }
@@ -678,6 +678,28 @@ export function rowsInBand({ rows }: List, isExpanded: boolean) {
   return rows.filter((row, at) => isExpanded || row.mark !== 'done' || hasOpenBelow(rows, at)).flatMap(agentLinesOf)
 }
 
+// The order of the states in a task list.
+const ORDER: Mark[] = ['doing', 'open', 'done', 'hold']
+
+// The state of a row together with the rows below it, for the order.
+function stateOf(group: Row[]): Mark {
+  if (group[0]?.mark === 'hold') return 'hold'
+  if (group.every(row => row.mark === 'done')) return 'done'
+  return group.some(row => row.mark === 'doing' || row.mark === 'done') ? 'doing' : 'open'
+}
+
+// The rows in the order of their states. A row and the rows below it, at a deeper level, move together, and the rows below
+// it get the same order among themselves. Rows with the same state keep their sequence.
+function byState(rows: Row[]): Row[] {
+  const groups: [Row, ...Row[]][] = []
+  for (const row of rows) {
+    const group = groups.at(-1)
+    if (group && row.level > group[0].level) group.push(row)
+    else groups.push([row])
+  }
+  return ORDER.flatMap(state => groups.filter(group => stateOf(group) === state)).flatMap(([first, ...below]) => [first, ...byState(below)])
+}
+
 // An entry of a folder: its name, and whether it is a file.
 export type FolderEntry = { name: string; isFile: boolean }
 
@@ -695,7 +717,8 @@ async function withRowPlans(list: List, textOf: (path: string) => Promise<string
 // Read each list file of the band folder. A file that cannot be read is skipped.
 // A list file that names a plan gets the rows of the plan. A plan that cannot be read gives no list.
 // A list file with its own rows also gets the tasks of the plans of its rows (`withRowPlans`).
-// A finished list is left out: the view, the names, and the hide use the lists that stay.
+// A finished list is left out: the view, the names, and the hide use the lists that stay. Their rows are in the order of
+// their states (`byState`).
 // The harness gives the entries of a folder (`entriesOf`: none for a folder that it cannot read) and the text of a file
 // (`textOf`: undefined for a file that it cannot read). `separator` joins the folder and a file name.
 export async function readLists(folder: string, separator: string, entriesOf: (folder: string) => Promise<FolderEntry[]>, textOf: (path: string) => Promise<string | undefined>) {
@@ -716,7 +739,7 @@ export async function readLists(folder: string, separator: string, entriesOf: (f
         return planText === undefined ? undefined : parse(path, entry.name, text, planText)
       }),
   )
-  return byFile(found.filter((one): one is List => one !== undefined && !isFinished(one)))
+  return byFile(found.filter((one): one is List => one !== undefined && !isFinished(one))).map(list => ({ ...list, rows: byState(list.rows) }))
 }
 
 // The answer of the command /band: a line of `BAND_LINES` that changes nothing, or `toggle`. With an argument, with no
