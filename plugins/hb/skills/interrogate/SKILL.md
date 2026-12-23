@@ -13,7 +13,8 @@ Only the session that talks to USER asks USER. An owner in [Dispatch](../dispatc
 ## Start
 
 State the goal as you understand it in a sentence or two. If two readings lead to different work, ask which one USER means.
-For findings or advice, answer in chat with the evidence and stop there.For an implementation plan, use [the plan form](../dispatch/references/owner.md#plan). Before the first questions, write the known part of `## You will see` in the plan file, in a private scratch folder. Show it in full in chat with those questions. For a repository change, include the [delivery question](../dispatch/references/owner.md#delivery). Complete the plan after the answers.
+For findings or advice, answer in chat with the evidence and stop.
+For an implementation plan, use [the plan form](../dispatch/references/owner.md#plan). Before the first questions, write the known part of `## You will see` in the plan file, in a private scratch folder. Show it in full in chat with those questions. For a repository change, include the [delivery question](../dispatch/references/owner.md#delivery). Complete the plan after the answers.
 
 ## Choose what to ask
 
