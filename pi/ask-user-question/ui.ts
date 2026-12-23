@@ -21,7 +21,6 @@ import {
   type Action,
   answerText,
   apply,
-  bodyWithFooter,
   initialState,
   isAnswered,
   type Question,
@@ -96,6 +95,7 @@ export function createQuestionUI(
 
   function refresh() {
     cached = undefined;
+    hitAt = () => undefined; // The drawn targets belong to the old state.
     tui.requestRender();
   }
 
@@ -115,6 +115,7 @@ export function createQuestionUI(
   }
 
   function click({ target, hold: place }: Hit) {
+    let previewBelow = false;
     const { tab, discard } = state;
     const paged = scroll;
     if (editor) {
@@ -136,24 +137,31 @@ export function createQuestionUI(
         // In a single choice with previews, the first click on an option only shows its preview.
         const shows = delta && !q.multiSelect && target.row < q.options.length && q.options.some((o) => o.preview);
         if (!shows) act({ type: q.multiSelect ? "toggle" : "choose" });
+        previewBelow = shows && place.width < SIDE_BY_SIDE_MIN_WIDTH;
       }
     }
     if (state.tab !== tab || state.discard !== discard) {
       hold = undefined;
       quietUntil = Date.now() + QUIET_MS;
-    } else {
+    } else if (!previewBelow) { // A held list can leave the preview below its last row.
       hold = place;
       if (!state.editing) scroll = paged;
     }
   }
 
-  // Pi sends the click only after a press and a release on one cell, so the click acts on the target of the press.
+  // Pi sends the click only after a press and a release on one cell. A resize between them can move the dialog, but Pi
+  // keeps the coordinates of the press.
+  function isSame(a: Hit, b: Hit | undefined) {
+    return b && a.hold.width === b.hold.width && a.hold.rows === b.hold.rows && JSON.stringify(a.target) === JSON.stringify(b.target);
+  }
+
   function handleMouse(event: TuiMouseEvent) {
     if (event.button !== "left") return undefined;
     if (event.type === "press") {
       const hit = hitAt(event.x, event.y);
       pressed = Date.now() < quietUntil ? undefined : hit;
       if (!focused) {
+        if (hit) hold = hit.hold; // The cursor of an open field must not move the list before the click.
         tui.setFocus(component);
         tui.requestRender();
       }
@@ -163,7 +171,7 @@ export function createQuestionUI(
     if (event.type !== "click" || !pressed) return undefined;
     const hit = pressed;
     pressed = undefined;
-    click(hit);
+    if (isSame(hit, hitAt(event.x, event.y))) click(hit);
     return { handled: true };
   }
 
@@ -242,7 +250,13 @@ export function createQuestionUI(
     const first = lines.length;
     let active = first;
     let frame: EditorFrame | undefined;
-    const owners: (number | undefined)[] = []; // the option of each line
+    const owners: (number | undefined)[] = []; // the option of each line with text
+
+    function own(start: number, option: number) {
+      for (let l = start; l < lines.length; l++) {
+        if (lines[l].replace(/\x1b\[[\d;]*m/g, "").trim()) owners[l] = option;
+      }
+    }
 
     function field(prefix: string, text: string, editing: boolean) {
       if (editing && editor) {
@@ -271,7 +285,7 @@ export function createQuestionUI(
         if (a.discussion || view.editing === "discussion") {
           field("     ", theme.fg("muted", a.discussion), view.editing === "discussion");
         }
-        for (let l = start; l < lines.length; l++) owners[l] = i;
+        own(start, i);
         continue;
       }
       const label = i === other ? a.other : q.options[i].label;
@@ -279,7 +293,7 @@ export function createQuestionUI(
       field(prefix, text, i === other && view.editing === "other");
       const description = q.options[i]?.description;
       if (description) lines.push(...wrap(theme.fg("muted", description), left, " ".repeat(visibleWidth(prefix))));
-      for (let l = start; l < lines.length; l++) owners[l] = i;
+      own(start, i);
     }
     const noteRow = a.note && !view.editing ? lines.length : undefined;
     if (a.note || view.editing === "note") field("  Note: ", theme.fg("muted", a.note), view.editing === "note");
@@ -357,6 +371,7 @@ export function createQuestionUI(
     let bottom = border();
     const { line: tabLine, tabs } = tabBar(w);
     const head = [bottom, tabLine];
+    const fullscreen = tui.mode === "fullscreen";
     const foot: string[] = [];
     let body: string[];
     let active: number | undefined;
@@ -386,7 +401,6 @@ export function createQuestionUI(
       hint = send ? `Enter ${send}` : "Nothing to send. ← Return to questions";
       state.reviewed = true;
     }
-    const fullscreen = tui.mode === "fullscreen";
     const plainHint = wrap(hint, w, " ");
     if (fullscreen && q && !state.discard && !editor) {
       // Keep the rows of the longest hint free, so that a click does not put the hint over the clicked option.
@@ -411,7 +425,13 @@ export function createQuestionUI(
     foot.push(...wrap(drawn, w, " "));
     const nav = !editor && !state.discard;
     const outer = Math.min(dialogHeight(w), rows - HOST_ROWS);
-    const height = Math.max(1, outer - head.length - foot.length - Number(nav) - 1);
+    let height = Math.max(1, outer - head.length - foot.length - Number(nav) - 1);
+    if (fullscreen && state.editing === "discussion" && !state.answers[state.tab].discussion && body.length > height && height > 1) {
+      // The click that saves the discussion adds the "Decision open" line. Keep its row free over a scrolled list, so that
+      // it does not cover the clicked option.
+      head.push("");
+      height--;
+    }
     if (nav) {
       const scrollHint = body.length > height ? "   Ctrl+PgUp/PgDn Scroll" : "";
       foot.push(theme.fg("muted", ` ←→ Change tab   Esc Cancel${scrollHint}`));
@@ -453,7 +473,7 @@ export function createQuestionUI(
       const row = target && "row" in target ? target.row : state.cursor[state.tab];
       return target && { target, hold: { row, offset: offset - owners.indexOf(row), width, rows } };
     };
-    const lines = [...head, ...bodyWithFooter(view, height, foot), bottom].map((line) => truncateToWidth(line, w));
+    const lines = [...head, ...view, ...foot, bottom].map((line) => truncateToWidth(line, w));
     cached = { width, rows, lines };
     return lines;
   }
