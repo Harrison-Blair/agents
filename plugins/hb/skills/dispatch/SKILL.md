@@ -80,7 +80,7 @@ Only an explicit approval of USER in this conversation permits a build. It cover
 Before you ask USER to approve a plan, read its current file and show the full plan. Repeat these steps for each revised plan.
 
 - If a pane shows the current plan, name the plan in chat.
-- Otherwise, show the full plan in chat with its Markdown path. Include the scenes, the choices, the tasks, the parallel work, requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
+- Otherwise, show the full plan in chat with its Markdown path. Keep the sequence of the plan: the graph, the tasks, the summary, the scenes, the choices, then the other parts. Include the requirements, decisions, risks, checks, exclusions and proposed end. Do not replace the plan with a link or a summary.
 
 ## Stop
 
