@@ -73,7 +73,9 @@ const modules = new Map([
       return key ? String.fromCodePoint(Number(key[1])) : undefined;
     };
     // The styles of the test themes are tags as <b> and </>: as the codes of a terminal, they have no width.
-    export const visibleWidth = (text) => [...text.replace(/<\\/>|<[a-zA-Z]+(?: [a-zA-Z]+)?>/g, "")].length;
+    export const visibleWidth = (text) => [...text.replace(/<\\/>|<#?[a-zA-Z0-9]+(?: [a-zA-Z]+)?>/g, "")].length;
+    // A color of a hex text: only style of a theme takes it.
+    export const parseColor = (hex) => ({ hex });
     // The overlay of Pi: the line over the screen, padded to the width.
     export const compositeTuiLine = (_base, line, _start, width) => line + " ".repeat(Math.max(0, width - visibleWidth(line)));
     // The stacks and the scroll view of the layout tree of Pi in fullscreen mode. A stack keeps its children and their
@@ -192,6 +194,12 @@ const HIDE = "▾ Hide completed";
 const frameTop = (names: string, control: string, columns: number) =>
   `╭─ ${names} ${"─".repeat(columns - 8 - names.length - control.length)} ${control} ─╮`;
 const sideOf = (text: string, columns: number) => `│ ${text}${" ".repeat(columns - 4 - text.length)} │`;
+// The line of a list with no agents, which also has the column Status. A line with no mark has no status.
+const STATUS: Record<string, string> = { "□": "To do", "●": "In progress", "✔": "Done" };
+const taskOf = (text: string, columns: number) => {
+  const status = STATUS[text[0]!];
+  return sideOf(status ? `${text.padEnd(columns - 15)}${status}` : text, columns);
+};
 const bottomOf = (columns: number) => `╰${"─".repeat(columns - 2)}╯`;
 
 // The frames that the Claude Code band draws for the same lists (claude plugin test, Claude Code 2.1.353): two lists,
@@ -200,50 +208,50 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
   "two 88": {
     collapsed: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────────────────────────────────── ▸ Show completed ─╮",
-      "│ ● Draw the task list                                            builder-1 sonnet-5-5 │",
-      "│   ● Indented rows                                               builder-1 sonnet-5-5 │",
-      "│ □ Review the mod                                                                     │",
+      "│ ● Draw the task list                              In progress  builder-1  sonnet-5-5 │",
+      "│   ● Indented rows                                 In progress  builder-1  sonnet-5-5 │",
+      "│ □ Review the mod                                  To do                              │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────────────────────────────────── ▾ Hide completed ─╮",
-      "│ ✔ Read the band API                                            explorer-1 haiku-5-5  │",
-      "│   ✔ Find the row limits                                        explorer-1 haiku-5-5  │",
-      "│ ● Draw the task list                                           builder-1  sonnet-5-5 │",
-      "│   ✔ Frame with names                                           builder-1  sonnet-5-5 │",
-      "│   ● Indented rows                                              builder-1  sonnet-5-5 │",
-      "│ □ Review the mod                                                                     │",
+      "│ ✔ Read the band API                              Done         explorer-1  haiku-5-5  │",
+      "│   ✔ Find the row limits                          Done         explorer-1  haiku-5-5  │",
+      "│ ● Draw the task list                             In progress  builder-1   sonnet-5-5 │",
+      "│   ✔ Frame with names                             Done         builder-1   sonnet-5-5 │",
+      "│   ● Indented rows                                In progress  builder-1   sonnet-5-5 │",
+      "│ □ Review the mod                                 To do                               │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
   },
   "three 88": {
     collapsed: [
       "╭─ Review notes for PR 1234 0/1 ── +2 ────────────────────────────── ▸ Show completed ─╮",
-      "│ □ Check the names                                             review-1 gpt-6.2-astra │",
+      "│ □ Check the names                               To do        review-1  gpt-6.2-astra │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Review notes for PR 1234 0/1 ── +2 ────────────────────────────── ▾ Hide completed ─╮",
-      "│ □ Check the names                                             review-1 gpt-6.2-astra │",
+      "│ □ Check the names                               To do        review-1  gpt-6.2-astra │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
   },
   "thirty 88": {
     collapsed: [
       "╭─ Tasks 9/30 ────────────────────────────────────────────────────── ▸ Show completed ─╮",
-      "│ □ Task 10                                                       builder-1 sonnet-5-5 │",
-      "│ □ Task 11                                                                            │",
-      "│ □ Task 12                                                                            │",
-      "│ □ Task 13                                                                            │",
+      "│ □ Task 10                                         To do        builder-1  sonnet-5-5 │",
+      "│ □ Task 11                                         To do                              │",
+      "│ □ Task 12                                         To do                              │",
+      "│ □ Task 13                                         To do                              │",
       "│ ↓ 17 more                                                                            │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Tasks 9/30 ────────────────────────────────────────────────────── ▾ Hide completed ─╮",
       "│ ↑ 7 more                                                                             │",
-      "│ ✔ Task 8                                                                             │",
-      "│ ✔ Task 9                                                                             │",
-      "│ □ Task 10                                                       builder-1 sonnet-5-5 │",
+      "│ ✔ Task 8                                          Done                               │",
+      "│ ✔ Task 9                                          Done                               │",
+      "│ □ Task 10                                         To do        builder-1  sonnet-5-5 │",
       "│ ↓ 20 more                                                                            │",
       "╰──────────────────────────────────────────────────────────────────────────────────────╯",
     ],
@@ -251,18 +259,18 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
   "two 60": {
     collapsed: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────── ▸ Show completed ─╮",
-      "│ ● Draw the task list                builder-1 sonnet-5-5 │",
-      "│   ● Indented rows                   builder-1 sonnet-5-5 │",
+      "│ ● Draw the task list               builder-1  sonnet-5-5 │",
+      "│   ● Indented rows                  builder-1  sonnet-5-5 │",
       "│ □ Review the mod                                         │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Tasks 1/3 ── Review notes 0/2 ─────── ▾ Hide completed ─╮",
-      "│ ✔ Read the band API                explorer-1 haiku-5-5  │",
-      "│   ✔ Find the row limits            explorer-1 haiku-5-5  │",
-      "│ ● Draw the task list               builder-1  sonnet-5-5 │",
-      "│   ✔ Frame with names               builder-1  sonnet-5-5 │",
-      "│   ● Indented rows                  builder-1  sonnet-5-5 │",
+      "│ ✔ Read the band API               explorer-1  haiku-5-5  │",
+      "│   ✔ Find the row limits           explorer-1  haiku-5-5  │",
+      "│ ● Draw the task list              builder-1   sonnet-5-5 │",
+      "│   ✔ Frame with names              builder-1   sonnet-5-5 │",
+      "│   ● Indented rows                 builder-1   sonnet-5-5 │",
       "│ □ Review the mod                                         │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
@@ -270,19 +278,19 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
   "three 60": {
     collapsed: [
       "╭─ Review notes for PR 1234 0/1 ── +2 ── ▸ Show completed ─╮",
-      "│ □ Check the names                 review-1 gpt-6.2-astra │",
+      "│ □ Check the names                review-1  gpt-6.2-astra │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
     expanded: [
       "╭─ Review notes for PR 1234 0/1 ── +2 ── ▾ Hide completed ─╮",
-      "│ □ Check the names                 review-1 gpt-6.2-astra │",
+      "│ □ Check the names                review-1  gpt-6.2-astra │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
   },
   "thirty 60": {
     collapsed: [
       "╭─ Tasks 9/30 ────────────────────────── ▸ Show completed ─╮",
-      "│ □ Task 10                           builder-1 sonnet-5-5 │",
+      "│ □ Task 10                          builder-1  sonnet-5-5 │",
       "│ □ Task 11                                                │",
       "│ □ Task 12                                                │",
       "│ □ Task 13                                                │",
@@ -294,20 +302,25 @@ const CLAUDE_FRAMES: Record<string, { collapsed: string[]; expanded: string[] }>
       "│ ↑ 7 more                                                 │",
       "│ ✔ Task 8                                                 │",
       "│ ✔ Task 9                                                 │",
-      "│ □ Task 10                           builder-1 sonnet-5-5 │",
+      "│ □ Task 10                          builder-1  sonnet-5-5 │",
       "│ ↓ 20 more                                                │",
       "╰──────────────────────────────────────────────────────────╯",
     ],
   },
 };
 
-const plain = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
+// As the theme of Pi, `fg` refuses a hex color.
+const named = (color: string) => {
+  if (color.startsWith("#")) throw new Error(`Unknown theme color: ${color}`);
+  return color;
+};
+const plain = { fg: (color: string, text: string) => (named(color), text), bg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
 const marked = {
-  fg: (color: string, text: string) => `<${color}>${text}</>`,
+  fg: (color: string, text: string) => `<${named(color)}>${text}</>`,
   bold: (text: string) => `<b>${text}</>`,
   strikethrough: (text: string) => `<s>${text}</>`,
   bg: (color: string, text: string) => `<bg ${color}>${text}</>`,
-  style: (text: string) => text,
+  style: (text: string, { fg }: { fg?: { hex?: string } } = {}) => (fg?.hex ? `<${fg.hex}>${text}</>` : text),
 };
 
 type Options = {
@@ -559,7 +572,7 @@ test("the name in view is bold, the other names are dim; +1 puts list 3 in view,
   assert.equal(band.mouse({ type: "press", button: "left", x: 1, y: 0 }), undefined);
   assert.equal(band.mouse({ type: "press", button: "left", x: 4, y: 1 }), undefined);
   band.press("Review notes");
-  assert.equal(band.lines()[1], sideOf("□ Check the names".padEnd(68) + " review-1 gpt-6.2-astra", 95));
+  assert.equal(band.lines()[1], sideOf("□ Check the names".padEnd(53) + "  To do        review-1  gpt-6.2-astra", 95));
 });
 
 test("a list file that names a plan draws the rows of the plan section; a change of the plan shows at the next read", async () => {
@@ -567,12 +580,12 @@ test("a list file that names a plan draws the rows of the plan section; a change
   writeFileSync(plan, PLAN_TEXT);
   const band = await start({ files: { "tasks-demo.md": `# Band demo\nplan: ${plan}\n- [ ] Own row of the list file\n` }, columns: 60 });
   assert.deepEqual(band.lines().slice(1, -1), [
-    sideOf("● T2 Pane".padEnd(35) + "builder-pane opus-5-5", 60),
-    sideOf("□ T3 Table".padEnd(35) + "builder-pane opus-5-5", 60),
+    sideOf("● T2 Pane".padEnd(34) + "builder-pane  opus-5-5", 60),
+    sideOf("□ T3 Table".padEnd(34) + "builder-pane  opus-5-5", 60),
   ]);
   band.press(SHOW);
   const r = (mark: string, task: string, agent: string, model: string, lead = "") =>
-    `│ ${lead}${mark} ${task.padEnd(28 - lead.length)} ${agent.padEnd(13)} ${model.padEnd(11)} │`;
+    `│ ${lead}${mark} ${task.padEnd(26 - lead.length)}  ${agent.padEnd(13)}  ${model.padEnd(11)} │`;
   assert.deepEqual(band.lines(), [
     frameTop("Band demo 1/3", HIDE, 60),
     r("✔", "T1 Band", "builder-band", "opus-5-5"),
@@ -661,7 +674,7 @@ test("a removed list file leaves the band at the next read, and the list after i
 // 21 open tasks in a body of 5 lines (band of 7 rows): Task 10 to Task 30.
 const OPEN_21 = { "tasks.md": thirty(9) };
 const PART_START = ["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "↓ 17 more"];
-const body = (texts: string[]) => texts.map((text) => sideOf(text, 60));
+const body = (texts: string[]) => texts.map((text) => taskOf(text, 60));
 
 test("the wheel over the band scrolls the band by its lines; the top line stays; the wheel stops at each end", async () => {
   const band = await start({ files: OPEN_21, rows: 14, columns: 60 });
@@ -943,7 +956,7 @@ test("a Burmese name and task keep each line at the terminal width of Pi, also a
   const lines = band.lines();
   assert.equal(lines.length, 4);
   for (const line of lines) assert.equal(cells(line), 88, line);
-  assert.match(lines[1]!, /^│ □ မြန်မာ +│$/);
+  assert.match(lines[1]!, /^│ □ မြန်မာ +To do +│$/);
 });
 
 test("a long Burmese task is cut in its own column: the agent and the model keep their columns", async () => {
@@ -957,7 +970,7 @@ test("a long Burmese task is cut in its own column: the agent and the model keep
     assert.equal(one.rest, two.rest, `${columns}`);
     assert.equal(one.column, two.column, `${columns}`);
     assert.match(one.rest, /^build/);
-    if (columns >= 60) assert.match(one.rest, /^builder opus-5-5 │$/);
+    if (columns >= 60) assert.match(one.rest, /^builder  opus-5-5 │$/);
     assert.equal(cells(burmese), columns);
   }
 });
@@ -994,7 +1007,7 @@ test("with the visibleWidth of the installed Pi, each line of a Burmese list is 
     const two = columnsAfterTask(english, visibleWidth);
     assert.equal(one.rest, two.rest, `${columns}`);
     assert.equal(one.column, two.column, `${columns}`);
-    if (columns >= 60) assert.match(one.rest, /^builder opus-5-5 │$/);
+    if (columns >= 60) assert.match(one.rest, /^builder  opus-5-5 │$/);
   }
 });
 
@@ -1135,11 +1148,11 @@ test("a plan draws its task section as the plan table of the mod, with the text 
   const body = band.lines().slice(1, -1).map((line) => line.trimEnd());
   assert.deepEqual(body, [
     " Plan", "", " Intro.", "", " Tasks", "",
-    "   Task                                                                   Agent    Mod…",
-    " ✔ T1 Build                                                               builder  opus",
-    " ● T2 Review                                                              reviewer gpt",
-    "   □ T2a Fix",
-    " □ T3 Ship",
+    "   Task                                                    Status       Agent     Model",
+    " ✔ T1 Build                                                Done         builder   opus",
+    " ● T2 Review                                               In progress  reviewer  gpt",
+    "   □ T2a Fix                                               To do",
+    " □ T3 Ship                                                 To do",
     "", " After the table.", "", " Notes", "", " End.",
   ]);
   await band.call("sidecar_show", { path: PLAN_DOC, title: "Not a plan" });
@@ -1240,7 +1253,7 @@ test("with the installed Pi, each line of a document in the band is at most the 
   const { Band } = await import("../pi/sidecar/band.ts?installed-band");
   const { initTheme } = await import(url("pi-coding-agent"));
   const { theme } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme", "theme.js")).href);
-  const { compositeTuiLine, visibleWidth } = await import(url("pi-tui"));
+  const { compositeTuiLine, parseColor, visibleWidth } = await import(url("pi-tui"));
   real.deregister();
   initTheme("dark");
   const text = [
@@ -1254,7 +1267,7 @@ test("with the installed Pi, each line of a document in the band is at most the 
     dim: (line: string) => theme.fg("dim", line),
     bold: (line: string) => theme.bold(line),
     strikethrough: (line: string) => theme.strikethrough(line),
-    color: (name: "success" | "warning", line: string) => theme.fg(name, line),
+    color: (color: string, line: string) => (color.startsWith("#") ? theme.style(line, { fg: parseColor(color) }) : theme.fg(color, line)),
     widthOf: visibleWidth,
     fits: (line: string, width: number) => visibleWidth(line) <= width && visibleWidth(compositeTuiLine(" ".repeat(width), line, 0, width, width)) === width,
     document: (line: string, width: number) => drawDocument(line, width, theme),
@@ -1973,7 +1986,7 @@ test("with the installed Pi, each line of the full window is at most the width: 
   const { Band } = await import("../pi/sidecar/band.ts?installed-window");
   const { initTheme } = await import(url("pi-coding-agent"));
   const { theme } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme", "theme.js")).href);
-  const { compositeTuiLine, visibleWidth } = await import(url("pi-tui"));
+  const { compositeTuiLine, parseColor, visibleWidth } = await import(url("pi-tui"));
   real.deregister();
   initTheme("dark");
   const style = {
@@ -1981,7 +1994,7 @@ test("with the installed Pi, each line of the full window is at most the width: 
     dim: (line: string) => theme.fg("dim", line),
     bold: (line: string) => theme.bold(line),
     strikethrough: (line: string) => theme.strikethrough(line),
-    color: (name: "success" | "warning", line: string) => theme.fg(name, line),
+    color: (color: string, line: string) => (color.startsWith("#") ? theme.style(line, { fg: parseColor(color) }) : theme.fg(color, line)),
     chosen: (line: string) => theme.bg("selectedBg", line),
     widthOf: visibleWidth,
     fits: (line: string, width: number) => visibleWidth(line) <= width && visibleWidth(compositeTuiLine(" ".repeat(width), line, 0, width, width)) === width,
@@ -2083,7 +2096,7 @@ test("B2: with the installed Pi, the band, the document and the full window keep
   const { Band } = await import("../pi/sidecar/band.ts?installed-graphemes");
   const { initTheme } = await import(url("pi-coding-agent"));
   const { theme } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme", "theme.js")).href);
-  const { compositeTuiLine, stripTerminalSequences, visibleWidth } = await import(url("pi-tui"));
+  const { compositeTuiLine, parseColor, stripTerminalSequences, visibleWidth } = await import(url("pi-tui"));
   real.deregister();
   initTheme("dark");
   const style = {
@@ -2091,7 +2104,7 @@ test("B2: with the installed Pi, the band, the document and the full window keep
     dim: (line: string) => theme.fg("dim", line),
     bold: (line: string) => theme.bold(line),
     strikethrough: (line: string) => theme.strikethrough(line),
-    color: (name: "success" | "warning", line: string) => theme.fg(name, line),
+    color: (color: string, line: string) => (color.startsWith("#") ? theme.style(line, { fg: parseColor(color) }) : theme.fg(color, line)),
     chosen: (line: string) => theme.bg("selectedBg", line),
     widthOf: visibleWidth,
     fits: (line: string, width: number) => visibleWidth(line) <= width && visibleWidth(compositeTuiLine(" ".repeat(width), line, 0, width, width)) === width,
@@ -3464,4 +3477,169 @@ test("R1, R7: with the installed Pi, the tree of Pi has the shape of the split, 
   // The dock keeps the full width below the row of the chat and the pane.
   assert.match(lines[23] ?? "", /^─{120}$/);
   assert.match(lines[29] ?? "", /^footer/);
+});
+
+// The plan Q6: the rows of its scenes, and their lines in the Claude Code band and in the plan table of the mod (Q4_FRAMES of
+// mods/sidecar/tests/band.test.tsx).
+const Q4 = [
+  "# Q4",
+  "- [~] T1 The new rules in interrogate and dispatch :: q4-builder-plan (claude-opus-5-6, Claude Code)",
+  "  - [ ] Review :: q4-reviewer (gpt-6.3-astra, Codex)",
+  "- [x] T2 The new pull request body and its script :: q4-builder-pr (claude-opus-5-6, Claude Code)",
+  "- [ ] T3 Trials of the new rules on real cases :: q4-trial (deepseek-v4-pro, Pi)",
+].join("\n");
+const Q4_FRAMES: Record<number, string[]> = {
+  60: [
+    "│ ● T1 The new rules in int…  q4-builder-pl…  claude-opus… │",
+    "│   □ Review                  q4-reviewer     gpt-6.3-ast… │",
+    "│ ✔ T2 The new pull request…  q4-builder-pr   claude-opus… │",
+    "│ □ T3 Trials of the new ru…  q4-trial        deepseek-v4… │",
+  ],
+  80: [
+    "│ ● T1 The new rules in interr…  In progress  q4-builder-plan  claude-opus-5-6 │",
+    "│   □ Review                     To do        q4-reviewer      gpt-6.3-astra   │",
+    "│ ✔ T2 The new pull request bo…  Done         q4-builder-pr    claude-opus-5-6 │",
+    "│ □ T3 Trials of the new rules…  To do        q4-trial         deepseek-v4-pro │",
+  ],
+  88: [
+    "│ ● T1 The new rules in i…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
+    "│   □ Review                To do        q4-reviewer      gpt-6.3-astra    Codex       │",
+    "│ ✔ T2 The new pull reque…  Done         q4-builder-pr    claude-opus-5-6  Claude Code │",
+    "│ □ T3 Trials of the new …  To do        q4-trial         deepseek-v4-pro  Pi          │",
+  ],
+  100: [
+    "│ ● T1 The new rules in interrogate a…  In progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
+    "│   □ Review                            To do        q4-reviewer      gpt-6.3-astra    Codex       │",
+    "│ ✔ T2 The new pull request body and …  Done         q4-builder-pr    claude-opus-5-6  Claude Code │",
+    "│ □ T3 Trials of the new rules on rea…  To do        q4-trial         deepseek-v4-pro  Pi          │",
+  ],
+};
+const Q4_PLAN = Q4.replace("# Q4", "## Tasks");
+
+// A click on the top line at `text`, with a theme that adds codes or tags to the line: the column is the column in the
+// plain text.
+function pressPlain(band: Awaited<ReturnType<typeof start>>, text: string) {
+  const x = band.lines()[0]!.replaceAll(/\x1b\[[\d;]*m|<[^>]*>/g, "").indexOf(text);
+  band.mouse({ type: "press", button: "left", x, y: 0 });
+  band.mouse({ type: "click", button: "left", x, y: 0 });
+}
+
+test("Q6 R3, R4: the band, the plan table and the full window draw the rows of Q4 at 60, 80, 88 and 100 columns as Claude Code does; the header is whole", async () => {
+  piFiles = { "/d/q4.md": Q4_PLAN, "/d/pi.md": "## Tasks\n- [ ] One :: a (gpt, Pi)\n- [ ] Two :: b (opus, Pi)\n" };
+  for (const columns of [60, 80, 88, 100]) {
+    const band = await start({ files: { "q4.md": Q4 }, columns });
+    band.press("▸");
+    assert.deepEqual(band.lines().slice(1, -1), Q4_FRAMES[columns], `${columns} band`);
+    await band.command("", "sidecar");
+    assert.deepEqual(band.window.lines().slice(1, 5), Q4_FRAMES[columns], `${columns} window`);
+    // A document has 1 empty column on each side: the table has the width of the rows of a band of 2 columns more.
+    const table = await start({ columns: columns - 2 });
+    await table.call("sidecar_show", { path: "/d/q4.md", title: "Plan: Q4" });
+    const lines = table.lines();
+    const at = lines.findIndex((line) => line.includes("Agent"));
+    assert.match(lines[at]!, columns === 60 ? /^ {3}Task +Agent +Model *$/ : columns === 80 ? /^ {3}Task +Status +Agent +Model *$/ : /^ {3}Task +Status +Agent +Model +Harness *$/);
+    assert.deepEqual(lines.slice(at + 1, at + 5).map((line) => line.trimEnd()), Q4_FRAMES[columns]!.map((line) => line.slice(1, -2).trimEnd()), `${columns} table`);
+  }
+  const short = await start({ columns: 82 });
+  await short.call("sidecar_show", { path: "/d/pi.md", title: "Plan: Pi" });
+  assert.ok(short.lines().some((line) => line.trimEnd().endsWith("  Status       Agent  Model  Harness")));
+});
+
+test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and an open row, in the band and in the plan table", async () => {
+  const text = "# S\n- [~] Doing :: agent (opus-5-5, Pi)\n- [x] Did :: agent (kimi, Pi)\n- [x] Did too :: agent (deepseek-v4, Pi)\n- [ ] Open :: agent (openai-codex/gpt-6.3-astra, Pi)\n";
+  piFiles = { "/d/s.md": text.replace("# S", "## Tasks") };
+  const expected = [
+    ["<warning><b>●</></>", "<warning><b>Doing</></>", "<warning><b>In progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
+    ["<success>✔</>", "<success><s>Did</></>", "<success>Done</>", "<dim>agent</>", "<dim>kimi</>", "<dim>Pi</>"],
+    ["<success>✔</>", "<success><s>Did too</></>", "<success>Done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
+    ["□", "Open", "To do", "agent", "<#7ad67a>openai-codex/gpt-6.3-astra</>", "Pi"],
+  ];
+  // The mark and the task have 1 cell between them, the columns 2 or more.
+  const cellsIn = (line: string) => line.trim().split(/ {2,}/).flatMap((cell, at) => (at === 0 ? [cell.slice(0, cell.indexOf(" ")), cell.slice(cell.indexOf(" ") + 1)] : [cell]));
+  const band = await start({ files: { "s.md": text }, columns: 120, theme: marked });
+  pressPlain(band, "▸");
+  assert.deepEqual(band.lines().slice(1, -1).map((line) => cellsIn(line.replaceAll(/<borderMuted>[^<]*<\/>/g, ""))), expected);
+  const plan = await start({ columns: 120, theme: marked });
+  await plan.call("sidecar_show", { path: "/d/s.md", title: "Plan: S" });
+  const lines = plan.lines();
+  const at = lines.findIndex((line) => line.includes("Agent"));
+  assert.deepEqual(lines[at]!.trim().split(/ {2,}/), ["Task", "Status", "Agent", "Model", "Harness"].map((word) => `<dim>${word}</>`));
+  assert.deepEqual(lines.slice(at + 1, at + 5).map(cellsIn), expected);
+});
+
+test("Q6 R7: with the installed Pi, the model colors draw in a terminal with truecolor and with 256 colors, in the band, the plan table and the full window", { skip: installed ? false : "no installed Pi" }, async () => {
+  const url = (name: string) => pathToFileURL(join(packages, name, "dist", "index.js")).href;
+  const real = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: url("pi-tui") };
+      if (specifier === "@earendil-works/pi-coding-agent") return { shortCircuit: true, url: url("pi-coding-agent") };
+      return next(specifier, context);
+    },
+  });
+  const { default: withPi } = await import("../pi/sidecar/index.ts?installed-colors");
+  const interactive = join(packages, "pi-coding-agent", "dist", "modes", "interactive", "theme");
+  const { loadThemeFromPath } = await import(pathToFileURL(join(interactive, "theme.js")).href);
+  const { initTheme } = await import(url("pi-coding-agent"));
+  const { visibleWidth } = await import(url("pi-tui"));
+  real.deregister();
+  initTheme("dark");
+  // The colors of the plan, as codes: the red, green and blue of each hex color, and its nearest of the 256 colors.
+  const codes = {
+    truecolor: { "claude-opus-5-6": "38;2;217;119;87", "gpt-6.3-astra": "38;2;122;214;122", "deepseek-v4-pro": "38;2;92;157;255" },
+    "256color": { "claude-opus-5-6": "38;5;173", "gpt-6.3-astra": "38;5;114", "deepseek-v4-pro": "38;5;75" },
+  };
+  for (const [mode, colors] of Object.entries(codes)) {
+    const theme = loadThemeFromPath(join(interactive, "dark.json"), mode);
+    const band = await start({ files: { "q4.md": Q4 }, columns: 100, theme, extension: withPi });
+    pressPlain(band, "▸");
+    const surfaces: Record<string, string[]> = { band: band.lines() };
+    await band.command("", "sidecar");
+    surfaces.window = band.window.lines();
+    const plan = await start({ columns: 100, theme, extension: withPi });
+    // The installed Pi reads the disk.
+    const path = join(AGENT, "q4.md");
+    writeFileSync(path, Q4_PLAN);
+    assert.equal((await plan.call("sidecar_show", { path, title: "Plan: Q4" })).isError, false);
+    surfaces.table = plan.lines();
+    for (const [name, lines] of Object.entries(surfaces)) {
+      for (const [model, code] of Object.entries(colors)) {
+        const found = lines.filter((line) => line.includes(model));
+        assert.equal(found.length, model === "claude-opus-5-6" ? 2 : 1, `${mode} ${name} ${model}`);
+        for (const line of found) assert.ok(line.includes(`\x1b[${code}m${model}\x1b[`), `${mode} ${name}: ${JSON.stringify(line)}`);
+      }
+      for (const line of lines) assert.ok(visibleWidth(line) <= 100, `${mode} ${name}`);
+    }
+  }
+});
+
+test("Q6 R3, R4: a narrow plan table cuts neither Agent nor Model when half of the view holds them; a list with no agent keeps no gap for one", async () => {
+  const agents = "## Tasks\n- [~] Build :: builder (opus-5-5, Pi)\n  - [ ] Review :: reviewer (gpt-6, Codex)\n";
+  const models = "- [~] Build :: (claude-opus-5-6)\n- [ ] Check :: (claude-opus-5-5)\n";
+  piFiles = { "/d/agents.md": agents, "/d/models.md": `## Tasks\n${models}` };
+  const tableOf = async (columns: number, path: string) => {
+    const band = await start({ columns });
+    await band.call("sidecar_show", { path, title: "Plan: Narrow" });
+    const lines = band.lines().map((line) => line.trimEnd());
+    const at = lines.findIndex((line) => line.startsWith("   Task"));
+    return lines.slice(at, at + 3);
+  };
+  // A document has 1 empty column on each side: 26 columns give a table of 24.
+  assert.deepEqual(await tableOf(26, "/d/agents.md"), ["   Task      Agent  Model", " ● Build     buil…  opus…", "   □ Review  revi…  gpt-6"]);
+  assert.deepEqual(await tableOf(34, "/d/models.md"), ["   Task           Model", " ● Build          claude-opus-5-6", " □ Check          claude-opus-5-5"]);
+  const band = await start({ files: { "m.md": `# M\n${models}` }, columns: 36 });
+  assert.deepEqual(band.lines().slice(1, -1), ["│ ● Build          claude-opus-5-6 │", "│ □ Check          claude-opus-5-5 │"]);
+});
+
+test("Q6 R3: in a band of 18 columns, the indent of a nested row stays in the task column: each column starts at the same column in each row", async () => {
+  const rows = "- [~] Parent :: builder (opus-5-5, Pi)\n  - [ ] Review :: reviewer (gpt-6, Codex)\n    - [ ] Fix :: builder (opus-5-5, Pi)\n";
+  const lines = ["● Pa…  bu…  o…", "  □ …  re…  g…", "   □   bu…  o…"];
+  const band = await start({ files: { "review.md": `# Review\n${rows}` }, columns: 18 });
+  assert.deepEqual(band.lines().slice(1, -1), lines.map((line) => sideOf(line, 18)));
+  // A document has 1 empty column on each side: 16 columns give a table of 14.
+  piFiles = { "/d/nested.md": `## Tasks\n${rows}` };
+  const table = await start({ columns: 16 });
+  await table.call("sidecar_show", { path: "/d/nested.md", title: "Plan: Nested" });
+  const drawn = table.lines().map((line) => line.trimEnd());
+  const at = drawn.indexOf(` ${lines[0]}`);
+  assert.deepEqual(drawn.slice(at, at + 3), lines.map((line) => ` ${line}`));
 });

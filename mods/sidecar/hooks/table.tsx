@@ -1,12 +1,11 @@
-import type { Elements, RenderElement } from 'claude-code'
+import type { Elements } from 'claude-code'
+import { COLUMN_GAP, indentIn } from './list'
+import type { Cell, CellStyle, TableLine, Widths } from './list'
 
-// The row of the plan table of the pane and of a task list in the band: the mark, the task, the agent, and the model.
-// `band.tsx` and `pane.tsx` draw their rows with it. It imports only types from `claude-code`.
+// The row of the plan table of the pane and of a task list in the band: the mark, the task, the status, the agent, the
+// model, and the harness. `band.tsx` and `pane.tsx` draw their rows with it. It imports only types from `claude-code`.
 
 type Parts = Pick<Elements['terminal'], 'Box' | 'Text'>
-
-// The style of the values of a row.
-export type RowStyle = { color?: 'success' | 'warning'; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
 
 // Blank cells between the values of a row: a Text of spaces with a color. Claude Code moves the cursor over blank cells
 // that no Text draws, and over spaces with no style. A terminal such as herdr then draws the strikethrough of the text
@@ -23,8 +22,8 @@ function blankOf({ Box, Text }: Parts, count: number) {
   )
 }
 
-// The mark of a task: its indent, and its glyph in the color of the row.
-export function markOf({ Text }: Parts, indent: string, glyph: string, { color, bold }: RowStyle) {
+// The mark of a task: its indent, and its glyph in the color of the state.
+function markOf({ Text }: Parts, indent: string, glyph: string, { color, bold }: CellStyle) {
   return (
     <Text key="mark" bold={bold}>
       {indent}
@@ -33,27 +32,30 @@ export function markOf({ Text }: Parts, indent: string, glyph: string, { color, 
   )
 }
 
-// The cells of a row in three columns after the mark: the task, the agent, and the model. Each column starts at the same
-// cell in each row. 1 cell is before the agent column and before the model column. A value that is too long ends with ….
-// The style is only on the values, not on the blank cells. `blank` is the most blank cells after the task.
-export function rowCells(parts: Parts, mark: RenderElement, values: [string, string, string], style: RowStyle, widths: { agent: number; model: number }, blank: number) {
+// The cells of a row in columns after the mark: the task, then the columns of `widths`. Each column starts at the same
+// cell in each row, after `COLUMN_GAP` blank cells. A column of 0 cells does not show. A value that is too long ends
+// with …. The style of a cell is only on its value, not on the blank cells. `inner` is the width of the row.
+// The Box of the gap does not shrink: beside a long value, a narrower gap wraps, and the row gets more lines.
+export function rowCells(parts: Parts, { indent, mark, task, columns }: TableLine, widths: Widths, inner: number) {
   const { Box, Text } = parts
-  const [text, agent, model] = values
-  const column = (key: string, value: string, width: number) =>
-    width === 0 ? null : (
-      <Box key={key} flexShrink={0} width={width + 1}>
-        <Text color={GAP}> </Text>
-        <Text wrap="truncate" {...style}>{value}</Text>
-        {blankOf(parts, width)}
-      </Box>
-    )
+  const valueOf = ({ text, style }: Cell) => <Text wrap="truncate" {...style}>{text}</Text>
   return [
-    mark,
+    markOf(parts, indentIn(indent, widths, inner), mark.text, mark.style),
     <Box key="text" flexGrow={1} width={0}>
-      <Text wrap="truncate" {...style}>{text}</Text>
-      {blankOf(parts, blank)}
+      {valueOf(task)}
+      {blankOf(parts, inner)}
     </Box>,
-    column('agent', agent, widths.agent),
-    column('model', model, widths.model),
+    ...columns.map((cell, at) => {
+      const width = widths[at] as number
+      return width === 0 ? null : (
+        <Box key={`column ${at}`} flexShrink={0} width={width + COLUMN_GAP}>
+          <Box flexShrink={0}>
+            <Text color={GAP}>{' '.repeat(COLUMN_GAP)}</Text>
+          </Box>
+          {valueOf(cell)}
+          {blankOf(parts, width)}
+        </Box>
+      )
+    }),
   ]
 }

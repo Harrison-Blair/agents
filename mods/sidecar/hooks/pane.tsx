@@ -6,11 +6,10 @@ import {
 } from './state'
 import { choose, close, closeUnasked, followTarget, isSelectorInView, pick, reseat, select, shownRows } from './actions'
 import { drag, endPress, key, openFirst, placeNow, pressTab, takeKeys } from './focus'
-import { documentParts, planTableOf, TABLE_HEADER } from './list'
+import { documentParts, planTableOf } from './list'
 import { LABELS } from './replies'
-import type { Row } from './list'
-import { markOf, rowCells } from './table'
-import type { RowStyle } from './table'
+import type { Row, TableLine } from './list'
+import { rowCells } from './table'
 
 // The pane of the sidecar part: its drawing with its Client elements, and the posts of those elements.
 
@@ -209,17 +208,13 @@ function stopOf({ Button, Client }: Elements['terminal'], isFull: boolean, name:
 }
 
 // The plan table: a dim header row, then one row for each task line, with the marks and styles of the band
-// (`rowCells` of table.tsx). The widths of the columns come from all rows, with the cap of the band: half of the width
-// of the table.
+// (`rowCells` of table.tsx). The widths of the columns come from the header and all rows, with the rules of the band
+// (`columnsOf` of list.ts).
 function tableOf(els: Elements['terminal'], rows: Row[], width: number) {
-  const { Box, Text } = els
-  const { widths, lines } = planTableOf(rows, width)
-  const line = (key: string, mark: RenderElement, values: [string, string, string], style: RowStyle) =>
-    <Box key={key} width={width}>{rowCells(els, mark, values, style, widths, width)}</Box>
-  return [
-    line('header', <Text key="mark">{'  '}</Text>, TABLE_HEADER, { dimColor: true }),
-    ...lines.map(({ indent, glyph, style, values }, at) => line(`task ${at}`, markOf(els, indent, glyph, style), values, style)),
-  ]
+  const { Box } = els
+  const { widths, header, lines } = planTableOf(rows, width)
+  const line = (key: string, one: TableLine) => <Box key={key} width={width}>{rowCells(els, one, widths, width)}</Box>
+  return [line('header', header), ...lines.map((one, at) => line(`task ${at}`, one))]
 }
 
 // A part of the drawing of a document: what it draws, the empty rows above it, and for a section of the source, its
