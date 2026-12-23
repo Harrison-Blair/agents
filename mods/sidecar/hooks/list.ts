@@ -8,31 +8,51 @@ export type Mark = 'open' | 'doing' | 'done'
 // `agent`, `model` and `harness` are the note split for the columns of the band. `note` is the note for the box above a
 // dialog: the note without the harness. `plan` is the path of the plan that an indented line below the row names.
 // `isNested` is a row of such a plan. `isAgentLine` is a line that `agentLinesOf` adds for one more agent: it is no task.
-export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string; harness: string; plan?: string; isNested?: true; isAgentLine?: true }
+// `isDoingLine` is such a line of a task in progress.
+export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string; harness: string; plan?: string; isNested?: true; isAgentLine?: true; isDoingLine?: boolean }
 
-// The mark of each state, its text in the column Status, and its style. In the band and in the plan table of the pane,
-// only the mark, the task, and the status have the color of the state, and only the name of a done task is struck through.
-// In the box above a dialog, the whole row has the style, and only the mark is not struck through.
-export const MARKS: Record<Mark, { glyph: string; status: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }> = {
-  done: { glyph: '✔', status: 'Done', color: 'success', bold: false, strikethrough: true },
-  doing: { glyph: '●', status: 'In progress', color: 'warning', bold: true, strikethrough: false },
-  open: { glyph: '□', status: 'To do', bold: false, strikethrough: false },
+// The mark of each state, its text in the column Status, and its style. Only the mark and the status have the color of the
+// state. The name of a task has the text color. Only the name of a done task is struck through. In the box above a dialog,
+// the note has the style of the name.
+export const MARKS: Record<Mark, { glyph: string; status: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean; dimColor: boolean }> = {
+  done: { glyph: '✔', status: 'Done', color: 'success', bold: false, strikethrough: true, dimColor: false },
+  doing: { glyph: '●', status: 'In progress', color: 'warning', bold: true, strikethrough: false, dimColor: false },
+  open: { glyph: '□', status: 'To do', bold: false, strikethrough: false, dimColor: true },
 }
 
+type Hex = `#${string}`
 // A color of the theme, or a hex color.
-export type Color = 'success' | 'warning' | `#${string}`
+export type Color = 'success' | 'warning' | Hex
 
-// The color of each model family, for a dark background. The start of the name after the last "/" gives the family. A
-// model of no family has the text color.
-const FAMILIES: [RegExp, Color][] = [
-  [/^(?:claude|opus|sonnet|haiku|fable)/i, '#d97757'],
-  [/^deepseek/i, '#5c9dff'],
-  [/^gpt/i, '#7ad67a'],
+// The colors of a company: one color, or the stops of a gradient.
+type Stops = [Hex, ...Hex[]]
+const CLAUDE: Stops = ['#d97757']
+const GPT: Stops = ['#7ad67a']
+
+// The colors of each model family, for a dark background. The start of the name after the last "/" gives the family.
+const FAMILIES: [RegExp, Stops][] = [
+  [/^(?:claude|opus|sonnet|haiku|fable)/i, CLAUDE],
+  [/^deepseek/i, ['#5c9dff']],
+  [/^(?:gpt|codex[- ]?\d)/i, GPT],
+  [/^gemini/i, ['#4c95ff', '#a884dc', '#e8747d']],
+  [/^minimax/i, ['#f23a94', '#ff7045']],
+  [/^muse/i, ['#2e98ff', '#b47bff']],
+  [/^(?:(?:cursor-)?grok|composer)/i, ['#ffffff', '#8f96a3']],
+  [/^mimo/i, ['#fff3e2', '#a8937a']],
+  [/^glm/i, ['#e8f4ff', '#7f97b5']],
+  [/^kimi/i, ['#3d97ff']],
+  [/^qwen/i, ['#6f7dff']],
+  [/^hy[- ]?\d/i, ['#00bcff']],
+  [/^step[- ]?\d/i, ['#00a9ff']],
+  [/^longcat/i, ['#29e154']],
+  [/^beam/i, ['#dcef54']],
+  [/^(?:amazon |aws-bedrock-)?ergo/i, ['#ff9900']],
 ]
-function modelColorOf(model: string) {
-  const name = model.slice(model.lastIndexOf('/') + 1)
-  return FAMILIES.find(([start]) => start.test(name))?.[1]
-}
+// The colors of a harness: the colors of the models of its company.
+const HARNESSES: [RegExp, Stops][] = [
+  [/^claude code$/i, CLAUDE],
+  [/^codex$/i, GPT],
+]
 
 export type List = { path: string; file: string; name: string; rows: Row[] }
 
@@ -525,28 +545,58 @@ export function topCellsOf(names: string[], plain: number, index: number, column
 }
 
 // A line of the plan table and of a task list in the band: the indent, the mark and the task, then the cells of the columns
-// of `Widths`. Each cell has its own style.
+// of `Widths`. Each cell has its own style. A cell with a gradient has its text in groups, each with its color.
 export type CellStyle = { color?: Color; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
-export type Cell = { text: string; style: CellStyle }
+export type Cell = { text: string; style: CellStyle; groups?: { text: string; color: Color }[] }
 export type TableLine = { indent: string; mark: Cell; task: Cell; columns: [status: Cell, agent: Cell, model: Cell, harness: Cell] }
 
-// The mark, the task and the status have the color of the state. The model has the color of its family. The other cells
-// have the text color, and are dim in a done row. An added line of an agent has no mark, no task and no status.
+// The count of the groups of letters of a gradient.
+const GROUPS = 4
+
+// The color at `share` (0 to 1) of the way through the stops of a gradient.
+function colorAt(stops: Stops, share: number): Hex {
+  const at = share * (stops.length - 1)
+  const from = Math.min(Math.floor(at), stops.length - 2)
+  const channels = [1, 3, 5].map(start => {
+    const [a, b] = [from, from + 1].map(stop => parseInt((stops[stop] as Hex).slice(start, start + 2), 16)) as [number, number]
+    return Math.round(a + (b - a) * (at - from)).toString(16).padStart(2, '0')
+  })
+  return `#${channels.join('')}`
+}
+
+// The cell of a model or of a harness: the colors that `companies` gives for `name`, else the style `other`. A gradient
+// divides the whole text into `GROUPS` groups of letters, or into one group for each letter of a shorter text.
+function companyCell(text: string, name: string, companies: [RegExp, Stops][], other: CellStyle): Cell {
+  const stops = companies.find(([start]) => start.test(name))?.[1]
+  if (!stops) return { text, style: other }
+  if (stops.length === 1) return { text, style: { color: stops[0] } }
+  const letters = graphemesOf(text)
+  const count = Math.min(GROUPS, letters.length)
+  const groups = Array.from({ length: count }, (_, group) => ({
+    text: letters.filter((_, at) => Math.floor((at * count) / letters.length) === group).join(''),
+    color: colorAt(stops, group / (count - 1)),
+  }))
+  return { text, style: {}, groups }
+}
+
+// The mark and the status have the color of the state. The name of the task has the text color, and is dim in a
+// row to do. The model and the harness have the colors of their company. The agent, and a model or a harness with no company
+// color, have the text color, and are dim in a done row and in a row to do. An added line of an agent has no mark, no task
+// and no status.
 export function taskLineOf(row: Row): TableLine {
-  const { glyph, status, color, bold, strikethrough } = MARKS[row.mark]
-  const state = { color, bold }
-  const other = { dimColor: row.mark === 'done' }
-  const family = modelColorOf(row.model)
+  const { glyph, status, color, ...name } = MARKS[row.mark]
+  const state = { color, bold: name.bold, dimColor: name.dimColor }
+  const other = { dimColor: row.mark !== 'doing' && !row.isDoingLine }
   const none = { text: '', style: {} }
   return {
     indent: '  '.repeat(row.level),
     mark: row.isAgentLine ? { text: ' ', style: {} } : { text: glyph, style: state },
-    task: row.isAgentLine ? none : { text: row.text, style: { ...state, strikethrough } },
+    task: row.isAgentLine ? none : { text: row.text, style: name },
     columns: [
       row.isAgentLine ? none : { text: status, style: state },
       { text: row.agent, style: other },
-      { text: row.model, style: family ? { color: family } : other },
-      { text: row.harness, style: other },
+      companyCell(row.model, row.model.slice(row.model.lastIndexOf('/') + 1), FAMILIES, other),
+      companyCell(row.harness, row.harness, HARNESSES, other),
     ],
   }
 }
@@ -556,7 +606,7 @@ export function taskLineOf(row: Row): TableLine {
 function agentLinesOf(row: Row): Row[] {
   const [agent, ...others] = row.agent.split(', ') as [string, ...string[]]
   const mark = row.mark === 'done' ? 'done' : 'open'
-  return [{ ...row, agent }, ...others.map(one => ({ ...row, mark, agent: one, isAgentLine: true }) as const)]
+  return [{ ...row, agent }, ...others.map(one => ({ ...row, mark, agent: one, isAgentLine: true, isDoingLine: row.mark === 'doing' }) as const)]
 }
 
 // The header of the plan table. It is dim. The band has no header.

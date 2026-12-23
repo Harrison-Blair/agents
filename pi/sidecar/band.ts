@@ -43,7 +43,7 @@ export type Style = {
   dim(text: string): string;
   bold(text: string): string;
   strikethrough(text: string): string;
-  // A color of the theme, or the hex color of a model family.
+  // A color of the theme, or the hex color of a company.
   color(color: Color, text: string): string;
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
   // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
@@ -602,7 +602,7 @@ export class Band {
 // after `COLUMN_GAP` blank columns. A value that is too long ends with "…". The style is only on the values.
 function rowPieces({ indent: whole, mark, task, columns }: TableLine, widths: Widths, inner: number, style: Style): Piece[] {
   const indent = indentIn(whole, widths, inner);
-  const painted = ({ text, style: { color, bold, strikethrough, dimColor } }: Cell, width: number): Piece[] => {
+  const painted = ({ text, style: { color, bold, strikethrough, dimColor }, groups }: Cell, width: number): Piece[] => {
     const paint = (one: string) => {
       let out = dimColor ? style.dim(one) : one;
       if (strikethrough) out = style.strikethrough(out);
@@ -610,7 +610,11 @@ function rowPieces({ indent: whole, mark, task, columns }: TableLine, widths: Wi
       return color ? style.color(color, out) : out;
     };
     const cut = cutTo(text, width, style.widthOf);
-    return [[cut, paint], [" ".repeat(Math.max(0, width - style.widthOf(cut))), asIs]];
+    // The groups come from the whole text: a letter keeps its color in a cut text, and "…" gets the color of the letter in
+    // whose place it is.
+    let at = 0;
+    const values = groups?.map((one): Piece => [cut.slice(at, (at += one.text.length)), (part) => style.color(one.color, part)]) ?? [[cut, paint] as Piece];
+    return [...values.filter(([part]) => part !== ""), [" ".repeat(Math.max(0, width - style.widthOf(cut))), asIs]];
   };
   const taken = widths.reduce((sum, width) => sum + (width > 0 ? width + COLUMN_GAP : 0), 0);
   const markWidth = style.widthOf(mark.text);

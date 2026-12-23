@@ -272,16 +272,16 @@ test('Both views show status, agent and model columns sized to the rows in that 
     sideOf('□ Review the mod'.padEnd(45) + '  To do', 86),
     bottomOf(86),
   ])
-  // The marks have the colors of the theme. The text of a done task is green and struck through, the text of a task in
-  // progress is yellow and bold.
+  // The marks have the colors of the theme. The text of a done task is struck through, the text of a task in progress is
+  // bold, and the text of a task to do is dim. No text has the color of a state.
   const texts = await ui.findAll({ type: 'Text' })
   expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success', 'success'])
   expect(texts.filter(one => one.text === '●').map(one => one.props.color)).toEqual(['warning', 'warning'])
   expect(texts.find(one => one.text === '□')?.props.color).toBe(undefined)
-  expect(texts.find(one => one.text === 'Read the band API')?.props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
-  expect(texts.find(one => one.text === 'Draw the task list')?.props).toMatchObject({ color: 'warning', strikethrough: false, bold: true })
-  expect(texts.find(one => one.text === 'Review the mod')?.props).toMatchObject({ strikethrough: false, bold: false })
-  expect(texts.find(one => one.text === 'Review the mod')?.props.color).toBe(undefined)
+  expect(texts.find(one => one.text === 'Read the band API')?.props).toMatchObject({ strikethrough: true, bold: false, dimColor: false })
+  expect(texts.find(one => one.text === 'Draw the task list')?.props).toMatchObject({ strikethrough: false, bold: true, dimColor: false })
+  expect(texts.find(one => one.text === 'Review the mod')?.props).toMatchObject({ strikethrough: false, bold: false, dimColor: true })
+  for (const name of ['Read the band API', 'Draw the task list', 'Review the mod']) expect(texts.find(one => one.text === name)?.props.color).toBe(undefined)
   await ui.press({ key: 'completed' })
   expect(await lines()).toEqual(unfinished)
   await ui.unmount()
@@ -1307,9 +1307,11 @@ test('Result: the question dialog and the permission prompt show the frame of th
     expect(texts.find(one => one.text === 'Review notes 0/2')?.props).toMatchObject({ bold: false, dimColor: true })
     expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success'])
     expect(texts.find(one => one.text === '●')?.props.color).toBe('warning')
-    // The text and the note of the row in progress are yellow and bold (R1, R4).
+    // The text and the note of the row in progress are bold, with the text color.
     for (const part of ['Draw the task list and its', 'builder-1 (sonnet-5-5)']) {
-      expect(texts.find(one => one.text === part)?.props).toMatchObject({ color: 'warning', bold: true, strikethrough: false })
+      const props = texts.find(one => one.text === part)?.props
+      expect(props).toMatchObject({ bold: true, strikethrough: false, dimColor: false })
+      expect(props?.color).toBe(undefined)
     }
     await ui.unmount()
   }
@@ -1658,12 +1660,14 @@ async function propsOf(ui: { findAll: (query: { type: 'Text' }) => Promise<{ tex
 
 const STYLES = '# Styles\n- [~] T1 Build :: builder-1 (opus-5-5)\n- [x] T2 Check :: review-1 (gpt-6.1-sol)\n- [ ] T3 Wait :: builder-2 (opus-5-5)\n'
 
-test('T1 C1: the mark, the text and the status of a task in progress are yellow and bold; its agent and model are not', async ($, on) => {
+test('T1 C1: the mark and the status of a task in progress are yellow and bold, and its text is bold; its agent and model are neither', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 90))
   await ui.press({ key: 'completed' })
-  for (const props of await propsOf(ui, ['●', 'T1 Build', 'In progress'])) expect(props).toMatchObject({ color: 'warning', bold: true })
+  for (const props of await propsOf(ui, ['●', 'In progress'])) expect(props).toMatchObject({ color: 'warning', bold: true })
+  const [name] = await propsOf(ui, ['T1 Build'])
+  expect([name?.bold, name?.color, name?.dimColor === true]).toEqual([true, undefined, false])
   for (const props of await propsOf(ui, ['builder-1', 'opus-5-5'])) {
     expect(props?.color).not.toBe('warning')
     expect(props?.bold).not.toBe(true)
@@ -1673,26 +1677,28 @@ test('T1 C1: the mark, the text and the status of a task in progress are yellow 
   await ui.unmount()
 })
 
-test('T1 C2: the mark, the text and the status of a done task are green; only its text is struck through, and only its agent is dim', async ($, on) => {
+test('T1 C2: the mark and the status of a done task are green; only its text is struck through, and only its agent is dim', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 90))
   await ui.press({ key: 'completed' })
   const [mark, text, status, agent, model] = await propsOf(ui, ['✔', 'T2 Check', 'Done', 'review-1', 'gpt-6.1-sol'])
-  for (const props of [mark, text, status]) expect(props).toMatchObject({ color: 'success' })
+  for (const props of [mark, status]) expect(props).toMatchObject({ color: 'success' })
   expect(text).toMatchObject({ strikethrough: true })
+  expect(text?.color).toBe(undefined)
   for (const props of [mark, status, agent, model]) expect(props?.strikethrough).not.toBe(true)
-  // A model with the color of its family is not dim.
-  expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual(['review-1'])
+  // A model with the color of its family is not dim. The other dim texts are the cells of the row to do.
+  expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual(['review-1', '□', 'T3 Wait', 'To do', 'builder-2'])
   await ui.unmount()
 })
 
-test('T1 R3: the mark, the text and the agent of an open row stay plain', async ($, on) => {
+test('T1 R3: the mark, the text and the agent of an open row are dim, with no color', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   const ui = await $.ui.mount(band(15, 70))
   await ui.press({ key: 'completed' })
   for (const props of await propsOf(ui, ['□', 'T3 Wait', 'builder-2'])) {
+    expect(props?.dimColor).toBe(true)
     expect(props?.color).toBe(undefined)
     expect(props?.bold).not.toBe(true)
     expect(props?.strikethrough).not.toBe(true)
@@ -1700,7 +1706,7 @@ test('T1 R3: the mark, the text and the agent of an open row stay plain', async 
   await ui.unmount()
 })
 
-test('T1 C3: the frame above each dialog has its own styles, where the whole row has the color of the state, and its layout of today: text, two spaces, note', async ($, on) => {
+test('T1 C3: the frame above each dialog has its own styles, where only the mark has the color of the state and the note has the style of the text, and its layout of today: text, two spaces, note', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   for (const dialog of DIALOGS) {
@@ -1711,16 +1717,18 @@ test('T1 C3: the frame above each dialog has its own styles, where the whole row
       '✔ T2 Check  review-1 (gpt-6.1-sol)',
       '□ T3 Wait  builder-2 (opus-5-5)',
     ])
-    const [doing, doingText, doingNote, done, doneText, doneNote, open, openText] = await propsOf(ui, [
-      '●', 'T1 Build', 'builder-1 (opus-5-5)', '✔', 'T2 Check', 'review-1 (gpt-6.1-sol)', '□', 'T3 Wait',
+    const [doing, doingText, doingNote, done, doneText, doneNote, open, openText, openNote] = await propsOf(ui, [
+      '●', 'T1 Build', 'builder-1 (opus-5-5)', '✔', 'T2 Check', 'review-1 (gpt-6.1-sol)', '□', 'T3 Wait', 'builder-2 (opus-5-5)',
     ])
-    for (const props of [doing, doingText, doingNote]) expect(props).toMatchObject({ color: 'warning', bold: true })
+    expect(doing).toMatchObject({ color: 'warning', bold: true })
+    for (const props of [doingText, doingNote]) expect(props).toMatchObject({ bold: true, strikethrough: false })
     expect(done).toMatchObject({ color: 'success' })
     expect(done?.strikethrough).not.toBe(true)
-    for (const props of [doneText, doneNote]) expect(props).toMatchObject({ color: 'success', strikethrough: true, bold: false })
-    for (const props of [open, openText]) expect(props?.color).toBe(undefined)
+    for (const props of [doneText, doneNote]) expect(props).toMatchObject({ strikethrough: true, bold: false })
+    // No company color, and no color of the state on a text or a note.
+    for (const props of [doingText, doingNote, doneText, doneNote, open, openText, openNote]) expect([props !== undefined, props?.color]).toEqual([true, undefined])
     expect(openText?.strikethrough).not.toBe(true)
-    expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual([])
+    expect((await ui.findAll({ type: 'Text' })).filter(one => one.props.dimColor === true).map(one => one.text)).toEqual(['□', 'T3 Wait', 'builder-2 (opus-5-5)'])
     await ui.unmount()
   }
 })
@@ -2263,7 +2271,7 @@ test('T3 C20: the lines of the section that are not task lines draw as Markdown 
   await ui.unmount()
 })
 
-test('T3 C1, C2: the rows of the table have the styles of the band: in progress yellow and bold, done green with the text struck through, open plain, and the agent and the model with their own styles', async ($, on) => {
+test('T3 C1, C2: the rows of the table have the styles of the band: in progress yellow and bold, done green, open dim, the text with no color of a state, and the agent and the model with their own styles', async ($, on) => {
   const plan = '## Tasks\n- [~] T1 Build :: builder-1 (opus-5-5)\n- [x] T2 Check :: review-1 (gpt-6.1-sol)\n- [ ] T3 Wait :: builder-2 (opus-5-5)\n'
   const { ui, rows } = await tableAndBand($, on, plan, 70)
   const table = await tableOf(ui, 70)
@@ -2271,16 +2279,18 @@ test('T3 C1, C2: the rows of the table have the styles of the band: in progress 
   expect(table.paint.slice(1)).toEqual(rows.paint)
   const texts = await ui.findAll({ type: 'Text' })
   const props = (text: string) => texts.filter(one => one.text === text).map(one => one.props)
-  for (const one of [props('●')[0], props('T1 Build')[0], props('In progress')[0]]) expect(one).toMatchObject({ color: 'warning', bold: true })
+  for (const one of [props('●')[0], props('In progress')[0]]) expect(one).toMatchObject({ color: 'warning', bold: true })
+  expect(props('T1 Build')[0]).toMatchObject({ bold: true })
   expect(props('✔')[0]).toMatchObject({ color: 'success' })
   expect(props('✔')[0]?.strikethrough).not.toBe(true)
-  expect(props('T2 Check')[0]).toMatchObject({ color: 'success', strikethrough: true })
+  expect(props('T2 Check')[0]).toMatchObject({ strikethrough: true })
+  for (const name of ['T1 Build', 'T2 Check']) expect(props(name)[0]?.color).toBe(undefined)
   for (const one of [props('Done')[0], props('review-1')[0], props('gpt-6.1-sol')[0]]) expect(one?.strikethrough).not.toBe(true)
   for (const one of [props('builder-1')[0], props('opus-5-5')[0]]) expect(one?.color).not.toBe('warning')
   for (const one of [props('□')[0], props('T3 Wait')[0], props('builder-2')[0]]) expect([one?.color, one?.strikethrough === true, one?.bold === true]).toEqual([undefined, false, false])
-  // The header is dim, and the agent of the done row.
+  // The header is dim, the agent of the done row, and the mark, the text, the status and the agent of the open row.
   const dim = boxesOf(await ui.drawn(), /^task \d+$/).flatMap(line => JSON.stringify(line).match(/"dimColor":true/g) ?? [])
-  expect(dim.length).toBe(1)
+  expect(dim.length).toBe(5)
   // The strikethrough of a done row is only on its text: the blank cells after it are spaces with a color.
   const done = table.paint[2] as string
   expect(done).toMatch(/S[Ss]*S/)
@@ -2369,7 +2379,7 @@ test('T3 C21: a different program changes a row of the plan in view: the table s
   await clock.advance(1)
   expect((await tableOf(ui, 60)).text[4]).toBe(line('● T3 Table'))
   const texts = await ui.findAll({ type: 'Text' })
-  expect(texts.find(one => one.text === 'T3 Table')?.props).toMatchObject({ color: 'warning', bold: true })
+  expect(texts.find(one => one.text === 'T3 Table')?.props).toMatchObject({ bold: true, dimColor: false })
   await ui.unmount()
 })
 
@@ -3123,25 +3133,35 @@ test('Q6 R4: no word of the header of a plan table is cut, also with each harnes
   await ui.unmount()
 })
 
-test('Q6 R5: the name after the last "/" gives the color of the model, in any case; each other model has the text color', async ($, on) => {
+test('Q6 R5: the name after the last "/" gives the color of the model, in any case; each other model has no color', async ($, on) => {
   const colors: [string, string | undefined][] = [
     ['claude-opus-5-6', '#d97757'], ['opus-5-5', '#d97757'], ['sonnet-5-5', '#d97757'], ['haiku-5-5', '#d97757'], ['fable-5-2', '#d97757'],
     ['Opus 5.6', '#d97757'], ['anthropic/claude-x', '#d97757'], ['deepseek-v4-pro', '#5c9dff'], ['openrouter/deepseek/DeepSeek-V4', '#5c9dff'],
-    ['gpt-6.3', '#7ad67a'], ['GPT 6.3', '#7ad67a'], ['openrouter/openai/gpt-6', '#7ad67a'], ['anthropic/deepseek-v4', '#5c9dff'], ['openai-codex/gpt-6.3-astra', '#7ad67a'], ['kimi-k3', undefined], ['my-gpt', undefined], ['gpt/other', undefined],
+    ['gpt-6.3', '#7ad67a'], ['GPT 6.3', '#7ad67a'], ['openrouter/openai/gpt-6', '#7ad67a'], ['anthropic/deepseek-v4', '#5c9dff'], ['openai-codex/gpt-6.3-astra', '#7ad67a'], ['my-gpt', undefined], ['gpt/other', undefined],
+    ['kimi-k3', '#3d97ff'], ['Kimi K3.1', '#3d97ff'], ['alibaba/qwen4-max', '#6f7dff'], ['longcat-2.5', '#29e154'], ['beam-contributor', '#dcef54'],
+    ['ergo-1-0', '#ff9900'], ['Amazon Ergo', '#ff9900'], ['aws-bedrock-ergo-1-0-medium', '#ff9900'],
+    ['hy4', '#00bcff'], ['hy-4', '#00bcff'], ['Hy 4', '#00bcff'], ['step5', '#00a9ff'], ['step-5', '#00a9ff'], ['Step 5', '#00a9ff'],
+    ['hybrid-1', undefined], ['stepwise', undefined], ['jev-1.16', undefined], ['my-ergo', undefined],
+    ['Codex 5.3', '#7ad67a'], ['Codex 5.3 Extra High Fast', '#7ad67a'], ['codex-5.3', '#7ad67a'], ['codex5', '#7ad67a'], ['Codex', undefined], ['codex-mini', undefined],
   ]
   engine(on, { [`${BAND}/l.md`]: ['# M', ...colors.map(([model]) => `- [ ] t :: a (${model}, Pi)`)].join('\n') })
   await started($)
-  const ui = await $.ui.mount(band(30, 120))
+  const ui = await $.ui.mount(band(50, 120))
   const props = await propsOf(ui, colors.map(([model]) => model))
-  expect(colors.map(([model], at) => [model, props[at]?.color, props[at]?.dimColor === true])).toEqual(colors.map(([model, color]) => [model, color, false]))
+  // The rows are tasks to do: a model with no color is dim.
+  expect(colors.map(([model], at) => [model, props[at]?.color, props[at]?.dimColor === true])).toEqual(colors.map(([model, color]) => [model, color, color === undefined]))
   await ui.unmount()
 })
 
 test('Q6 R6: the style of each cell of a row in progress, a done row and an open row, in the band and in the plan table', async ($, on) => {
-  const row = (mark: string, name: string) => `- [${mark}] ${name} :: agent (opus-5-5, Pi)\n- [${mark}] ${name} :: agent (kimi, Pi)\n`
+  const row = (mark: string, name: string) => `- [${mark}] ${name} :: agent (opus-5-5, Claude Code)\n- [${mark}] ${name} :: agent (jev-1.16, Pi)\n- [${mark}] ${name} :: agent (kimi, CODEX)\n`
   const plan = `## Tasks\n${row('~', 'Doing')}${row('x', 'Did')}${row(' ', 'Open')}`
   const plain = { bold: false, dim: false, struck: false }
   const orange = { ...plain, color: '#d97757' }
+  const green = { ...plain, color: '#7ad67a' }
+  const blue = { ...plain, color: '#3d97ff' }
+  const bold = { ...plain, bold: true }
+  const struck = { ...plain, struck: true }
   const yellow = { ...plain, color: 'warning', bold: true }
   const teal = { ...plain, color: 'success' }
   const dim = { ...plain, dim: true }
@@ -3158,12 +3178,15 @@ test('Q6 R6: the style of each cell of a row in progress, a done row and an open
   }
   const rowOf = (values: string[], styles: object[]) => values.map((value, at) => [value, styles[at]])
   const expected = [
-    rowOf(['●', 'Doing', 'In progress', 'agent', 'opus-5-5', 'Pi'], [yellow, yellow, yellow, plain, orange, plain]),
-    rowOf(['●', 'Doing', 'In progress', 'agent', 'kimi', 'Pi'], [yellow, yellow, yellow, plain, plain, plain]),
-    rowOf(['✔', 'Did', 'Done', 'agent', 'opus-5-5', 'Pi'], [teal, { ...teal, struck: true }, teal, dim, orange, dim]),
-    rowOf(['✔', 'Did', 'Done', 'agent', 'kimi', 'Pi'], [teal, { ...teal, struck: true }, teal, dim, dim, dim]),
-    rowOf(['□', 'Open', 'To do', 'agent', 'opus-5-5', 'Pi'], [plain, plain, plain, plain, orange, plain]),
-    rowOf(['□', 'Open', 'To do', 'agent', 'kimi', 'Pi'], [plain, plain, plain, plain, plain, plain]),
+    rowOf(['●', 'Doing', 'In progress', 'agent', 'opus-5-5', 'Claude Code'], [yellow, bold, yellow, plain, orange, orange]),
+    rowOf(['●', 'Doing', 'In progress', 'agent', 'jev-1.16', 'Pi'], [yellow, bold, yellow, plain, plain, plain]),
+    rowOf(['●', 'Doing', 'In progress', 'agent', 'kimi', 'CODEX'], [yellow, bold, yellow, plain, blue, green]),
+    rowOf(['✔', 'Did', 'Done', 'agent', 'opus-5-5', 'Claude Code'], [teal, struck, teal, dim, orange, orange]),
+    rowOf(['✔', 'Did', 'Done', 'agent', 'jev-1.16', 'Pi'], [teal, struck, teal, dim, dim, dim]),
+    rowOf(['✔', 'Did', 'Done', 'agent', 'kimi', 'CODEX'], [teal, struck, teal, dim, blue, green]),
+    rowOf(['□', 'Open', 'To do', 'agent', 'opus-5-5', 'Claude Code'], [dim, dim, dim, dim, orange, orange]),
+    rowOf(['□', 'Open', 'To do', 'agent', 'jev-1.16', 'Pi'], [dim, dim, dim, dim, dim, dim]),
+    rowOf(['□', 'Open', 'To do', 'agent', 'kimi', 'CODEX'], [dim, dim, dim, dim, blue, green]),
   ]
   const { ui } = await tableAndBand($, on, plan, 90)
   expect(boxesOf(await ui.drawn(), /^task \d+$/).map(cellsIn)).toEqual(expected)
@@ -3329,20 +3352,20 @@ test('Q7 R5, R8: the box above a dialog shows the rows of the list file with the
   await ui.unmount()
 })
 
-test('Q7 R8: one line for each agent in the band and in the plan table: only the first has the mark, the task and the status; in a done row, the agent and the harness are dim in each line', async ($, on) => {
-  const plan = '## Tasks\n- [x] Did :: a-one, a-two (opus-5-5, Pi)\n  - [ ] Wait :: b-one, b-two (kimi, Pi)\n'
+test('Q7 R8: one line for each agent in the band and in the plan table: only the first has the mark, the task and the status; in a done row and in a row to do, the agent and the harness are dim in each line', async ($, on) => {
+  const plan = '## Tasks\n- [x] Did :: a-one, a-two (opus-5-5, Pi)\n  - [ ] Wait :: b-one, b-two (jev-1.16, Pi)\n'
   const { ui, rows } = await tableAndBand($, on, plan, 70)
   const line = (task: string, status: string, agent: string, model: string) => `${task.padEnd(36)}  ${status.padEnd(11)}  ${agent}  ${model.padEnd(8)}  Pi`
   expect(rows.text).toEqual([
     line('✔ Did', 'Done', 'a-one', 'opus-5-5'), line('', '', 'a-two', 'opus-5-5'),
-    line('  □ Wait', 'To do', 'b-one', 'kimi'), line('', '', 'b-two', 'kimi'),
+    line('  □ Wait', 'To do', 'b-one', 'jev-1.16'), line('', '', 'b-two', 'jev-1.16'),
   ])
   const table = await tableOf(ui, 70)
   // The header word "Harness" makes that column wider in the table.
   expect(table.text.slice(1).map(one => one.replace(/ +/g, ' ').trim())).toEqual(rows.text.map(one => one.replace(/ +/g, ' ').trim()))
   const texts = await ui.findAll({ type: 'Text' })
   const dims = (text: string) => texts.filter(one => one.text === text).map(one => one.props.dimColor === true)
-  expect([dims('a-one'), dims('a-two'), dims('b-two'), dims('Pi')]).toEqual([[true], [true], [false], [true, true, false, false]])
+  expect([dims('a-one'), dims('a-two'), dims('b-two'), dims('jev-1.16'), dims('Pi')]).toEqual([[true], [true], [true], [true, true], [true, true, true, true]])
   expect(texts.filter(one => one.text === 'opus-5-5').map(one => one.props.color)).toEqual(['#d97757', '#d97757'])
   await ui.unmount()
 })
@@ -3356,4 +3379,85 @@ test('Q7 R8: the lines of the agents are no tasks: the counts of the name, of th
   await ui.unmount()
   expect(planTasks(`## Tasks\n${text}`)).toEqual({ tasks: 3, open: 2 })
   expect(partIn(text, 2, false).at(-1)).toBe('↓ 4 more, 1 in progress')
+})
+
+// The groups of the models with a gradient in the lines of a tree: each text with its color, for each Text with nested Texts.
+function gradientsOf(node: unknown): [string, unknown][][] {
+  if (!node || typeof node !== 'object') return []
+  const { type, props = {}, children = [] } = node as Node
+  if (type === 'Text' && props.wrap === 'truncate' && children.some(child => typeof child === 'object')) return [children.map(child => [textOf(child), (child as Node).props?.color])]
+  return children.flatMap(gradientsOf)
+}
+
+// The colors are the colors of the plan Q9, at equal steps through the stops: 0, 1/3, 2/3 and 1 for 4 groups, and 0, 1/2 and
+// 1 for 3 groups.
+const GRADIENTS: [string, [string, string][]][] = [
+  ['gemini-4-argon', [['gemi', '#4c95ff'], ['ni-', '#898ae8'], ['4-ar', '#bd7fbc'], ['gon', '#e8747d']]],
+  ['minimax-m4', [['min', '#f23a94'], ['im', '#f64c7a'], ['ax-', '#fb5e5f'], ['m4', '#ff7045']]],
+  ['muse-ember-1.1', [['muse', '#2e98ff'], ['-em', '#5b8eff'], ['ber-', '#8785ff'], ['1.1', '#b47bff']]],
+  ['Grok-4.7', [['Gr', '#ffffff'], ['ok', '#dadce0'], ['-4', '#b4b9c2'], ['.7', '#8f96a3']]],
+  ['cursor-grok-4.6-high', [['curso', '#ffffff'], ['r-gro', '#dadce0'], ['k-4.6', '#b4b9c2'], ['-high', '#8f96a3']]],
+  ['composer-2.5', [['com', '#ffffff'], ['pos', '#dadce0'], ['er-', '#b4b9c2'], ['2.5', '#8f96a3']]],
+  // The whole text is divided, with the provider.
+  ['xiaomi/mimo-v2.6-pro', [['xiaom', '#fff3e2'], ['i/mim', '#e2d3bf'], ['o-v2.', '#c5b39d'], ['6-pro', '#a8937a']]],
+  ['glm-5.4', [['gl', '#e8f4ff'], ['m-', '#c5d5e6'], ['5.', '#a2b6ce'], ['4', '#7f97b5']]],
+  // Fewer than 4 letters: one group for each letter.
+  ['glm', [['g', '#e8f4ff'], ['l', '#b4c6da'], ['m', '#7f97b5']]],
+  // A joined emoji is one letter.
+  ['模👩‍🔬/gemini-4-argon', [['模👩‍🔬/ge', '#4c95ff'], ['mini', '#898ae8'], ['-4-a', '#bd7fbc'], ['rgon', '#e8747d']]],
+]
+
+test('Q9 R1, R2: a model of a company with a gradient has 4 groups of letters, in the band and in the plan table, in each state', async ($, on) => {
+  const plan = ['## Tasks', ...GRADIENTS.map(([model], at) => `- [${' x~'[at % 3]}] t :: a (${model}, Pi)`)].join('\n')
+  const { ui } = await tableAndBand($, on, plan, 90)
+  const expected = GRADIENTS.map(([, groups]) => groups)
+  expect(boxesOf(await ui.drawn(), /^task \d+$/).flatMap(gradientsOf)).toEqual(expected)
+  // A company color is never dim.
+  const models = (await ui.findAll({ type: 'Text' })).filter(one => GRADIENTS.some(([model]) => model === one.text))
+  expect(models.map(one => [one.text, one.props.dimColor === true])).toEqual(GRADIENTS.map(([model]) => [model, false]))
+  await ui.unmount()
+  const bandUi = await $.ui.mount(band(15, 94))
+  await expand(bandUi)
+  expect(gradientsOf(await bandUi.drawn())).toEqual(expected)
+  await bandUi.unmount()
+})
+
+test('Q9 R2: a cut name with a gradient keeps the groups of the whole name, and its column keeps its width', async ($, on) => {
+  engine(on, { [`${BAND}/l.md`]: '# L\n- [ ] One :: agent (gemini-4-argon, Pi)\n- [ ] Two :: agent (jev-1.16-long-x, Pi)\n' })
+  await started($)
+  const ui = await $.ui.mount(band(15, 40))
+  expect((await frameOf(ui, 40)).slice(1, 3)).toEqual([
+    sideOf('□ One'.padEnd(16) + '  agent  gemini-4-a…', 40), sideOf('□ Two'.padEnd(16) + '  agent  jev-1.16-l…', 40),
+  ])
+  expect(gradientsOf(await ui.drawn())).toEqual([[['gemi', '#4c95ff'], ['ni-', '#898ae8'], ['4-ar', '#bd7fbc'], ['gon', '#e8747d']]])
+  await ui.unmount()
+})
+
+test('Q9 R3: only the whole name "Claude Code" or "Codex", in any case, gives a harness a color', async ($, on) => {
+  const colors: [string, string | undefined][] = [
+    ['Claude Code', '#d97757'], ['claude code', '#d97757'], ['Codex', '#7ad67a'], ['codex', '#7ad67a'],
+    ['Pi', undefined], ['Cursor', undefined], ['OpenCode', undefined], ['Grok', undefined], ['Codex 2', undefined],
+  ]
+  engine(on, { [`${BAND}/l.md`]: ['# L', ...colors.map(([harness]) => `- [ ] t :: a (gpt, ${harness})`)].join('\n') })
+  await started($)
+  const ui = await $.ui.mount(band(15, 120))
+  const props = await propsOf(ui, colors.map(([harness]) => harness))
+  expect(colors.map(([harness], at) => [harness, props[at]?.color, props[at]?.dimColor === true])).toEqual(colors.map(([harness, color]) => [harness, color, color === undefined]))
+  await ui.unmount()
+})
+
+test('Q9 R7: an added line of a task in progress is not dim, and an added line of a task to do or of a done task is', async ($, on) => {
+  const plan = '## Tasks\n- [~] Now :: a-one, a-two (jev-1.16, Pi)\n- [ ] Next :: b-one, b-two (jev-1.16, Pi)\n- [x] Past :: c-one, c-two (jev-1.16, Pi)\n'
+  const { ui } = await tableAndBand($, on, plan, 80)
+  const isDim = async (one: { findAll: Band['findAll'] }) => {
+    const texts = (await one.findAll({ type: 'Text' })).filter(text => /^(?:[abc]-(?:one|two)|jev-1\.16|Pi)$/.test(text.text))
+    return texts.map(text => [text.text, text.props.dimColor === true])
+  }
+  const expected = [['a', false], ['b', true], ['c', true]].flatMap(([name, dim]) => ['one', 'two'].flatMap(n => [[`${name}-${n}`, dim], ['jev-1.16', dim], ['Pi', dim]]))
+  expect(await isDim(ui as never)).toEqual(expected)
+  await ui.unmount()
+  const bandUi = await $.ui.mount(band(15, 84))
+  await expand(bandUi)
+  expect(await isDim(bandUi)).toEqual(expected)
+  await bandUi.unmount()
 })

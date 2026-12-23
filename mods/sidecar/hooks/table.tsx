@@ -22,12 +22,12 @@ function blankOf({ Box, Text }: Parts, count: number) {
   )
 }
 
-// The mark of a task: its indent, and its glyph in the color of the state.
-function markOf({ Text }: Parts, indent: string, glyph: string, { color, bold }: CellStyle) {
+// The mark of a task: its indent, and its glyph in the style of the state.
+function markOf({ Text }: Parts, indent: string, glyph: string, style: CellStyle) {
   return (
-    <Text key="mark" bold={bold}>
+    <Text key="mark" bold={style.bold}>
       {indent}
-      <Text color={color} bold={bold}>{glyph}</Text>{' '}
+      <Text {...style}>{glyph}</Text>{' '}
     </Text>
   )
 }
@@ -38,7 +38,9 @@ function markOf({ Text }: Parts, indent: string, glyph: string, { color, bold }:
 // The Box of the gap does not shrink: beside a long value, a narrower gap wraps, and the row gets more lines.
 export function rowCells(parts: Parts, { indent, mark, task, columns }: TableLine, widths: Widths, inner: number) {
   const { Box, Text } = parts
-  const valueOf = ({ text, style }: Cell) => <Text wrap="truncate" {...style}>{text}</Text>
+  const valueOf = ({ text, style, groups }: Cell) => (
+    <Text wrap="truncate" {...style}>{groups ? groups.map((one, at) => <Text key={`group ${at}`} color={one.color}>{one.text}</Text>) : text}</Text>
+  )
   return [
     markOf(parts, indentIn(indent, widths, inner), mark.text, mark.style),
     <Box key="text" flexGrow={1} width={0}>

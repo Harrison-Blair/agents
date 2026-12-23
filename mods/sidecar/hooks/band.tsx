@@ -126,13 +126,13 @@ async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' 
   if (more !== '') top.push(<Text key="gap more" color="subtle"> ── </Text>, <Text key="more" dimColor>{more}</Text>)
   const lines = body.map((line, at) => {
     if (line.kind === 'more') return <Text key={`line ${at}`}>{line.text}</Text>
-    const { glyph, color, bold, strikethrough } = MARKS[line.mark]
+    const { glyph, color, ...name } = MARKS[line.mark]
     return (
       <Text key={`line ${at}`}>
-        {line.indent}<Text color={color} bold={bold}>{glyph}</Text>{' '}
-        <Text color={color} bold={bold} strikethrough={strikethrough}>{line.text}</Text>
+        {line.indent}<Text color={color} bold={name.bold} dimColor={name.dimColor}>{glyph}</Text>{' '}
+        <Text bold={name.bold} strikethrough={name.strikethrough} dimColor={name.dimColor}>{line.text}</Text>
         {line.note === '' ? null : <Text color={GAP}>{'  '}</Text>}
-        {line.note === '' ? null : <Text color={color} bold={bold} strikethrough={strikethrough}>{line.note}</Text>}
+        {line.note === '' ? null : <Text bold={name.bold} strikethrough={name.strikethrough} dimColor={name.dimColor}>{line.note}</Text>}
       </Text>
     )
   })
