@@ -5,17 +5,34 @@
 import { codeLinesOf, sectionsOf } from './helpers.ts'
 
 export type Mark = 'open' | 'doing' | 'done'
-// `note` is the whole note. `agent` and `model` are the note split for the columns of the band.
-export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string }
+// `agent`, `model` and `harness` are the note split for the columns of the band. `note` is the note for the box above a
+// dialog: the note without the harness.
+export type Row = { level: number; mark: Mark; text: string; note: string; agent: string; model: string; harness: string }
 
-// The mark of each state, and the style of its row in the band and in the plan table of the pane. The whole row of a
-// task in progress is yellow and bold. The whole row of a done task is green; its text, agent, and model are struck
-// through, and its mark is not.
-export const MARKS: Record<Mark, { glyph: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }> = {
-  done: { glyph: '✔', color: 'success', bold: false, strikethrough: true },
-  doing: { glyph: '●', color: 'warning', bold: true, strikethrough: false },
-  open: { glyph: '□', bold: false, strikethrough: false },
+// The mark of each state, its text in the column Status, and its style. In the band and in the plan table of the pane,
+// only the mark, the task, and the status have the color of the state, and only the name of a done task is struck through.
+// In the box above a dialog, the whole row has the style, and only the mark is not struck through.
+export const MARKS: Record<Mark, { glyph: string; status: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }> = {
+  done: { glyph: '✔', status: 'Done', color: 'success', bold: false, strikethrough: true },
+  doing: { glyph: '●', status: 'In progress', color: 'warning', bold: true, strikethrough: false },
+  open: { glyph: '□', status: 'To do', bold: false, strikethrough: false },
 }
+
+// A color of the theme, or a hex color.
+export type Color = 'success' | 'warning' | `#${string}`
+
+// The color of each model family, for a dark background. The start of the name after the last "/" gives the family. A
+// model of no family has the text color.
+const FAMILIES: [RegExp, Color][] = [
+  [/^(?:claude|opus|sonnet|haiku|fable)/i, '#d97757'],
+  [/^deepseek/i, '#5c9dff'],
+  [/^gpt/i, '#7ad67a'],
+]
+function modelColorOf(model: string) {
+  const name = model.slice(model.lastIndexOf('/') + 1)
+  return FAMILIES.find(([start]) => start.test(name))?.[1]
+}
+
 export type List = { path: string; file: string; name: string; rows: Row[] }
 
 // A task line: 2 spaces for each level, then `- [M] text`. M is a space, x, X, or ~.
@@ -29,8 +46,8 @@ const LIST_FILE = /^[^.].*\.md$/is
 const NOTE = ' :: '
 // The longest name in the top line, in characters.
 const NAME_CHARACTERS = 24
-// A note that ends with a group "(model)": the text before the last group is the agent.
-const MODEL = /^(.*)\(([^()]*)\)$/s
+// A note that ends with a group "(model, harness)" or "(model)": the text before the last group is the agent.
+const GROUP = /^(.*)\(([^()]*)\)$/s
 // The line of a list file that names a plan: "plan: " in any case, then an absolute path that ends with .md.
 const PLAN_LINE = /^plan: (.+)$/i
 const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/])/
@@ -53,13 +70,15 @@ function linesOf(text: string) {
   return text.replace(/^\uFEFF/, '').split(/\r?\n/)
 }
 
-// The agent and the model of a note. A note that ends with a group "(model)" with text in it gives the text before
-// the last group as the agent. Each other note is the agent.
+// The agent, the model and the harness of a note, and the note without the harness. A note that ends with a group with
+// text in it gives the text before the last group as the agent. The text after the last comma of the group is the
+// harness, and the text before it is the model. Each other note is the agent.
 function splitNote(note: string) {
-  const group = MODEL.exec(note)
-  const model = group?.[2]?.trim() ?? ''
-  if (!group || model === '') return { agent: note, model: '' }
-  return { agent: (group[1] as string).trim(), model }
+  const [, before, group] = (GROUP.exec(note) ?? ['', '', '']) as [string, string, string]
+  if (group.trim() === '') return { note, agent: note, model: '', harness: '' }
+  const comma = group.lastIndexOf(',')
+  const model = comma < 0 ? group : group.slice(0, comma)
+  return { note: `${before}(${model})`, agent: before.trim(), model: model.trim(), harness: comma < 0 ? '' : group.slice(comma + 1).trim() }
 }
 
 // The row of a task line, or undefined for each other line. A line whose text is blank after the note split and the
@@ -76,7 +95,6 @@ function rowOf(line: string): Row | undefined {
     level: indent.length / 2,
     mark: box === ' ' ? 'open' : box === '~' ? 'doing' : 'done',
     text,
-    note,
     ...splitNote(note),
   }
 }
@@ -164,19 +182,45 @@ export function planTasks(text: string) {
   return { tasks: rows.length, open: rows.filter(row => row.mark !== 'done').length }
 }
 
-// The widths in cells of the agent column and of the model column of the band, from each row that is not hidden, also
-// the rows outside the part that the band shows. `inner` is the width between the borders. The two columns and the
-// 1 cell between them use at most half of it.
+// The columns after the task: the status, the agent, the model, and the harness. A width of 0 is a column that does not show.
+export type Widths = [status: number, agent: number, model: number, harness: number]
+// The blank cells before each of these columns.
+export const COLUMN_GAP = 2
+// The status and the harness show only while the task column, with its mark, keeps this count of cells.
+const TASK_CELLS = 24
+
+// The widths in cells of the columns after the task, from each row that is not hidden, also the rows outside the part that
+// the band shows. `inner` is the width between the borders. The agent, the model and the gap between them use at most half
+// of it.
 // The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
-// The model column gets the rest. A list with no model has no model column and no cell between the columns.
-export function columnsOf(rows: Row[], inner: number) {
+// The model column gets the rest. A list with no agent, no model or no harness does not have that column.
+// In a narrow view, the harness goes first, then the status. With `hasHeader`, a column is as wide as its header word,
+// and the agent leaves the cells of the word "Model" when the cap holds both words.
+export function columnsOf(rows: Row[], inner: number, hasHeader = false): Widths {
   const cap = Math.floor(inner / 2)
-  const longest = (values: string[]) => Math.max(0, ...values.map(cellsOf))
-  const agents = longest(rows.map(row => row.agent))
-  const models = longest(rows.map(row => row.model))
-  const agent = Math.min(agents, Math.max(Math.floor(cap / 2), cap - (models > 0 ? models + 1 : 0)))
-  const model = models > 0 ? Math.min(models, Math.max(0, cap - agent - 1)) : 0
-  return { agent, model }
+  const longest = (values: string[], header: string) => {
+    const cells = Math.max(0, ...values.map(cellsOf))
+    return cells > 0 && hasHeader ? Math.max(cells, cellsOf(header)) : cells
+  }
+  const taken = (width: number) => (width > 0 ? width + COLUMN_GAP : 0)
+  const agents = longest(rows.map(row => row.agent), HEADER.agent)
+  const models = longest(rows.map(row => row.model), HEADER.model)
+  const harness = longest(rows.map(row => row.harness), HEADER.harness)
+  const word = cellsOf(HEADER.model)
+  const holdsWords = hasHeader && cap >= cellsOf(HEADER.agent) + COLUMN_GAP + word
+  const share = holdsWords ? Math.min(Math.floor(cap / 2), cap - COLUMN_GAP - word) : Math.floor(cap / 2)
+  const agent = Math.min(agents, Math.max(share, cap - taken(models)))
+  const model = Math.min(models, Math.max(0, cap - (agents > 0 ? agent + COLUMN_GAP : 0)))
+  const status = cellsOf(MARKS.doing.status)
+  const task = inner - taken(agent) - taken(model) - taken(status)
+  return [task >= TASK_CELLS ? status : 0, agent, model, task - taken(harness) >= TASK_CELLS ? harness : 0]
+}
+
+// The indent of a row in a view of `inner` cells: at most the cells that the task column has beside the mark and its space.
+// So a deep row in a narrow view does not move the columns after the task.
+export function indentIn(indent: string, widths: Widths, inner: number) {
+  const task = widths.reduce((rest, width) => rest - (width > 0 ? width + COLUMN_GAP : 0), inner)
+  return indent.slice(0, Math.max(0, task - 2))
 }
 
 // The lists in the sequence of their file names, by character code.
@@ -465,27 +509,46 @@ export function topCellsOf(names: string[], plain: number, index: number, column
   return cells
 }
 
-// A line of the plan table and of a task list in the band: the indent and the mark of the task, the task, the agent and
-// the model, and the style of the mark and of the values.
-export type TableLine = {
-  indent: string
-  glyph: string
-  style: { color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean }
-  values: [string, string, string]
-}
+// A line of the plan table and of a task list in the band: the indent, the mark and the task, then the cells of the columns
+// of `Widths`. Each cell has its own style.
+export type CellStyle = { color?: Color; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
+export type Cell = { text: string; style: CellStyle }
+export type TableLine = { indent: string; mark: Cell; task: Cell; columns: [status: Cell, agent: Cell, model: Cell, harness: Cell] }
 
+// The mark, the task and the status have the color of the state. The model has the color of its family. The other cells
+// have the text color, and are dim in a done row.
 export function taskLineOf(row: Row): TableLine {
-  const { glyph, color, bold, strikethrough } = MARKS[row.mark]
-  return { indent: '  '.repeat(row.level), glyph, style: { color, bold, strikethrough }, values: [row.text, row.agent, row.model] }
+  const { glyph, status, color, bold, strikethrough } = MARKS[row.mark]
+  const state = { color, bold }
+  const other = { dimColor: row.mark === 'done' }
+  const family = modelColorOf(row.model)
+  return {
+    indent: '  '.repeat(row.level),
+    mark: { text: glyph, style: state },
+    task: { text: row.text, style: { ...state, strikethrough } },
+    columns: [
+      { text: status, style: state },
+      { text: row.agent, style: other },
+      { text: row.model, style: family ? { color: family } : other },
+      { text: row.harness, style: other },
+    ],
+  }
 }
 
-// The header of the plan table. It is dim.
-export const TABLE_HEADER: [string, string, string] = ['Task', 'Agent', 'Model']
+// The header of the plan table. It is dim. The band has no header.
+const HEADER = { task: 'Task', status: 'Status', agent: 'Agent', model: 'Model', harness: 'Harness' }
+const headerCell = (text: string): Cell => ({ text, style: { dimColor: true } })
+const HEADER_LINE: TableLine = {
+  indent: '',
+  mark: { text: ' ', style: {} },
+  task: headerCell(HEADER.task),
+  columns: [headerCell(HEADER.status), headerCell(HEADER.agent), headerCell(HEADER.model), headerCell(HEADER.harness)],
+}
 
-// The plan table of `width` columns: the widths of the agent and model columns from all rows, with the cap of the band
-// (`columnsOf`), and one line for each task line.
+// The plan table of `width` columns: the widths of the columns from the header and all rows, with the rules of the band
+// (`columnsOf`), the header line, and one line for each task line.
 export function planTableOf(rows: Row[], width: number) {
-  return { widths: columnsOf(rows, width), lines: rows.map(taskLineOf) }
+  return { widths: columnsOf(rows, width, true), header: HEADER_LINE, lines: rows.map(taskLineOf) }
 }
 
 // The lines of the command /band. Only the person sees them. Claude Code puts "sidecar: " before each line.
