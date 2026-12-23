@@ -268,7 +268,8 @@ test('Both views show status, agent and model columns sized to the rows in that 
     sideOf('□ Review the mod'.padEnd(45) + '  To do', 86),
     bottomOf(86),
   ])
-  // The marks have the colors of the theme. A done row is green and struck through, a row in progress is yellow and bold.
+  // The marks have the colors of the theme. The text of a done task is green and struck through, the text of a task in
+  // progress is yellow and bold.
   const texts = await ui.findAll({ type: 'Text' })
   expect(texts.filter(one => one.text === '✔').map(one => one.props.color)).toEqual(['success', 'success', 'success'])
   expect(texts.filter(one => one.text === '●').map(one => one.props.color)).toEqual(['warning', 'warning'])
@@ -1787,7 +1788,7 @@ test('T1 R3: an open row stays plain', async ($, on) => {
   await ui.unmount()
 })
 
-test('T1 C3: the frame above each dialog has the styles of the band and its layout of today: text, two spaces, note', async ($, on) => {
+test('T1 C3: the frame above each dialog has its own styles, where the whole row has the color of the state, and its layout of today: text, two spaces, note', async ($, on) => {
   engine(on, { [`${BAND}/list.md`]: STYLES })
   await started($)
   for (const dialog of DIALOGS) {
@@ -3329,4 +3330,27 @@ test('Q6 R6: the style of each cell of a row in progress, a done row and an open
   await expand(bandUi)
   expect((((await bandUi.drawn()) as Node).children ?? []).slice(1, -1).map(cellsIn)).toEqual(expected)
   await bandUi.unmount()
+})
+
+test('Q6 R4: a plan table of 24 or 25 cells, where half of the view holds "Agent" and "Model", cuts neither word; below 24 cells the model gives its cells first', async ($, on) => {
+  const plan = '## Tasks\n- [~] Build :: builder (opus-5-5, Pi)\n  - [ ] Review :: reviewer (gpt-6, Codex)\n'
+  const { ui: first, seen } = await tableAndBand($, on, plan, 24)
+  await first.unmount()
+  for (const [width, lines] of [
+    [25, ['  Task       Agent  Model', '● Build      buil…  opus…', '  □ Review   revi…  gpt-6']],
+    [24, ['  Task      Agent  Model', '● Build     buil…  opus…', '  □ Review  revi…  gpt-6']],
+    [23, ['  Task      Agent  Mod…', '● Build     buil…  opu…', '  □ Review  revi…  gpt…']],
+  ] as const) {
+    const { ui } = await drawPlan($, seen, plan, width)
+    expect([width, (await tableOf(ui, width)).text]).toEqual([width, lines])
+    await ui.unmount()
+  }
+})
+
+test('Q6 R3: in a list with no agent, the model takes half of the view, with no gap for an agent column', async ($, on) => {
+  const { ui, rows } = await tableAndBand($, on, '## Tasks\n- [~] Build :: (claude-opus-5-6)\n- [ ] Check :: (claude-opus-5-5)\n', 32)
+  const lines = ['● Build          claude-opus-5-6', '□ Check          claude-opus-5-5']
+  expect(rows.text).toEqual(lines)
+  expect((await tableOf(ui, 32)).text).toEqual(['  Task           Model          ', ...lines])
+  await ui.unmount()
 })

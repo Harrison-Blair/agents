@@ -194,7 +194,8 @@ const TASK_CELLS = 30
 // of it.
 // The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
 // The model column gets the rest. A list with no agent, no model or no harness does not have that column.
-// In a narrow view, the harness goes first, then the status. With `hasHeader`, a column is as wide as its header word.
+// In a narrow view, the harness goes first, then the status. With `hasHeader`, a column is as wide as its header word,
+// and the agent leaves the cells of the word "Model" when the cap holds both words.
 export function columnsOf(rows: Row[], inner: number, hasHeader = false): Widths {
   const cap = Math.floor(inner / 2)
   const longest = (values: string[], header: string) => {
@@ -205,8 +206,11 @@ export function columnsOf(rows: Row[], inner: number, hasHeader = false): Widths
   const agents = longest(rows.map(row => row.agent), HEADER.agent)
   const models = longest(rows.map(row => row.model), HEADER.model)
   const harness = longest(rows.map(row => row.harness), HEADER.harness)
-  const agent = Math.min(agents, Math.max(Math.floor(cap / 2), cap - taken(models)))
-  const model = Math.min(models, Math.max(0, cap - agent - COLUMN_GAP))
+  const word = cellsOf(HEADER.model)
+  const holdsWords = hasHeader && cap >= cellsOf(HEADER.agent) + COLUMN_GAP + word
+  const share = holdsWords ? Math.min(Math.floor(cap / 2), cap - COLUMN_GAP - word) : Math.floor(cap / 2)
+  const agent = Math.min(agents, Math.max(share, cap - taken(models)))
+  const model = Math.min(models, Math.max(0, cap - (agents > 0 ? agent + COLUMN_GAP : 0)))
   const status = cellsOf(MARKS.doing.status)
   const task = inner - taken(agent) - taken(model) - taken(status)
   return [task >= TASK_CELLS ? status : 0, agent, model, task - taken(harness) >= TASK_CELLS ? harness : 0]

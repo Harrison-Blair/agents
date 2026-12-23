@@ -3605,3 +3605,21 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
     }
   }
 });
+
+test("Q6 R3, R4: a narrow plan table cuts neither Agent nor Model when half of the view holds them; a list with no agent keeps no gap for one", async () => {
+  const agents = "## Tasks\n- [~] Build :: builder (opus-5-5, Pi)\n  - [ ] Review :: reviewer (gpt-6, Codex)\n";
+  const models = "- [~] Build :: (claude-opus-5-6)\n- [ ] Check :: (claude-opus-5-5)\n";
+  piFiles = { "/d/agents.md": agents, "/d/models.md": `## Tasks\n${models}` };
+  const tableOf = async (columns: number, path: string) => {
+    const band = await start({ columns });
+    await band.call("sidecar_show", { path, title: "Plan: Narrow" });
+    const lines = band.lines().map((line) => line.trimEnd());
+    const at = lines.findIndex((line) => line.startsWith("   Task"));
+    return lines.slice(at, at + 3);
+  };
+  // A document has 1 empty column on each side: 26 columns give a table of 24.
+  assert.deepEqual(await tableOf(26, "/d/agents.md"), ["   Task      Agent  Model", " ● Build     buil…  opus…", "   □ Review  revi…  gpt-6"]);
+  assert.deepEqual(await tableOf(34, "/d/models.md"), ["   Task           Model", " ● Build          claude-opus-5-6", " □ Check          claude-opus-5-5"]);
+  const band = await start({ files: { "m.md": `# M\n${models}` }, columns: 36 });
+  assert.deepEqual(band.lines().slice(1, -1), ["│ ● Build          claude-opus-5-6 │", "│ □ Check          claude-opus-5-5 │"]);
+});
