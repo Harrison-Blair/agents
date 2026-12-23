@@ -191,6 +191,16 @@ function lay(node: unknown, width: number, isCut = false): string {
   // A Box that grows starts at its width, or at the width of its text when it has no width. That start can push the row.
   const basis = grows.reduce((sum: number, child) => sum + naturalOf(child), 0)
   if (fixed + basis > inner && !cut) throw new Error(`a Box that grows starts at ${basis} columns and pushes its row of ${inner} columns`)
+  // Beside a long Text with wrap="truncate", the terminal shrinks each other Text also, in proportion to its width. That
+  // Text then wraps, and the row gets more lines. Only a Box with flexShrink 0 keeps its width.
+  const shrinks = kids.filter(child => (child as Node).props?.flexShrink !== 0)
+  const over = kids.reduce((sum: number, child) => sum + naturalOf(child), 0) - inner
+  const natural = shrinks.reduce((sum: number, child) => sum + naturalOf(child), 0)
+  for (const child of shrinks) {
+    const size = naturalOf(child)
+    if (over <= 0 || cut || isShort(child) || (child as Node).type === 'Box' || Math.round(size * (1 - over / natural)) >= size) continue
+    throw new Error(`the text "${textOf(child)}" shrinks beside a long text and wraps`)
+  }
   let out = ' '.repeat(padding)
   for (const child of kids) out += lay(child, grows.includes(child) ? Math.floor((inner - fixed) / grows.length) : widthOf(child), cut)
   return fit(out, width, '')

@@ -35,6 +35,7 @@ function markOf({ Text }: Parts, indent: string, glyph: string, { color, bold }:
 // The cells of a row in columns after the mark: the task, then the columns of `widths`. Each column starts at the same
 // cell in each row, after `COLUMN_GAP` blank cells. A column of 0 cells does not show. A value that is too long ends
 // with …. The style of a cell is only on its value, not on the blank cells. `inner` is the width of the row.
+// The Box of the gap does not shrink: beside a long value, a narrower gap wraps, and the row gets more lines.
 export function rowCells(parts: Parts, { indent, mark, task, columns }: TableLine, widths: Widths, inner: number) {
   const { Box, Text } = parts
   const valueOf = ({ text, style }: Cell) => <Text wrap="truncate" {...style}>{text}</Text>
@@ -48,7 +49,9 @@ export function rowCells(parts: Parts, { indent, mark, task, columns }: TableLin
       const width = widths[at] as number
       return width === 0 ? null : (
         <Box key={`column ${at}`} flexShrink={0} width={width + COLUMN_GAP}>
-          <Text color={GAP}>{' '.repeat(COLUMN_GAP)}</Text>
+          <Box flexShrink={0}>
+            <Text color={GAP}>{' '.repeat(COLUMN_GAP)}</Text>
+          </Box>
           {valueOf(cell)}
           {blankOf(parts, width)}
         </Box>
