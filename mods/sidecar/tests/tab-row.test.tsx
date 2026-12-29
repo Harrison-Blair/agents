@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { openDocked } from '../hooks/actions'
 import { register } from '../hooks/register.tsx'
+import Tabs from '../hooks/tabs.tsx'
 import { FOLDER, PLAN, NOTES, pane, show, engine, linesOf, labelsOf, rowOf, tabsOf, pressAt, press, closeTab, START, THIRD, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, fourTabs, titleX, partsOf, docsOf } from './helpers'
 import type { Mount } from './helpers'
 
@@ -748,4 +749,13 @@ test('the pointer over a tab of the second line lights its title, and over the s
     expect([x, y, await lit()]).toEqual([x, y, titles])
   }
   await ui.unmount()
+})
+
+// After /reload-plugins, Claude Code first draws the new module with the props of the old drawing. A throw there takes the
+// tab row away until the pane closes.
+test('Q4 R1: with the props of the version before the lines, the module draws an empty box', () => {
+  const before = { tabs: [{ path: PLAN, title: 'Plan' }], first: 0, count: 1, room: 20, columns: 57, view: PLAN, mark: '', drags: 0 }
+  const elements = { Box: 'Box', Text: 'Text' }
+  const drawn = Tabs(before as never, { elements, onPointer: () => undefined } as never) as unknown as { type: string; children?: unknown[] }
+  expect([drawn.type, drawn.children ?? []]).toEqual(['Box', []])
 })

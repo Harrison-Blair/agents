@@ -106,6 +106,8 @@ function cellOf({ Box, Text }: ClientElements, props: Props, cell: Cell, hover: 
 // post. The numbers go on from the number of the hook, also in a new instance of the module.
 const Tabs: ClientModule<Props, State> = (props, surface) => {
   const { Box, Text } = surface.elements
+  // After /reload-plugins, the first draw has the props of the version before, which had no `lines`. The next draw has them.
+  if (!props.lines) return <Box />
   listen(surface, props)
   const { hover } = surface.state ?? {}
   const at = hover && partAt(props, hover.x, hover.y)

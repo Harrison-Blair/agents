@@ -152,6 +152,8 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `table.tsx`: the row of the plan table: the mark, the task, the status, the agent, the model, and the harness.
   It imports only types from `claude-code`. It also imports `./list`. `pane.tsx` draws its rows with it.
 - `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
+  After `/reload-plugins`, Claude Code first draws a new surface module with the props of the old drawing. If the module throws, it does not draw again until the pane closes.
+  When you change the props of a surface module, let the module draw nothing for the old props. Add a test with the old props.
 
 A module imports only the modules that are before it in this sequence:
 `helpers.ts`, `list.ts`, `replies.ts`, `state.ts`, `store.ts`, `actions.ts`, `focus.ts`, `tool.ts` or `pane.tsx`, `register.tsx`.
