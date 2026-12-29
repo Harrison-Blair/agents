@@ -52,6 +52,12 @@ async function partBoxes(ui: Mount) {
   return ((await partsOf(ui)).document?.children?.[0]?.children ?? []) as Drawn[]
 }
 
+// The note of a pane that is not on the screen or that is closed, and the note of the line of the band that names an unread
+// document.
+const NOT_SHOWN = 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'
+const CLOSED = 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'
+const NEW_TO_READ = 'The band above the prompt has the line "New to read: Guide".'
+
 test('R22, R25, C28: heading "Checks" puts the heading "## Checks" at the first row of the view', async ($, on) => {
   const { ui, shown } = await guide($, on, { heading: 'Checks' })
   expect(shown.result).toBe('The display area shows "Guide" at the heading "Checks".')
@@ -76,7 +82,7 @@ test('R22, R24, C29, C31, C32, C33, C35: a text that is no heading of the docume
   }
   expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Nope' })).deny).toBe(`sidecar: the document has no heading "Nope". Give \`heading\` as the text of a heading, with no \`#\` marks and no spaces at its ends. The headings of the document: ${NAMES}.`)
   // Nothing changed: the title, the opens, and the view.
-  expect([(await tabsCall($, { action: 'list' })).result?.split('\n')[1], seen.opens.length, await topOf(ui)]).toEqual([`1. "Guide", ${NOTES} (in view)`, opens, 0])
+  expect([(await tabsCall($, { action: 'list' })).result?.split('\n')[1], seen.opens.length, await topOf(ui)]).toEqual([`1. "Guide", ${NOTES} (in view, unread)`, opens, 0])
   // C35: a line with 3 spaces before ### is a heading.
   expect((await showAt($, NOTES, 'Guide', { heading: 'Three' })).result).toBe('The display area shows "Guide" at the heading "Three".')
   await ui.unmount()
@@ -225,7 +231,7 @@ test('R28: a document that fits names each heading with no cut; with no measure 
   expect(await screen()).toBe('On the screen: "A", "B".')
   // The pane is closed: no part of the document is on the screen.
   await tabsCall($, { action: 'close_pane' })
-  expect(await screen()).toBe(`1. "Doc", ${FITS}`)
+  expect(await screen()).toBe(`1. "Doc", ${FITS} (unread)`)
   await ui.unmount()
 })
 
@@ -234,7 +240,7 @@ test('R26, C39, R3: a place by view while the pane is closed says that the pane 
   await $.session.start(START)
   await show($, NOTES, 'Guide')
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Notes' })).result).toBe(`The tab ${NOTES} is the tab that the pane shows at the heading "Notes". The pane is closed. The action \`open_pane\` asks Claude Code to open it, and its reply says what to tell the person.`)
+  expect((await tabsCall($, { action: 'view', path: NOTES, heading: 'Notes' })).result).toBe(`The tab ${NOTES} is the tab that the pane shows at the heading "Notes". ${CLOSED} ${NEW_TO_READ}`)
   await tabsCall($, { action: 'open_pane' })
   const ui = await $.ui.mount(pane(60))
   // The first draw has no measure: the view stays at the top.
@@ -244,13 +250,13 @@ test('R26, C39, R3: a place by view while the pane is closed says that the pane 
   await ui.unmount()
 })
 
-test('R26, C39, R6: a place while Claude Code moved the pane above the prompt says that the band shows it; the view starts at the target when the pane is docked again', async ($, on) => {
+test('R26, C39, R6: a place while Claude Code moved the pane above the prompt says that the pane is not on the screen; the view starts at the target when the pane is docked again', async ($, on) => {
   engine(on, { [NOTES]: GUIDE })
   await $.session.start(START)
   await show($, NOTES, 'Guide')
   const above = await $.ui.mount({ ...pane(60), props: { ...pane(60).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as never)
   await above.drawn()
-  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe('The band above the prompt shows "Guide" at the heading "Checks".')
+  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe(`"Guide" is the tab that the display area shows at the heading "Checks". ${NOT_SHOWN} ${NEW_TO_READ}`)
   await above.unmount()
   const ui = await $.ui.mount(pane(60))
   await measure(ui, [10, 10, 10, 10, 10, 10], GAPS)
@@ -258,10 +264,10 @@ test('R26, C39, R6: a place while Claude Code moved the pane above the prompt sa
   await ui.unmount()
 })
 
-test('R26, C39, R1: a show with a place on a terminal with no room for the pane says that the band shows it at the heading', async ($, on) => {
+test('R26, C39, R1: a show with a place on a terminal with no room for the pane says that the pane is not on the screen, and names the line of the band', async ($, on) => {
   engine(on, { [NOTES]: GUIDE }, false)
   await $.session.start(START)
-  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe('The band above the prompt shows "Guide" at the heading "Checks".')
+  expect((await showAt($, NOTES, 'Guide', { heading: 'Checks' })).result).toBe(`"Guide" is the tab that the display area shows at the heading "Checks". ${NOT_SHOWN} ${NEW_TO_READ}`)
 })
 
 test('R26, C40: a drawing that arrives late above the target moves the view to the target after the new measure', async ($, on) => {
@@ -346,7 +352,7 @@ test('review 4-5: a text that a restore reads ends the target: an undo of the ch
 })
 
 for (const isClosed of [false, true]) {
-  test(`review 4-6: a heading that the file loses between the check and the read of view gives the place error${isClosed ? ', and with the pane closed no tab in view' : ''}`, async ($, on) => {
+  test(`review 4-6: a heading that the file loses between the check and the read of view gives the place error${isClosed ? ', and with the pane closed the note of the pane' : ''}`, async ($, on) => {
     const old = `${FOLDER}/old.md`
     const files: Record<string, string> = { [NOTES]: GUIDE, [old]: 'Old.' }
     const seen = engine(on, files)
@@ -360,7 +366,7 @@ for (const isClosed of [false, true]) {
     if (isClosed) await tabsCall($, { action: 'close_pane' })
     reads = 0
     const viewed = await tabsCall($, { action: 'view', path: NOTES, heading: 'Checks' })
-    expect([viewed.result, viewed.deny?.endsWith(`The file changed during the call.${isClosed ? '' : ` The tab ${NOTES} is in view.`}`), viewed.deny?.includes('Checks')]).toEqual([undefined, true, true])
+    expect([viewed.result, viewed.deny?.endsWith(`The file changed during the call.${isClosed ? ` The tab ${NOTES} is the tab that the pane shows. ${CLOSED} ${NEW_TO_READ}` : ` The tab ${NOTES} is in view.`}`), viewed.deny?.includes('Checks')]).toEqual([undefined, true, true])
   })
 }
 
@@ -549,7 +555,6 @@ test('R16, review 3-1: the description of tabs names the place of view, and the 
   const seen = engine(on, {})
   await $.session.start({ cwd: '/home/u/app', surface: 'terminal', isInteractive: false } as never)
   const text = String((seen.tools.tabs as { description: string }).description)
-  expect(text).toContain('- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line.')
-  expect(text).toContain('and what the person sees of the pane or the band. While the pane shows the documents, also the headings on the screen.')
-  expect(text).toContain('In the band, `list` gives no headings: give a heading of the file.')
+  expect(text).toContain('- `view`, `path`, and as an option one place, `heading` or `line`: show the document of the tab and make it unread. With a place, the view starts at that heading, or at the heading of the section that has the line.')
+  expect(text).toContain('and what the person sees of the pane. While the pane shows the documents, also the headings on the screen.')
 })

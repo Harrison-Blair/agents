@@ -2,7 +2,7 @@
 // and the text of each reply and notice. It imports only the library module helpers.ts, so code of another harness and
 // the Node tests can use it. The caller gives the state (the tabs, the text of a document, the state of the band or of
 // the pane).
-import { documentFactsOf, type Place } from './helpers.ts'
+import { documentFactsOf, type Place, type ReadTab, type Replaced } from './helpers.ts'
 
 // A drawing shows the first 100,000 characters of its text.
 export const MAX_CHARACTERS = 100_000
@@ -13,78 +13,17 @@ export type HarnessFacts = {
   // The display area of the documents, and what the tool `tabs` controls.
   area: string
   controls: string
-  // The sentences of the tabs, of `list`, of `close` and of `view` that are true only in that harness. Each starts with
+  // The sentences of the tabs, of `list` and of `close` that are true only in that harness. Each starts with
   // a space.
   plus: string
   listScreen: string
   lastClose: string
-  viewHeading: string
   // The lines of the pane actions.
   pane: string[]
 }
 
-export const CLAUDE_FACTS: HarnessFacts = {
-  area: 'the pane beside the chat, or the band above the prompt when the pane has no room',
-  controls: 'the tabs and the pane',
-  plus: ' The "+" tab opens the list of closed documents: it is not a tab of this tool.',
-  listScreen: ' While the pane shows the documents, also the headings on the screen.',
-  lastClose: ' The close of the last tab closes the pane.',
-  viewHeading: ' In the band, `list` gives no headings: give a heading of the file.',
-  pane: [
-    '`move` and `view` do not open a closed pane.',
-    '- `open_pane`: open the pane. When only the person can bring it on the screen, the reply says what to tell the person.',
-    '- `close_pane`: close the pane. The tabs stay.',
-  ],
-}
-
-// In Pi, the pane beside the chat shows the documents in fullscreen mode from 110 columns. Else the band above the prompt
-// shows them, and the full window of /sidecar shows them while it is open. Pi measures the pane, the band and the full
-// window.
-export const PI_FACTS: HarnessFacts = {
-  area: 'the pane beside the chat in fullscreen mode from 110 columns, else the band above the prompt, or the full window of `/sidecar` while it is open',
-  controls: 'the tabs, the pane and the full window',
-  plus: ' The "+" name of the pane and of the full window opens the list of closed documents: it is not a tab of this tool.',
-  listScreen: ' After a draw, also the headings on the screen.',
-  lastClose: ' The close of the last tab closes the pane.',
-  viewHeading: '',
-  pane: [
-    '`move` and `view` do not open a closed pane.',
-    '- `open_pane`: open the pane beside the chat in fullscreen mode from 110 columns, else the full window of `/sidecar`. They show the tabs and the list of closed documents.',
-    '- `close_pane`: close the pane or the full window. After a close of the full window, the band above the prompt shows the documents. The tabs stay.',
-  ],
-}
-
-// The description of the tool `show` says what the tool does, and gives the document folder of the project and the
-// inputs. The skill `pane` gives the procedure and the rules of the tabs. The skill `tasks` gives the form of a task
-// list. `skill` is the name of the skill `pane` in the harness.
-export function showDescription(folder: string, skill: string, facts: HarnessFacts = CLAUDE_FACTS) {
-  return [
-    `Show a Markdown file in a tab of the Sidecar display area: ${facts.area}. A Mermaid block in the file shows as a diagram.`,
-    `Put a new document in ${folder}. To show a Markdown file that exists, use its path.`,
-    'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
-    `Before your first call of this tool, load the skill \`${skill}\` and follow it.`,
-  ].join('\n')
-}
-
 export const ONE_LINE = 'give `title` as one line of text, with no line break, tab character, or other control character.'
 
-// The tool `tabs`. The search of the tools reads the start of the description: it starts with the words of the requests.
-export function tabsDescription(facts: HarnessFacts) {
-  return [
-    `Tab, close, rename, order, pane: control ${facts.controls} of the Sidecar display area. One change for each call.`,
-    `A tab is named by the \`path\` of its file, as \`show\` was given it.${facts.plus}`,
-    'Actions and their fields:',
-    `- \`list\`: the open tabs in the order of the row, with path and title, the tab in view, and what the person sees of the pane or the band.${facts.listScreen}`,
-    `- \`close\`, \`path\`: close the tab. The file stays on disk.${facts.lastClose}`,
-    '- `rename`, `path`, `title`: give the tab a new title. The list of closed documents shows it too.',
-    '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
-    `- \`view\`, \`path\`, and as an option one place, \`heading\` or \`line\`: show the document of the tab. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as \`list\` or the error gives it.${facts.viewHeading}`,
-    ...facts.pane,
-    'To open a document as a new tab, use the tool `show`.',
-  ].join('\n')
-}
-
-export const TABS_DESCRIPTION = tabsDescription(CLAUDE_FACTS)
 // Claude finds the tool `tabs` with the tool search, which reads the start of the description and the hint.
 export const TABS_SEARCH_HINT = 'tab close rename order move pane sidecar'
 
@@ -105,13 +44,15 @@ export const ACTIONS: Record<string, { fields: string[]; hasPlace?: true }> = {
 const HEADING_FIELD = { type: 'string', description: 'A place: the text of a heading of the file, with no # marks. Do not give it with `line`.' }
 const LINE_FIELD = { type: 'integer', description: 'A place: a line number of the file, from 1. Do not give it with `heading`.' }
 
-export const SHOW_SCHEMA = {
+// The input of `show`.
+export const SHOW_INPUT_SCHEMA = {
   type: 'object',
   properties: {
     path: { type: 'string', description: 'The absolute path of a .md file.' },
     title: { type: 'string', description: 'A short name for the tab of the document.' },
     heading: HEADING_FIELD,
     line: LINE_FIELD,
+    replaces: { type: 'string', description: 'The absolute path of the version before this document. Only for a new version in a new file.' },
   },
   required: ['path', 'title'],
 }
@@ -170,15 +111,6 @@ function placeErrorOf(input: { heading?: unknown; line?: unknown }, documentOf: 
 export function placeWords(place: { heading?: string } | undefined) {
   if (!place) return ''
   return place.heading === undefined ? ' at the top of the document' : ` at the heading ${JSON.stringify(place.heading)}`
-}
-
-// The reason that `show` refuses a call before it reads the file, or '' when it reads the file. `isOneLine` and
-// `isDocument` are the checks of the title and of the path.
-export function showInputError(path: unknown, title: unknown, isOneLine: (title: string) => boolean, isDocument: (path: string) => boolean) {
-  if (typeof path !== 'string' || typeof title !== 'string' || title === '') return toolError('give `path` and `title` as text.')
-  if (!isOneLine(title)) return toolError(ONE_LINE)
-  if (!isDocument(path)) return toolError(`${path} is not the absolute path of a .md file.`)
-  return ''
 }
 
 // The reason that `show` refuses the text of the file `path`, or '' when it shows the file. `text` is undefined when the
@@ -255,23 +187,6 @@ export async function tabsError(
   return tabsRestError(input, tabs, isOneLine, () => place)
 }
 
-// The state of the band above the prompt: whether a person sees the session, whether /band hid the band, whether the
-// person collapsed it, whether a survey holds it, whether it had no room for one line of a document at its last draw, and
-// whether a task list is in view in it.
-export type BandState = { isInteractive: boolean; isHidden: boolean; isCollapsed: boolean; hasSurvey: boolean; isTooShort: boolean; isListInView: boolean }
-
-// The state of the band as the person sees it, for each reply that speaks about a document in the band: '' when the band
-// shows the document in view, else what is true and what to tell the person.
-export function bandNote(band: BandState) {
-  if (!band.isInteractive) return 'No person sees this session: it has no screen.'
-  if (band.isHidden) return 'The person hid the band above the prompt with /band. The command /band or a new call of `show` shows it again.'
-  if (band.isCollapsed) return 'The person collapsed the band above the prompt. Tell the person that Ctrl+X Ctrl+A expands it. A mod cannot expand it.'
-  if (band.hasSurvey) return 'A survey holds the band above the prompt now. The band shows the document again after the survey.'
-  if (band.isTooShort) return 'The terminal has no room for the band above the prompt now. The band shows the document again when the terminal is taller or the prompt is shorter.'
-  if (band.isListInView) return 'The band above the prompt shows a task list. A press on the tab of a document shows the document.'
-  return ''
-}
-
 // The state of the pane as the person sees it, for each reply that speaks about the pane: '' when the pane shows its
 // tabs, else what is true and what to tell the person. `entry` is the entry of the pane in the list of the panes (none:
 // closed; `isPlaced` false: it waits for room; `isShown` false: behind the pane of another mod).
@@ -290,11 +205,10 @@ export function tasksNote({ tasks, open }: { tasks: number; open: number }, skil
   return `The plan has ${open} open ${open === 1 ? 'task' : 'tasks'}.`
 }
 
-// The reply of `show`. `at` gives the words of the place, `note` the note of the band or of the pane, and `plan` the
+// The reply of `show`. `at` gives the words of the place, `note` the note of the pane, and `plan` the
 // note of the tasks of a plan ('' for a document that is not a plan).
-export function showReply(title: string, at: string, isInBand: boolean, note: string, plan: string) {
+export function showReply(title: string, at: string, note: string, plan: string) {
   const tail = plan === '' ? '' : ` ${plan}`
-  if (isInBand) return (note === '' ? `The band above the prompt shows "${title}"${at}.` : `"${title}" is the tab that the band above the prompt shows${at}. ${note}`) + tail
   return (note === '' ? `The display area shows "${title}"${at}.` : `"${title}" is the tab that the display area shows${at}. ${note}`) + tail
 }
 
@@ -316,21 +230,8 @@ export function viewGoneReply(path: string) {
   return `The tab ${path} closed during the call: it is not in view. Call the action \`list\` for the open tabs.`
 }
 
-// The file of the tab changed during the call of `view`, and the place is wrong for the new text. After a close of the pane
-// beside the chat (`isDismissed`), the person sees no document.
-export function viewChangedError(wrong: string, path: string, isDismissed: boolean) {
-  return `${wrong} The file changed during the call.${isDismissed ? '' : ` The tab ${path} is in view.`}`
-}
-
-// The reply of `view` in the band (`band` is its state) or in the pane (`band` undefined, `note` the note of the pane).
-export function viewReply(path: string, at: string, band: BandState | undefined, paneNote: string) {
-  if (band) {
-    const note = bandNote(band)
-    if (note === '') return `The band above the prompt shows the tab ${path}${at}.`
-    // A press on a task list during the read of the file: the band shows the task list, not the document.
-    if (band.isListInView) return `The tab ${path} is the document tab of the band${at}. ${note}`
-    return `The tab ${path} is the tab that the band shows${at}. ${note}`
-  }
+// The reply of `view`. `paneNote` is the note of the pane.
+export function viewReply(path: string, at: string, paneNote: string) {
   return paneNote === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the pane shows${at}. ${paneNote}`
 }
 
@@ -338,47 +239,13 @@ export function openPaneReply(paneNote: string) {
   return paneNote || 'The pane is open.'
 }
 
-export const CLOSE_PANE_REPLY = 'The pane is closed. The tabs stay.'
-
-// The note of a closed pane in Pi, after a close of the pane beside the chat: the band does not show the documents. The
-// description of `open_pane` says what it opens: that depends on the terminal.
+// The note of a closed pane in Pi, after a close of the pane beside the chat. The description of `open_pane` says what it
+// opens: that depends on the terminal.
 export const PI_PANE_CLOSED = 'The pane is closed.'
 
 // The full window of /sidecar in Pi takes the place of the pane while it is open. `open_pane` opens it and `close_pane`
 // closes it.
-export const WINDOW_OPEN = 'The full window of `/sidecar` is open.'
-
-// The state of the full window, or of the pane of Pi, as the person sees it: no room for a body, the list of closed
-// documents in view, or a task list in view.
-export type WindowState = { isTooShort: boolean; isPicking: boolean; isListInView: boolean }
-
-// '' when the full window (or the pane of Pi, `where`) shows the tab in view, else what the person sees in its place.
-export function windowNote(window: WindowState, where: 'full window' | 'pane' = 'full window') {
-  const taller = where === 'pane' ? 'the terminal is taller or the prompt is shorter' : 'the terminal is taller'
-  if (window.isTooShort) return `The terminal has no room for a document in the ${where} now. The ${where} shows the document again when ${taller}.`
-  if (window.isPicking) return `The ${where} shows the list of closed documents ("+"). A press on the tab of a document shows the document.`
-  if (window.isListInView) return `The ${where} shows a task list. A press on the tab of a document shows the document.`
-  return ''
-}
-
-export function openWindowReply(window: WindowState) {
-  return [WINDOW_OPEN, windowNote(window)].filter(one => one !== '').join(' ')
-}
-
-// The reply of `view` while the full window is open.
-export function windowViewReply(path: string, at: string, window: WindowState) {
-  const note = windowNote(window)
-  return note === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the full window shows${at}. ${note}`
-}
-
-// The reply of `close_pane` in Pi: the full window, or a pane that waited for a wider terminal (`where`), is closed, and
-// the band above the prompt shows the documents. `bandNote` is the note of the band. A close of the pane beside the chat
-// gives CLOSE_PANE_REPLY, or with no tab this reply with no note of the band.
-export function windowClosedReply(bandNote: string, hasTabs: boolean, where: 'full window' | 'pane' = 'full window') {
-  const band = bandNote || (hasTabs ? 'The band above the prompt shows the documents.' : 'No tab is open.')
-  const closed = where === 'pane' ? 'The pane is closed.' : 'The full window of `/sidecar` is closed.'
-  return `${closed} ${band}${hasTabs ? ' The tabs stay.' : ''}`
-}
+const WINDOW_OPEN = 'The full window of `/sidecar` is open.'
 
 // Pi: the screen of Pi does not have the layout that the pane beside the chat needs, so the full window opens.
 export const SPLIT_NOTICE = 'Sidecar: the screen of Pi has a layout that the pane does not know. The full window shows the documents.'
@@ -389,12 +256,12 @@ export function storeError(reason: string) {
 }
 
 export function storeNotice(reason: string) {
-  return `Sidecar: the list of closed documents failed: ${reason}`
+  return `Sidecar: the list of documents failed: ${reason}`
 }
 
 // The part of the document on the screen: the headings whose first row is in view, and the cuts of the view. Undefined
-// when the pane or the band (`where`) did not measure the document, or is not on the screen.
-export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; isCutAtBottom: boolean } | undefined, where: 'pane' | 'band' | 'full window' = 'pane') {
+// when the pane or the full window (`where`) did not measure the document, or is not on the screen.
+export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; isCutAtBottom: boolean } | undefined, where: 'pane' | 'full window' = 'pane') {
   if (!screen) return `The part of the document on the screen is not known: the ${where} did not measure it.`
   return [
     `On the screen: ${screen.headings.length === 0 ? 'no heading' : screen.headings.map(one => JSON.stringify(one)).join(', ')}.`,
@@ -403,51 +270,7 @@ export function screenNote(screen: { headings: string[]; isCutAtTop: boolean; is
   ].join(' ')
 }
 
-// The reply of the action `list`: short text for a model. `where` says what shows the documents:
-// - `band`: the band (`band` is its state). The band has no list of closed documents. A harness that measures the band
-//   view, as Pi does, gives the screen note (`screen`). Claude Code scrolls the band, so its band does not say which
-//   part of the document is on the screen.
-// - `none`: no tab is open and no person sees the session.
-// - `pane`: the pane, with `paneNote`, whether the list of closed documents is in view, and the screen note. `screen`
-//   of the pane is null when the pane is closed or has no room for the document (Pi).
-// `screen` of the band: undefined when the harness does not measure the band (Claude Code), null when the person cannot see
-// the document now (no screen, a hidden band, no room), else the part of the document on the screen.
-export type ListPlace =
-  | { where: 'band'; band: BandState; screen?: string | null }
-  | { where: 'none'; band: BandState }
-  | { where: 'pane'; paneNote: string; isPicking: boolean; screen: string | null }
-  | { where: 'window'; window: WindowState; screen: string }
-
-export function listReply(tabs: { path: string; title: string }[], shown: string, place: ListPlace) {
-  const lines = (isInView: (path: string) => boolean) =>
-    tabs.map((one, index) => `${index + 1}. "${one.title}", ${one.path}${isInView(one.path) ? ' (in view)' : ''}`)
-  if (place.where === 'band') {
-    return [
-      `${bandNote(place.band) || 'The band above the prompt shows the documents.'} The open tabs, in the order of the band:`,
-      ...lines(path => path === shown && !place.band.isListInView && place.screen !== null),
-      ...(place.screen === undefined
-        ? ['The band does not say which part of the document is on the screen.']
-        : place.screen === null || place.band.isListInView ? [] : [place.screen]),
-    ].join('\n')
-  }
-  // No person sees a session with no screen: the reply gives no instructions for a person.
-  if (place.where === 'none') return `${bandNote(place.band)} No tab is open.`
-  if (place.where === 'window') {
-    const note = windowNote(place.window)
-    const head = [WINDOW_OPEN, note].filter(one => one !== '').join(' ')
-    if (tabs.length === 0) return `${head} No tab is open.`
-    return [`${head} The open tabs, in the order of the row:`, ...lines(path => note === '' && path === shown), ...(note === '' ? [place.screen] : [])].join('\n')
-  }
-  const pane = openPaneReply(place.paneNote)
-  if (tabs.length === 0) return `${pane} No tab is open.`
-  return [
-    `${pane} The open tabs, in the order of the row:`,
-    ...lines(path => !place.isPicking && place.screen !== null && path === shown),
-    ...(place.isPicking ? ['The list of closed documents ("+") is in view.'] : place.screen === null ? [] : [place.screen]),
-  ].join('\n')
-}
-
-// The notices of a restart with open tabs, and of a document of the list of closed documents whose file is gone.
+// The notices of a restart with open tabs, and of a document of the "+" list whose file is gone.
 export function restoreNotice(count: number, isOpen: boolean) {
   const documents = count === 1 ? 'one document' : `${count} documents`
   if (!isOpen) return `Sidecar has ${documents}. The pane is closed: /sidecar opens it.`
@@ -466,7 +289,7 @@ export function toolError(reason: string) {
 // The description of the command /sidecar.
 export const SIDECAR_COMMAND = 'Open the display area of Sidecar'
 
-// The texts of the drawing: a tab with no text, and the list of closed documents (its field, its column headers, and its
+// The texts of the drawing: a tab with no text, and the "+" list (its field, its column headers, and its
 // two empty states).
 export const LABELS = {
   noDocument: 'No document.',
@@ -475,3 +298,158 @@ export const LABELS = {
   search: 'Search',
   columns: ['Document', 'Path', 'Last shown'],
 }
+
+// The documents show in the pane beside the chat or in the full window, and not in the band. While they are not on the
+// screen, the band can have the line "New to read" for one of them.
+
+// The facts of each harness. In Pi, the pane beside the chat shows the documents in fullscreen mode from 110 columns. Else the
+// full window of /sidecar shows them while it is open.
+export const CLAUDE_TOOL_FACTS: HarnessFacts = {
+  area: 'the pane beside the chat, or the full window that the person opens with `/sidecar` when the pane has no room',
+  controls: 'the tabs and the pane',
+  plus: ' The "+" tab opens the list of the documents of the project: it is not a tab of this tool.',
+  listScreen: ' While the pane shows the documents, also the headings on the screen.',
+  lastClose: ' The close of the last tab closes the pane.',
+  pane: [
+    '`move` and `view` do not open a closed pane.',
+    '- `open_pane`: open the pane. When only the person can bring it on the screen, the reply says what to tell the person.',
+    '- `close_pane`: close the pane. The tabs stay.',
+  ],
+}
+
+export const PI_TOOL_FACTS: HarnessFacts = {
+  area: 'the pane beside the chat in fullscreen mode from 110 columns, else the full window that the person opens with `/sidecar`',
+  controls: 'the tabs, the pane and the full window',
+  plus: ' The "+" name of the pane and of the full window opens the list of the documents of the project: it is not a tab of this tool.',
+  listScreen: ' After a draw, also the headings on the screen.',
+  lastClose: ' The close of the last tab closes the pane.',
+  pane: [
+    '`move` and `view` do not open a closed pane.',
+    '- `open_pane`: open the pane beside the chat in fullscreen mode from 110 columns, else the full window of `/sidecar`.',
+    '- `close_pane`: close the pane or the full window. The tabs stay.',
+  ],
+}
+
+// The description of the tool `show` says what the tool does, and gives the document folder of the project and the
+// inputs. The skill `pane` gives the procedure and the rules of the tabs. The skill `tasks` gives the form of a task
+// list. `skill` is the name of the skill `pane` in the harness.
+export function showToolText(folder: string, skill: string, facts: HarnessFacts) {
+  return [
+    `Show a Markdown file in a tab of the Sidecar display area: ${facts.area}. A Mermaid block in the file shows as a diagram.`,
+    'The document is unread until the person looks at it. While an unread document is not on the screen, the band above the prompt has one line with its title, and not its text.',
+    `Put a new document in ${folder}. To show a Markdown file that exists, use its path.`,
+    'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, `replaces`, the path of the version before this document: the document takes the tab of that version, and has a link to it when its file can be read. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
+    `Before your first call of this tool, load the skill \`${skill}\` and follow it.`,
+  ].join('\n')
+}
+
+// The tool `tabs`. The search of the tools reads the start of the description: it starts with the words of the requests.
+export function tabsToolText(facts: HarnessFacts) {
+  return [
+    `Tab, close, rename, order, pane: control ${facts.controls} of the Sidecar display area. One change for each call.`,
+    `A tab is named by the \`path\` of its file, as \`show\` was given it.${facts.plus}`,
+    'Actions and their fields:',
+    `- \`list\`: the open tabs in the order of the row, with path and title, the tab in view, the unread tabs, and what the person sees of the pane.${facts.listScreen}`,
+    `- \`close\`, \`path\`: close the tab. The file stays on disk.${facts.lastClose}`,
+    '- `rename`, `path`, `title`: give the tab a new title. The "+" list shows it too.',
+    '- `move`, `path`, `position`: put the tab at that place in the order that `list` gives. Position 1 is the first tab of `list`.',
+    `- \`view\`, \`path\`, and as an option one place, \`heading\` or \`line\`: show the document of the tab and make it unread. With a place, the view starts at that heading, or at the heading of the section that has the line. Give a heading as \`list\` or the error gives it.`,
+    ...facts.pane,
+    'To open a document as a new tab, or a new version of a document in its tab, use the tool `show`.',
+  ].join('\n')
+}
+
+// The reason that `show` refuses a call before it reads a file, or '' when it reads the files. `isOneLine` and `isDocument`
+// are the checks of the title and of the paths.
+export function showCallError(input: { path?: unknown; title?: unknown; replaces?: unknown }, isOneLine: (title: string) => boolean, isDocument: (path: string) => boolean) {
+  const { path, title } = input
+  if (typeof path !== 'string' || typeof title !== 'string' || title === '') return toolError('give `path` and `title` as text.')
+  if (!isOneLine(title)) return toolError(ONE_LINE)
+  if (!isDocument(path)) return toolError(`${path} is not the absolute path of a .md file.`)
+  if (input.replaces === undefined) return ''
+  if (typeof input.replaces === 'string' && isDocument(input.replaces)) return ''
+  return toolError('give `replaces` as the absolute path of a .md file: the version before this document.')
+}
+
+// The reason that `show` refuses the version `replaces` after the read of its file, or ''. With no open tab and no file that
+// can be read, the link to it would open nothing.
+export function replacesError(replaces: Replaced, tabs: { path: string }[]) {
+  if (replaces.isReadable || tabs.some(one => one.path === replaces.path)) return ''
+  return toolError(`cannot read ${replaces.path}, the document of \`replaces\`. Give the path of the version before this document, or no \`replaces\`.`)
+}
+
+// The band while the documents are not on the screen: whether /band hid it, whether the person collapsed it, whether a survey
+// holds it, whether it has no room for the line "New to read", and the title that the line names ('' with no line).
+export type NoticeState = { isHidden: boolean; isCollapsed: boolean; hasSurvey: boolean; isTooShort: boolean; title: string }
+
+// What the band says about the documents: '' when no document is unread.
+export function noticeNote(band: NoticeState) {
+  if (band.title === '') return ''
+  const line = `the line "New to read: ${band.title}"`
+  if (band.isHidden) return `The person hid the band above the prompt with /band, so ${line} is not on the screen.`
+  if (band.isCollapsed) return `The person collapsed the band above the prompt, so ${line} is not on the screen. Tell the person that Ctrl+X Ctrl+A expands it.`
+  if (band.hasSurvey) return `A survey holds the band above the prompt now. After the survey, the band has ${line}.`
+  if (band.isTooShort) return `The terminal has no room for ${line} in the band above the prompt now.`
+  return `The band above the prompt has ${line}.`
+}
+
+// The note of a document in Pi while the pane beside the chat has no room and the full window is closed.
+export const PI_OFF_SCREEN = 'The document is not on the screen. The command /sidecar opens it in the full window.'
+
+// The note for each reply that speaks about a document: '' while the pane or the full window shows it. `place` is the note of
+// the pane or of the window (`paneNoteOf`, `PI_PANE_CLOSED`, `PI_OFF_SCREEN`, `documentWindowNote`), and `band` the state of the
+// band while the documents are not on the screen. `showReply`, `moveReply`, `viewReply`
+// and `openPaneReply` take this note. A session with no screen has no person, so its note gives no instructions.
+export function documentNote(isInteractive: boolean, place: string, band?: NoticeState) {
+  if (!isInteractive) return 'No person sees this session: it has no screen.'
+  return [place, band ? noticeNote(band) : ''].filter(one => one !== '').join(' ')
+}
+
+// The file of the tab changed during the call of `view`, and the place is wrong for the new text. `note` is the
+// `documentNote`: the reply says that the tab is in view only when the person sees it.
+export function viewErrorReply(wrong: string, path: string, note: string) {
+  return `${wrong} The file changed during the call. ${viewReply(path, '', note)}`
+}
+
+// '' when the full window (or the pane of Pi, `where`) shows the tab in view, else what the person sees in its place: no room
+// for a body, or the "+" list.
+export function documentWindowNote(window: { isTooShort: boolean; isPicking: boolean }, where: 'full window' | 'pane' = 'full window') {
+  const taller = where === 'pane' ? 'the terminal is taller or the prompt is shorter' : 'the terminal is taller'
+  if (window.isTooShort) return `The terminal has no room for a document in the ${where} now. The ${where} shows the document again when ${taller}.`
+  return window.isPicking ? `The ${where} shows the list of the documents ("+"). A press on the tab of a document shows the document.` : ''
+}
+
+// The reply of `open_pane` that opens the full window of Pi. `note` is the `documentWindowNote`.
+export function windowOpenReply(note: string) {
+  return note === '' ? WINDOW_OPEN : `${WINDOW_OPEN} ${note}`
+}
+
+// The reply of `view` while the full window of Pi is open.
+export function windowTabReply(path: string, at: string, note: string) {
+  return note === '' ? `The tab ${path} is in view${at}.` : `The tab ${path} is the tab that the full window shows${at}. ${note}`
+}
+
+// The reply of `close_pane` in Pi for the full window, or for a pane (`where`). `note` is the `noticeNote` after the close.
+export function closedReply(note: string, hasTabs: boolean, where: 'full window' | 'pane' = 'full window') {
+  const closed = where === 'pane' ? 'The pane is closed.' : 'The full window of `/sidecar` is closed.'
+  return [closed, note, hasTabs ? 'The tabs stay.' : 'No tab is open.'].filter(one => one !== '').join(' ')
+}
+
+// The reply of the action `list`. `head` says what the person sees: `openPaneReply` of the `documentNote`, or
+// `windowOpenReply`. `isPicking`: the "+" list is in view. `screen` is the screen note (`screenNote`), or null when the person
+// does not see the document.
+export function tabListReply(tabs: ReadTab[], shown: string, { head, isPicking, screen }: { head: string; isPicking: boolean; screen: string | null }) {
+  if (tabs.length === 0) return `${head} No tab is open.`
+  const isSeen = screen !== null && !isPicking
+  const lines = tabs.map((one, index) => {
+    const marks = [...(isSeen && one.path === shown ? ['in view'] : []), ...(one.unread === undefined ? [] : ['unread'])]
+    return `${index + 1}. "${one.title}", ${one.path}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}`
+  })
+  const old = tabs.find(one => one.path === shown)?.old
+  const version = old === undefined ? [] : [`The tab in view shows an older version of its document: ${old}.`]
+  const end = isPicking ? ['The list of the documents ("+") is in view.'] : screen === null ? [] : [...version, screen]
+  return [`${head} The open tabs, in the order of the row:`, ...lines, ...end].join('\n')
+}
+
+// The names of the two groups of the "+" list.
+export const GROUP_LABELS = { open: 'Open', closed: 'Finished or closed' }

@@ -2,8 +2,8 @@ import type { Elements } from 'claude-code'
 import { COLUMN_GAP, indentIn } from './list'
 import type { Cell, CellStyle, TableLine, Widths } from './list'
 
-// The row of the plan table of the pane and of a task list in the band: the mark, the task, the status, the agent, the
-// model, and the harness. `band.tsx` and `pane.tsx` draw their rows with it. It imports only types from `claude-code`.
+// The row of the plan table of the pane: the mark, the task, the status, the agent, the
+// model, and the harness. `pane.tsx` draws its rows with it. It imports only types from `claude-code`.
 
 type Parts = Pick<Elements['terminal'], 'Box' | 'Text'>
 

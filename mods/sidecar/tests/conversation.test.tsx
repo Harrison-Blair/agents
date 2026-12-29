@@ -8,13 +8,16 @@ test('the conversation keeps the paths and titles, the tab in view, and whether 
   await show($, NOTES, 'Notes')
   // The text is not kept: one document can fill the size of a kept value.
   expect(values).toEqual({
-    docs: { shape: 'docs-2', value: [{ path: PLAN, title: 'Plan' }, { path: NOTES, title: 'Notes' }] },
+    docs: { shape: 'docs-2', value: [{ path: PLAN, title: 'Plan', unread: 1 }, { path: NOTES, title: 'Notes', unread: 2 }] },
     shown: NOTES,
     open: true,
   })
   const ui = await $.ui.mount(pane(80))
   await press(ui, PLAN)
   expect(values.shown).toBe(PLAN)
+  // The person read the two documents.
+  expect(values.docs).toEqual({ shape: 'docs-2', value: [{ path: PLAN, title: 'Plan' }, { path: NOTES, title: 'Notes' }] })
+  await press(ui, NOTES)
   await press(ui, `close ${NOTES}`)
   expect(values.docs).toEqual({ shape: 'docs-2', value: [{ path: PLAN, title: 'Plan' }] })
   // After the close of the last tab, a continued conversation has no tabs.
@@ -45,7 +48,7 @@ test('a continued conversation with the pane open opens it with its tabs and the
   expect(seen.opens).toEqual([{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }])
   expect(toasts).toEqual([])
   const again = await $.ui.mount(pane(80))
-  expect(await labelsOf(again)).toEqual(['+', 'Plan', '✕', 'Notes', '✕'])
+  expect(await labelsOf(again)).toEqual(['+', 'Plan', '✕', 'Notes'])
   expect(await inView(again)).toEqual(['Plan'])
   expect((await again.find({ type: 'Markdown' }))?.text).toBe('The plan, edited.')
   await again.unmount()
@@ -118,7 +121,7 @@ test('a tab whose file cannot be read does not come back, and the tab on its rig
   expect(seen.opens.length).toBe(1)
   expect(toasts).toEqual([])
   const again = await $.ui.mount(pane(80))
-  expect(await labelsOf(again)).toEqual(['+', 'Plan', '✕', 'Third', '✕'])
+  expect(await labelsOf(again)).toEqual(['+', 'Plan', 'Third', '✕'])
   expect(await inView(again)).toEqual(['Third'])
   expect((await again.find({ type: 'Markdown' }))?.text).toBe('The third.')
   await again.unmount()

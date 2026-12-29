@@ -4,32 +4,41 @@
 import { readFile } from "node:fs/promises";
 import {
   closedIn,
-  isTabShape,
+  fileOf,
+  finishedIn,
+  isReadTab,
   isTargetOf,
   lastTopOf,
   movedIn,
   movedTop,
+  openedIn,
   type Place,
   placeTargetOf,
+  type ReadTab,
   renamedIn,
+  type Replaced,
   restoredIn,
   screenOf,
-  shownIn,
+  seenIn,
+  shownTabIn,
   startsOf,
+  stayingIn,
   type Target,
   type TargetEvent,
   targetAfter,
+  unreadIn,
+  versionIn,
+  withoutVersion,
 } from "../../mods/sidecar/hooks/helpers.ts";
 import { documentParts, type Row } from "../../mods/sidecar/hooks/list.ts";
 import { placeWords } from "../../mods/sidecar/hooks/replies.ts";
 
-// A tab: the path of its file and its title.
+// A document: the path of its file and its title. A tab also has the marks of the person (`ReadTab`).
 export type Doc = { path: string; title: string };
 
 // The state of the documents that the session keeps (index.ts writes it as an entry of the session). `pane` is true while
-// the pane beside the chat is open, and `picking` while the pane shows the list of closed documents ("+"). `dismissed` is
-// true after a close of the pane beside the chat: the band does not take the documents.
-export type KeptDocs = { tabs: Doc[]; shown: string; pane?: boolean; picking?: boolean; dismissed?: boolean };
+// the pane beside the chat is open, and `picking` while the pane shows the list of the documents ("+").
+export type KeptDocs = { tabs: ReadTab[]; shown: string; pane?: boolean; picking?: boolean };
 
 // The drawing of a text for a width (drawDocument of pi/mermaid-render), and the lines of the plan table.
 type Drawer = {
@@ -37,31 +46,67 @@ type Drawer = {
   table(rows: Row[], width: number): string[];
 };
 
+// The end of the session or of its branch: the work that waited stops there.
+export class SessionEnd extends Error {}
+
+// The life of the session on its branch: /tree starts a new one. Each wait of the extension goes through `wait`: a wait that
+// ends after the life does not go on, so no late read, tick or answer changes a tab, writes an entry, or starts a program.
+export class Life {
+  isEnded = false;
+
+  async wait<T>(work: Promise<T>): Promise<T> {
+    try {
+      return await work;
+    } finally {
+      if (this.isEnded) throw new SessionEnd("The session or its branch ended.");
+    }
+  }
+}
+
 // What the last draw of the document in view measured: the parts with their rows, the first row in view, and the rows of
 // the view. `list` gives the headings on the screen from it.
 type Measure = { path: string; parts: { gap: number; rows: number; heading?: string }[]; top: number; rows: number; contentRows: number };
 
 export class Docs {
-  tabs: Doc[] = [];
+  tabs: ReadTab[] = [];
   shown = "";
+  // The text of each file that a tab shows (`fileOf`), by its path.
   texts: Record<string, string> = {};
-  target: Target = { path: "", line: 0, text: "", call: 0 };
-  // A press on a task list covers the document in view. A show or a press on a document ends it.
-  covered = false;
-  // The first row in view of the document in view: the row of the last draw, after each scroll of the person. The band
-  // shows one document, and a change of the tab puts the document at its top.
+  target: Target = { path: "", line: 0, text: "" };
+  // The first row in view of the document in view: the row of the last draw, after each scroll of the person. A change of the
+  // tab puts the document at its top.
   private row = 0;
+  // The row of each document at the time when it left the view: an open tab that the person chooses in "+" gets it back.
+  private rows: Record<string, number> = {};
+  // The count of the closes of each tab.
+  private closes: Record<string, number> = {};
   private measure: Measure | undefined;
   // Whether the last draw shows the document and the place of now. A change of the tab in view, of its place, of its text,
   // or of its row makes the measure old until the next draw. A scroll still uses the bounds of the old measure.
   private isMeasured = false;
+  life: Life;
+
+  constructor(life = new Life()) {
+    this.life = life;
+  }
 
   // The full window opens or closes: the next draw measures a different surface.
   unmeasure() {
     this.isMeasured = false;
   }
 
-  // A visit to the list of closed documents ends the kept target of a place.
+  // The tab in view, or undefined with no tab.
+  tabInView() {
+    return this.tabs.find((one) => one.path === this.shown);
+  }
+
+  // The file of the tab in view, or "" with no tab.
+  private fileInView() {
+    const tab = this.tabInView();
+    return tab ? fileOf(tab) : "";
+  }
+
+  // A visit to the list of the documents, or a close of the tab in view, ends the kept target of a place.
   endTarget() {
     this.target = targetAfter(this.target, { kind: "end" });
   }
@@ -70,31 +115,46 @@ export class Docs {
     return { tabs: this.tabs, shown: this.shown };
   }
 
-  // The tabs of a resumed session: the kept tabs whose file can be read, and the tab in view or its neighbor. The entries
-  // are in the session file, and a person can edit that file: only an entry with the shape of a tab counts.
+  // The text of a file, or undefined when it cannot be read.
+  private textOf(path: string) {
+    return this.life.wait(readFile(path, "utf8").catch(() => undefined));
+  }
+
+  // The tabs of a resumed session with their marks: the kept tabs whose document can be read, and the tab in view or its
+  // neighbor. A tab whose version in view cannot be read shows its document. The entries are in the session file, and a
+  // person can edit that file: only an entry with the shape of a tab counts.
   async restore(kept: KeptDocs | undefined) {
-    const tabs = Array.isArray(kept?.tabs) ? kept.tabs.filter((one) => isTabShape(one)) : [];
+    const tabs = Array.isArray(kept?.tabs) ? kept.tabs.filter((one) => isReadTab(one)) : [];
     const shown = typeof kept?.shown === "string" ? kept.shown : "";
     const texts: Record<string, string> = {};
+    const found: ReadTab[] = [];
     for (const one of tabs) {
-      const text = await readFile(one.path, "utf8").catch(() => undefined);
-      if (text !== undefined) texts[one.path] = text;
+      const text = await this.textOf(one.path);
+      if (text === undefined) continue;
+      const old = one.old === undefined ? undefined : await this.textOf(one.old);
+      const tab = old === undefined ? (versionIn([one], one.path, one.path)[0] as ReadTab) : one;
+      texts[fileOf(tab)] = old ?? text;
+      found.push(tab);
     }
-    const after = restoredIn(tabs, tabs.filter((one) => texts[one.path] !== undefined), shown);
+    const after = restoredIn(tabs, found, shown);
     this.tabs = after.list;
     this.shown = after.shown;
     this.texts = texts;
     this.target = targetAfter(this.target, { kind: "end" });
     this.row = 0;
+    this.rows = {};
     this.measure = undefined;
-    // The document in view of the kept tabs is in view, also after a press on a task list.
-    this.covered = false;
   }
 
   // A new text of a tab that is not in view leaves the measure of the tab in view.
   private change(event: TargetEvent) {
     this.target = targetAfter(this.target, event);
-    if (event.kind !== "text" || event.path === this.shown) this.isMeasured = false;
+    if (event.kind !== "text" || event.path === this.fileInView()) this.isMeasured = false;
+  }
+
+  // A finished tab leaves when it is read and not in view: the check after each change of a tab or of the tab in view.
+  private stay() {
+    this.tabs = stayingIn(this.tabs, this.shown);
   }
 
   // The words of a reply for a place, and the kept target. With no place, the kept target ends.
@@ -108,49 +168,108 @@ export class Docs {
     return placeWords(section);
   }
 
-  // A show: the tab of `doc.path` gets the title of `doc`, or a new tab comes at the right end, at its top. The document
-  // comes into view. It gives the words of the reply for the place.
-  show(doc: Doc, text: string, place: Place | undefined) {
-    this.tabs = shownIn(this.tabs, doc);
+  // A show: the tab of `doc.path` gets the title of `doc`, or a new tab comes at the right end, at its top. With
+  // `replaces`, the document takes the tab of that version. The document comes into view, unread. It gives the words of the
+  // reply for the place.
+  show(doc: Doc, text: string, place: Place | undefined, replaces?: Replaced) {
+    this.tabs = shownTabIn(this.tabs, doc, replaces);
     this.texts[doc.path] = text;
     this.select(doc.path);
     return this.keepTarget(doc.path, text, place);
   }
 
-  // The action `view`: the tab comes into view, at its place. It gives the words of the reply for the place.
+  // The action `view`: the tab comes into view, unread, at its place. It gives the words of the reply for the place.
   view(path: string, place: Place | undefined) {
+    this.tabs = unreadIn(this.tabs, path);
     this.select(path);
     return this.keepTarget(path, this.texts[path] ?? "", place);
   }
 
-  // A tab comes into view. A different tab ends the kept target.
-  // In the band, the document comes into view at its top. A kept target moves it to the target.
-  select(path: string) {
+  // A tab comes into view, at its top or at the row `row`. A kept target moves it to the target. A different tab ends the
+  // kept target.
+  select(path: string, row = 0) {
     this.change({ kind: "select", path, wasTarget: this.target.path === path, shown: this.shown });
+    this.rows[this.shown] = this.row;
     this.shown = path;
-    this.covered = false;
+    this.row = row;
+    this.stay();
+  }
+
+  // The person opens a document: it comes into view as its tab, or as a new tab. The document in view keeps its place. A
+  // different one is at its top, or with `keepsRow` at the row where it left the view.
+  open(doc: Doc, keepsRow = false) {
+    if (!this.has(doc.path)) this.tabs = openedIn(this.tabs, doc);
+    if (doc.path === this.shown) return;
+    this.change({ kind: "end" });
+    this.select(doc.path, keepsRow ? this.rows[doc.path] : 0);
+  }
+
+  // The person opened the document in view where it has a row: it is read.
+  sight() {
+    this.tabs = seenIn(this.tabs, this.shown, true);
+  }
+
+  // The person does something while the document in view is on the screen (`isOnScreen`): it is read when the last draw had
+  // a row of its present text. A draw before a change of the text, or before a close of the window, does not count. It gives
+  // whether a mark changed.
+  seen(isOnScreen: boolean) {
+    const before = this.tabs;
+    const measure = this.isMeasured ? this.measureInView() : undefined;
+    this.tabs = seenIn(this.tabs, this.shown, isOnScreen && measure !== undefined && measure.contentRows > 0);
+    return this.tabs !== before;
+  }
+
+  // The plans of the lists after a read (`readBand`): their tabs get or lose the mark "finished". It gives whether a tab
+  // changed.
+  finish(plans: { finished: string[]; open: string[] }) {
+    const before = this.tabs;
+    this.tabs = finishedIn(this.tabs, plans);
+    this.stay();
+    return this.tabs !== before;
+  }
+
+  // The tab `path` shows the version `version`, with the text `text`, at its top.
+  showVersion(path: string, version: string, text: string) {
+    // The tab closed during the read of the file.
+    if (!this.has(path)) return;
+    this.tabs = versionIn(this.tabs, path, version);
+    this.texts[version] = text;
+    // A different tab came into view during the read: it keeps its place.
+    if (path !== this.shown) {
+      this.rows[path] = 0;
+      return;
+    }
+    this.change({ kind: "end" });
     this.row = 0;
   }
 
-  // A press on a tab: the document comes into view at its top.
-  press(path: string) {
-    this.change({ kind: "end" });
-    this.select(path);
-  }
-
-  // A close of a tab: the tab in view goes to its neighbor. In the band, each close ends the kept target, and the band goes
-  // to its top, as in Claude Code. In the pane (`isInBand` false), the close of a different tab keeps the view and the
-  // kept target of the tab in view.
-  close(path: string, isInBand = true) {
+  // A close of a tab: the tab in view goes to its neighbor. The close of a different tab keeps the view and the kept target
+  // of the tab in view.
+  close(path: string) {
     // A close mark of a tab that closed before the release changes nothing.
     if (!this.has(path)) return;
-    const isEnd = isInBand || path === this.shown;
+    this.closes[path] = this.closesOf(path) + 1;
+    const isEnd = path === this.shown;
     const after = closedIn(this.tabs, this.shown, path);
     this.tabs = after.list;
     this.shown = after.shown;
     delete this.texts[path];
-    if (isEnd) this.row = 0;
-    this.change({ kind: "close", isInBand: isEnd });
+    this.stay();
+    if (isEnd) {
+      this.row = 0;
+      this.endTarget();
+    }
+    this.isMeasured = false;
+  }
+
+  // The version `version` of the tab `path` is gone: the tab names it no more.
+  dropVersion(path: string, version: string) {
+    this.tabs = withoutVersion(this.tabs, path, version);
+  }
+
+  // The count of the closes of the tab `path`: an open that waits compares it.
+  closesOf(path: string) {
+    return this.closes[path] ?? 0;
   }
 
   // Whether the tab of `path` is open.
@@ -173,9 +292,9 @@ export class Docs {
   // read keeps its text. It gives whether a text changed.
   async read() {
     let isChanged = false;
-    for (const { path } of this.tabs) {
-      const text = await readFile(path, "utf8").catch(() => undefined);
-      if (text === undefined || text === this.texts[path] || !this.has(path)) continue;
+    for (const path of this.tabs.map(fileOf)) {
+      const text = await this.textOf(path);
+      if (text === undefined || text === this.texts[path] || !this.tabs.some((one) => fileOf(one) === path)) continue;
       this.texts[path] = text;
       this.change({ kind: "text", path, text });
       isChanged = true;
@@ -184,13 +303,12 @@ export class Docs {
   }
 
   // A scroll of `by` rows of the document in view by the person. The kept target ends. The bounds of the last draw apply
-  // to each scroll, so the scrolls before a draw add up. It gives whether the band took the scroll.
+  // to each scroll, so the scrolls before a draw add up.
   scroll(by: number) {
     const measure = this.measureInView();
-    if (!measure) return false;
+    if (!measure) return;
     this.change({ kind: "end" });
     this.row = movedTop(this.row, measure.contentRows, measure.rows, by);
-    return true;
   }
 
   // The rows of the view at the last draw, or 0.
@@ -200,7 +318,7 @@ export class Docs {
 
   // The measure of the last draw when it is the measure of the tab in view, else undefined.
   private measureInView() {
-    return this.measure?.path === this.shown ? this.measure : undefined;
+    return this.measure?.path === this.fileInView() ? this.measure : undefined;
   }
 
   // The headings on the screen and the cuts of the view, from the last draw. Undefined before the first draw of the
@@ -215,14 +333,14 @@ export class Docs {
   // plan), with the empty rows above each part. The view starts at the kept target until the person scrolls, else at the
   // scroll of the person. A target near the end stops at the end. `fill` pads a line to a width.
   lines(width: number, rows: number, drawer: Drawer, fill: (line: string, width: number) => string) {
-    const path = this.shown;
-    const doc = this.tabs.find((one) => one.path === path);
+    const doc = this.tabInView();
+    const path = this.fileInView();
     const text = this.texts[path];
     if (!doc || text === undefined || rows < 1 || width < 1) {
       this.measure = undefined;
       return [];
     }
-    // The document has 1 empty column on each side, as in Claude Code. A band of less than 3 columns has no room for the
+    // The document has 1 empty column on each side, as in Claude Code. A window of less than 3 columns has no room for the
     // two columns: the document takes each column.
     const margin = width >= 3 ? " " : "";
     const inner = width - 2 * margin.length;

@@ -1,32 +1,22 @@
 import { atom, read, update } from 'claude-code'
-import type { Elements, EngineInterface, Next, On, RenderChildren, RenderElement, RenderInput, SessionStartInput } from 'claude-code'
-import { BAND_COMMAND, bandCommandOf, bandViewOf, columnsOf, dialogOf, labelOf, MARKS, hideAfterRead, hideLineOf, listInViewOf, readLists, rowsInBand, taskLineOf, toggledHide, topCellsOf } from './list'
-import type { List, Row, Widths } from './list'
-import { GAP, rowCells } from './table'
+import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput } from 'claude-code'
+import {
+  agentStatesOf, BAND_COMMAND, bandCommandOf, bandDialogOf, bandLinesOf, bandTitleOf, hideAfterRead, hideLineOf, newToReadLine, NOTICE_BAND_LINES, readBand,
+  toggledHide, UNREAD_COLOR,
+} from './list'
+import type { BandLine, BandList, BandPress, Cell } from './list'
+import type { Tab } from '../types/index.d.ts'
 
-// The path of the file of the list in view. Claude Code keeps it over a reload of the mod.
-const listInView = atom({ plugin: 'sidecar', key: 'view' } as const, '')
 // The hide of the band: while the band is hidden, the paths of the lists at the last read, else null.
 // Claude Code keeps it over a reload of the mod. A variable of the module does not stay over a reload.
 const hidden = atom({ plugin: 'sidecar', key: 'hidden' } as const, null)
+// The keys of the shared lines whose names show.
+const names = atom({ plugin: 'sidecar', key: 'names' } as const, [])
 
-// The band folder for which "Show completed" is on, or '' while it is off. Claude Code keeps it over a reload of the mod.
-const completedIn = atom({ plugin: 'sidecar', key: 'completed' } as const, '')
-
-// Whether a press on a task list covers the document in view of the band. A show and a press on a document end the
-// cover. Claude Code keeps it over a reload of the mod.
-const covered = atom({ plugin: 'sidecar', key: 'covered' } as const, false)
-
-// The documents that the band shows, from the document part (`inband.tsx`): the tabs, the path of the tab in view, the
-// drawing of the document in view at a width, and the work of a press on a tab and on its close mark. No tab while the
-// pane shows the documents.
-export type BandDocuments = {
-  tabs: { path: string; title: string }[]
-  view: string
-  draw: (columns: number) => Promise<RenderElement>
-  select: (path: string) => Promise<void>
-  close: (path: string) => Promise<void>
-}
+// The documents for the band, from the entry module: the open tabs, the document of the line "New to read" (none while the
+// pane is on the screen), whether the lines draw with no button, the work before a press on names (`see`: the document on the
+// screen is read), and the work of a press on a document, which does `see` itself.
+export type BandDocuments = { tabs: Tab[]; unread?: Tab; isBare: boolean; see: () => Promise<void>; open: (doc: { path: string; title: string }) => Promise<void> }
 
 // The band folder, the folder `band` in the scratchpad directory of the session, and the separator of the paths
 // of the session: a backslash on Windows.
@@ -35,62 +25,40 @@ function bandOf(scratchpadDir: string) {
   return { folder: `${scratchpadDir}${separator}band`, separator }
 }
 
-// The lists of the last read, the band folder of these lists ('' with no scratchpad), and whether a person is at the prompt (`session.start`).
-let lists: List[] = []
+// The lists of the last read, and the band folder of these lists ('' with no scratchpad).
+let lists: BandList[] = []
 let listsFolder = ''
-let isInteractive = false
+// The state of each Hive agent at the last read, by its name.
+let states: Record<string, string> = {}
+// Whether the clock of these reads goes, and the time from an answer to the next read.
+let isReadingAgents = false
+const AGENTS_MS = 5000
 // Whether the person collapsed the band at its last draw. Then the frame above a dialog is not drawn either.
 let isCollapsed = false
-// Whether a survey held the band at its last draw, whether the band had no room for a line of its body then, and the
-// count of the documents that the band had then.
+// Whether a survey held the band at its last draw, whether the band had no room for the line "New to read" then, and whether
+// that line had a document then.
 let hasSurvey = false
 let isTooShort = false
-let documentCount = 0
-// Whether a draw of the band after the last press on a task list had no documents: the pane took them. The band forgets
-// the press, and the document in view is in view again when the documents come back to the band. A draw cannot write the
-// atom `covered`: the next read of the lists writes the end of the cover.
-let isForgotten = false
-// The path of the task list that the band drew last, or '' after a document or after the end of all lists.
-let drawnList = ''
+let hasNotice = false
+// Whether the band is at the line "New to read", or was there: the band moves to it only when the line comes.
+let isAtNotice = false
 
-// Whether a task list covers the document in view of the band.
-async function isCovered($: EngineInterface) {
-  return !isForgotten && (await read($, covered))
-}
-
-// The lists of the band folder (`readLists` of list.ts), read with the file access of Claude Code.
-function listsIn($: EngineInterface, { folder, separator }: { folder: string; separator: string }) {
-  return readLists(
-    folder,
-    separator,
-    one => $.fs.list(one).then(entries => entries.map(entry => ({ name: entry.name, isFile: entry.kind === 'file' }))).catch(() => []),
-    path => $.fs.read(path).catch(() => undefined),
-  )
-}
-
-// Read the lists and keep the view. The first list comes in view. When the list in view goes away,
-// the next list in the sequence comes in view, else the list before it.
-// The band folder of the session changes at /clear and /resume: then the old lists go away before the read.
-async function readBand($: EngineInterface) {
+// Read the lists. The band folder of the session changes at /clear and /resume: then the old lists go away before the
+// read. It gives the plans of the done rows and of the other rows, or undefined when the folder changed during the read.
+export async function refreshBand($: EngineInterface) {
   const { scratchpadDir } = await $.session.info()
   const { folder, separator } = scratchpadDir ? bandOf(scratchpadDir) : { folder: '', separator: '' }
   if (folder !== listsFolder) {
     listsFolder = folder
     lists = []
     $.ui.invalidate('ui.render')
-    // A different folder turns "Show completed" off. After a reload of the mod, the first read finds the same folder.
-    await update($, completedIn, now => (now === folder ? now : ''))
   }
-  const found = await listsIn($, { folder, separator })
-  // With no task list, the band shows a document: it stays in view when a list comes.
-  // After the pane took the documents, the band forgets the press on a task list.
-  if ((found.length === 0 || isForgotten) && (await read($, covered))) await update($, covered, () => false)
-  isForgotten = false
-  // A path in view that is not in this folder counts as no list in view.
-  const stored = await read($, listInView)
-  const next = listInViewOf(found, stored, `${folder}${separator}`)
-  // The view changes only when it still has the value that this read saw: the user can select a list during a wait.
-  if (next !== stored) await update($, listInView, now => (now === stored ? next : now))
+  const { lists: found, ...plans } = await readBand(
+    folder,
+    separator,
+    one => $.fs.list(one).then(entries => entries.map(entry => ({ name: entry.name, isFile: entry.kind === 'file' }))).catch(() => []),
+    path => $.fs.read(path).catch(() => undefined),
+  )
   // While the band is hidden, the hide gets the paths of this read. A path that the last read did not have ends the hide.
   const hide = await read($, hidden)
   if (hide !== null) {
@@ -100,9 +68,32 @@ async function readBand($: EngineInterface) {
     if (!same(after, hide)) await update($, hidden, now => (same(now, hide) ? after : now))
   }
   // A read of a folder that is no longer the folder of the session is dropped. This check is after the last wait.
-  if (folder !== listsFolder) return
-  if (JSON.stringify(found) === JSON.stringify(lists)) return
-  lists = found
+  if (folder !== listsFolder) return undefined
+  if (JSON.stringify(found) !== JSON.stringify(lists)) {
+    lists = found
+    // The first list starts the read of the agents. The band does not wait for it.
+    if (lists.length > 0 && !isReadingAgents) {
+      isReadingAgents = true
+      $.clock.after(0, () => refreshAgents($))
+    }
+    $.ui.invalidate('ui.render')
+  }
+  return plans
+}
+
+// Read the state of each Hive agent while the band has a list. The next read is AGENTS_MS after the answer, so one run of the
+// command goes on at a time. A change draws the band again, also when no file changed. With no `hive` command, or after a failed
+// run, the band has the names alone.
+async function refreshAgents($: EngineInterface) {
+  if (lists.length === 0) {
+    isReadingAgents = false
+    return
+  }
+  const output = await $.process.run(['hive', 'agent', 'list', '--json'], { timeoutMs: 4000 }).then(ran => ran.stdout).catch(() => '')
+  $.clock.after(AGENTS_MS, () => refreshAgents($))
+  const found = agentStatesOf(output)
+  if (JSON.stringify(found) === JSON.stringify(states)) return
+  states = found
   $.ui.invalidate('ui.render')
 }
 
@@ -110,36 +101,14 @@ async function readBand($: EngineInterface) {
 // border and gives it the width of the dialog. In the box, a Text is one line: Claude Code counts each Text as 1 row and
 // 1 more row for each 40 cells.
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
-  const path = await read($, listInView)
   const hide = await read($, hidden)
-  const isDocument = documentCount > 0 && !(await isCovered($))
   if (hide !== null || isCollapsed || lists.length === 0) return undefined
   const { Box, Text } = $.ui.resolve(e)
-  // With a document in view, the box shows the first task list of the top line.
-  const index = isDocument ? 0 : Math.max(0, lists.findIndex(one => one.path === path))
-  const { names, more, body } = dialogOf(lists, index)
-  const top: RenderChildren[] = []
-  names.forEach(({ label, isView }, place) => {
-    if (place > 0) top.push(<Text key={`gap ${place}`} color="subtle"> ── </Text>)
-    top.push(<Text key={`name ${place}`} bold={isView} dimColor={!isView}>{label}</Text>)
-  })
-  if (more !== '') top.push(<Text key="gap more" color="subtle"> ── </Text>, <Text key="more" dimColor>{more}</Text>)
-  const lines = body.map((line, at) => {
-    if (line.kind === 'more') return <Text key={`line ${at}`}>{line.text}</Text>
-    const { glyph, color, ...name } = MARKS[line.mark]
-    return (
-      <Text key={`line ${at}`}>
-        {line.indent}<Text color={color} bold={name.bold} dimColor={name.dimColor}>{glyph}</Text>{' '}
-        <Text bold={name.bold} strikethrough={name.strikethrough} dimColor={name.dimColor}>{line.text}</Text>
-        {line.note === '' ? null : <Text color={GAP}>{'  '}</Text>}
-        {line.note === '' ? null : <Text bold={name.bold} strikethrough={name.strikethrough} dimColor={name.dimColor}>{line.note}</Text>}
-      </Text>
-    )
-  })
+  const { name, body } = bandDialogOf(lists, states)
   return (
     <Box key="box" borderStyle="round" borderColor="subtle" paddingX={1} flexDirection="column">
-      <Text key="top">{top}</Text>
-      {lines}
+      <Text key="top" bold>{name}</Text>
+      {body.map(({ cells }, at) => <Text key={`line ${at}`}>{textsOf({ Text }, cells)}</Text>)}
     </Box>
   )
 }
@@ -155,63 +124,26 @@ async function withFrame<C extends 'AskUserQuestion' | 'Ask'>($: EngineInterface
 // The elements of the band that its draw uses.
 type Parts = Pick<Elements['terminal'], 'Box' | 'Button' | 'Text'>
 
-// The top line of the frame: a Button for each name that shows, the name in view in bold, and `+n` for the hidden
-// names, then the line, the control "Show completed" or "Hide completed", and the corner (`topCellsOf`). The names are
-// the titles of the documents, then the names of the task lists. `index` is the name in view. A press on a name puts that
-// document or list in view.
-function topLineOf($: EngineInterface, { Box, Button, Text }: Parts, docs: BandDocuments, index: number, columns: number, expanded: boolean) {
-  const plain = docs.tabs.length
-  const isDocument = index < plain
-  const all = [...docs.tabs.map(one => one.title), ...lists.map(labelOf)]
-  // A press on a name: a document comes into view at the top of the band, or a task list comes into view. The press
-  // keeps the path of the name that the band drew: a read of the lists can change their order before the press. While
-  // the pane shows the documents, a press on a list keeps the document in view for the band of a later narrow terminal.
-  const pathOf = (at: number) => (at < plain ? (docs.tabs[at] as { path: string }).path : (lists[at - plain] as List).path)
-  const pressOf = (at: number) => {
-    const isName = at < plain
-    const path = pathOf(at)
-    // A press on the document in view changes nothing: the band keeps its place.
-    if (isName && at === index && isDocument) return async () => {}
-    return async () => {
-      if (isName) {
-        if (await read($, covered)) await update($, covered, () => false)
-        await docs.select(path)
-        return
-      }
-      await update($, listInView, () => path)
-      // An update writes also a value that does not change.
-      if (plain > 0) {
-        isForgotten = false
-        if (!(await read($, covered))) await update($, covered, () => true)
-      }
-    }
-  }
-  return topCellsOf(all, plain, index, columns, lists.length > 0 ? { isExpanded: expanded } : undefined).flatMap((cell): RenderChildren[] => {
-    switch (cell.kind) {
-      case 'frame': return [<Text key={cell.key} color="subtle">{cell.text}</Text>]
-      case 'name': {
-        const key = cell.at < plain ? `document ${pathOf(cell.at)}` : pathOf(cell.at)
-        return [
-          <Button key={key} plain label={cell.label} dimColor={!cell.isView} onPress={pressOf(cell.at)}>
-            <Text bold={cell.isView}>{cell.label}</Text>
-          </Button>,
-        ]
-      }
-      case 'close': {
-        const path = pathOf(cell.at)
-        return [<Text key="close gap"> </Text>, <Button key="close" plain label="✕" dimColor onPress={() => docs.close(path)} />]
-      }
-      case 'more': return [<Button key="+more" plain label={cell.label} dimColor onPress={pressOf(cell.at)} />]
-      case 'fill':
-        return [
+// The cells of a line, one Text for each.
+function textsOf({ Text }: Pick<Parts, 'Text'>, cells: Cell[]) {
+  return cells.map(({ text, style }, at) => <Text key={`cell ${at}`} {...style}>{text}</Text>)
+}
+
+// The line with the name of a list: the top line of the frame, or a line between two lists (`bandTitleOf`).
+function titleOf({ Box, Text }: Parts, name: string, at: number, columns: number) {
+  return (
+    <Box key={`name ${at}`} width={columns}>
+      {bandTitleOf(name, columns, at === 0).map(cell => {
+        if (cell.kind === 'name') return <Text key="name" bold>{cell.label}</Text>
+        if (cell.kind === 'frame') return <Text key={cell.key} color="subtle">{cell.text}</Text>
+        return (
           <Box key="fill" flexGrow={1} width={0} height={1} overflow="hidden">
             <Text color="subtle">{'─'.repeat(columns)}</Text>
-          </Box>,
-        ]
-      default:
-        return [<Button key="completed" plain label={cell.label} dimColor onPress={() => update($, completedIn, now => (now === listsFolder ? '' : listsFolder))} />]
-    }
-  })
+          </Box>
+        )
+      })}
+    </Box>
+  )
 }
 
 // A line of the body between the two side borders. A Box that grows starts at width 0, so it takes only the free columns.
@@ -225,98 +157,86 @@ function side({ Box, Text }: Parts, columns: number, key: string, child: RenderC
   )
 }
 
-// A row of the list in the body, in columns: the task, the status, the agent, the model, and the harness (`rowCells` of
-// table.tsx).
-function rowOf(parts: Parts, columns: number, row: Row, at: number, widths: Widths) {
-  return side(parts, columns, `row ${at}`, rowCells(parts, taskLineOf(row), widths, columns - 4))
-}
-
-// The body of the band: each line of the rows that are not hidden. Claude Code scrolls the band.
-function bodyOf(parts: Parts, rows: Row[], columns: number) {
-  // 4 columns are the borders.
-  const widths = columnsOf(rows, columns - 4)
-  return rows.map((row, at) => rowOf(parts, columns, row, at, widths))
-}
-
-// The band step of `session.start`. The entry module calls it after `next`.
-export async function startBand($: EngineInterface, e: SessionStartInput) {
-  // The command runs at once, also during a turn. Its line is for the person alone.
-  await $.command.register({ name: 'band', description: BAND_COMMAND, immediate: true })
-  isInteractive = e.isInteractive
-  if (isInteractive) {
-    $.clock.every(1000, () => readBand($))
-    await readBand($)
-  }
-}
-
-// The band step of `session.load`. The entry module calls it after `next`.
-// /clear and /resume can bind a conversation with a different band folder. The read after the load finds it.
-export async function loadBand($: EngineInterface) {
-  if (isInteractive) await readBand($)
-}
-
-// The state of the band for the replies of the tools: whether a person sees the session, whether /band hid the band,
-// whether the person collapsed it, whether a survey held it and whether it had no room for its documents at its last draw,
-// and whether a task list is in view.
-export async function bandState($: EngineInterface) {
-  return {
-    isInteractive,
-    isHidden: (await read($, hidden)) !== null,
-    isCollapsed,
-    hasSurvey,
-    isTooShort,
-    isListInView: lists.length > 0 && (await isCovered($)),
-  }
-}
-
-// A show by Claude puts its document in view. While the band shows the documents, a show also shows the band again after
-// /band hid it, as a new list does.
-export async function showDocument($: EngineInterface, isInBand: boolean) {
-  if (await read($, covered)) await update($, covered, () => false)
-  if (isInBand) await update($, hidden, () => null)
-}
-
-// The band: the top line with the names of the documents and of the task lists, the document or the list in view, and the
-// bottom line. A task list has all its lines, and a document is as tall as its text: Claude Code scrolls the band.
+// The band: for each task list a line with its name and its lines, then the line "New to read", in one frame. With no task
+// list, or with no room for a line in the frame, the line "New to read" has no frame. Claude Code scrolls the band.
 export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, next: Next<'ui.render', RenderInput<'AbovePrompt'>>, docs: BandDocuments) {
   isCollapsed = e.props.isCollapsed
   hasSurvey = e.props.hasSurvey
-  documentCount = docs.tabs.length
-  // The top line and the bottom line take 2 lines. The rest is the body.
-  const lines = e.props.maxRows - 2
-  isTooShort = lines < 1
-  // The draw reads the view and the hide first. After those waits, it looks at the lists: a read can change them during a wait.
-  const path = await read($, listInView)
+  isTooShort = e.props.maxRows < 1
+  hasNotice = docs.unread !== undefined
+  // The draw reads the hide and the open names first. After those waits, it looks at the lists: a read can change them during a wait.
   const hide = await read($, hidden)
-  const completed = await read($, completedIn)
-  if (documentCount === 0 && !isForgotten && (await read($, covered))) isForgotten = true
-  const isListPressed = docs.tabs.length > 0 && lists.length > 0 && (await isCovered($))
-  const { isDocument, index } = bandViewOf(docs.tabs, docs.view, lists, path, isListPressed)
-  const list = isDocument ? undefined : lists[index - docs.tabs.length]
-  if (!list) drawnList = ''
-  if (hide !== null || e.props.hasSurvey || (lists.length === 0 && docs.tabs.length === 0) || lines < 1) return next(e)
-  const parts = $.ui.resolve(e)
-  const { Box, Text } = parts
-  const columns = e.props.bodyColumns
-  const expanded = completed === listsFolder
-  // A different list starts at its first row: Claude Code keeps the scroll of the band. The move is after this draw. A
-  // collapsed band does not scroll, so there the move waits.
-  if (list && list.path !== drawnList && !e.props.isCollapsed) {
-    drawnList = list.path
-    $.clock.after(0, () => $.ui.scroll({ to: 'start', in: e.requestId }))
+  const opened = await read($, names)
+  // The top line and the bottom line take 2 lines.
+  const isFramed = lists.length > 0 && e.props.maxRows > 2
+  const isNoticeDrawn = docs.unread !== undefined && !isTooShort
+  if (hide !== null || e.props.hasSurvey || (!isFramed && !isNoticeDrawn)) {
+    isAtNotice = false
+    return next(e)
   }
-  // The document has 1 empty column on each side, so that a wide Mermaid diagram fits.
+  const parts = $.ui.resolve(e)
+  const { Box, Button, Text } = parts
+  const columns = e.props.bodyColumns
+  // A line that a press works on is a Button. Its key has the thing that the press opens and not the place of the line: a read
+  // can change the order before the press. A plan can have more than one line.
+  const counts = new Map<string, number>()
+  const buttonOf = (press: string, onPress: () => Promise<unknown>, children: RenderChildren) => {
+    if (docs.isBare) return <Text>{children}</Text>
+    const count = counts.get(press) ?? 0
+    counts.set(press, count + 1)
+    return <Button key={count === 0 ? press : `${press} ${count}`} plain onPress={onPress}>{children}</Button>
+  }
+  const pressOf = (press: BandPress) => {
+    if (press.kind === 'plan') return () => docs.open(press)
+    return async () => {
+      await docs.see()
+      await update($, names, now => (now.includes(press.key) ? now.filter(one => one !== press.key) : [...now, press.key]))
+    }
+  }
+  const lineOf = ({ cells, press }: BandLine) => {
+    const texts = textsOf(parts, cells)
+    return press ? buttonOf(press.kind === 'plan' ? `plan ${press.path}` : `names ${press.key}`, pressOf(press), texts) : <Text>{texts}</Text>
+  }
+  const noticeOf = (doc: Tab, width: number) => {
+    const { text, command } = newToReadLine(docs.tabs, doc, width)
+    return buttonOf('new to read', () => docs.open(doc), [<Text key="text" bold color={UNREAD_COLOR.claude}>{text}</Text>, <Text key="command" dimColor>{command}</Text>])
+  }
+  // The band moves to the line "New to read" when the line comes. The move is after this draw. A collapsed band does not scroll,
+  // so there the move waits.
+  if (!isNoticeDrawn) isAtNotice = false
+  else if (!isAtNotice && !isCollapsed) {
+    isAtNotice = true
+    $.clock.after(0, () => $.ui.scroll({ to: 'end', in: e.requestId }))
+  }
+  if (!isFramed) return <Box width={columns}>{noticeOf(docs.unread as Tab, columns)}</Box>
   return (
     <Box flexDirection="column" width={columns}>
-      <Box key="top" width={columns}>{topLineOf($, parts, docs, index, columns, expanded)}</Box>
-      {!list ? (
-        <Box key="document" flexDirection="column" paddingLeft={1} width={columns}>{await docs.draw(columns - 2)}</Box>
-      ) : (
-        bodyOf(parts, rowsInBand(list, expanded), columns)
-      )}
+      {lists.flatMap((list, at) => [
+        titleOf(parts, list.name, at, columns),
+        // 4 columns are the borders.
+        ...bandLinesOf(list, { width: columns - 4, states, opened }).map((line, row) => side(parts, columns, `line ${at} ${row}`, lineOf(line))),
+      ])}
+      {docs.unread && side(parts, columns, 'notice', noticeOf(docs.unread, columns - 4))}
       <Text key="bottom" color="subtle">{`╰${'─'.repeat(columns - 2)}╯`}</Text>
     </Box>
   )
+}
+
+// The band step of `session.start`. The entry module calls it after `next`.
+export async function startBand($: EngineInterface) {
+  // The command runs at once, also during a turn. Its line is for the person alone.
+  await $.command.register({ name: 'band', description: BAND_COMMAND, immediate: true })
+}
+
+// The state of the band for the replies of the tools: whether /band hid the band, whether the person collapsed it, and whether
+// a survey held it or it had no room for the line "New to read" at its last draw.
+export async function bandState($: EngineInterface) {
+  return { isHidden: (await read($, hidden)) !== null, isCollapsed, hasSurvey, isTooShort }
+}
+
+// A show by Claude while the pane is not on the screen shows the band again after /band hid it, as a new list does.
+export async function showBand($: EngineInterface) {
+  if ((await read($, hidden)) !== null) await update($, hidden, () => null)
 }
 
 // The handlers of the band for the events that only the band uses.
@@ -325,15 +245,15 @@ export function registerBand(on: On) {
   on('ui.render', { component: 'AskUserQuestion' }, withFrame)
   on('ui.render', { component: 'Ask' }, withFrame)
 
-  // /band hides the band and the frame above a dialog, or shows them again. With no list and no document, with an
+  // /band hides the band and the frame above a dialog, or shows them again. With no list and no line "New to read", with an
   // argument, or while Ctrl+X Ctrl+A of Claude Code collapsed the band, it changes nothing. A mod cannot expand a
   // collapsed band.
   on('command.run', { command: 'band' }, async ($, e) => {
     const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
-    const answer = bandCommandOf(e.args, lists.length, documentCount, isCollapsed)
+    const answer = bandCommandOf(e.args, lists.length, hasNotice ? 1 : 0, isCollapsed, NOTICE_BAND_LINES)
     if (answer !== 'toggle') return say(answer)
     const paths = lists.map(one => one.path)
     const after = await update($, hidden, now => toggledHide(now, paths))
-    return say(hideLineOf(after))
+    return say(hideLineOf(after, NOTICE_BAND_LINES))
   })
 }

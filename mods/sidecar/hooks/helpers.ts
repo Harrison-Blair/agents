@@ -122,28 +122,6 @@ export function pageOf(viewRows: number) {
   return Math.max(1, viewRows - 2)
 }
 
-// The columns before the first document tab: one empty column, the "+" tab, and one column after it.
-const PLUS_COLUMNS = 7
-// The most tabs in the row, and the least title room of a tab when the row shows more than one tab.
-const MOST_TABS = 4
-const LEAST_ROOM = 12
-
-// Each document has a tab, also when the session has only one document. The tabs in the row share the row in equal
-// parts: each tab is its title room and six columns, and one column follows it. Claude Code cuts a long title with "…".
-// The row shows at most 4 tabs, and fewer when the title room would be less than 12 columns. It always shows one tab.
-// When more tabs are open, the row shows `fit` tabs from the tab `first`.
-export function rowOf(count: number, width: number) {
-  const roomOf = (fit: number) => Math.floor((width - PLUS_COLUMNS) / fit) - 7
-  let fit = Math.max(1, Math.min(count, MOST_TABS))
-  while (fit > 1 && roomOf(fit) < LEAST_ROOM) fit -= 1
-  return { fit: Math.min(count, fit), room: roomOf(fit) }
-}
-
-// The three lines of the tabs, plus the bar above them when some document tabs are out of view.
-export function tabRowsOf(count: number, fit: number) {
-  return fit > 0 && count > fit ? 4 : 3
-}
-
 // A title is one line of text. A control character (a line break, a tab character, an escape sequence) breaks the tab
 // row, and a line or paragraph separator (U+2028, U+2029) has no width on the screen.
 export function isOneLine(title: string) {
@@ -155,7 +133,7 @@ export function isDocument(path: string) {
 }
 
 // A value from a file that a person can edit (the store, the transcript) has the form of a tab: the path of a document and a title.
-export function isTabShape(one: { path?: unknown; title?: unknown } | null | undefined) {
+function isTabShape(one: { path?: unknown; title?: unknown } | null | undefined) {
   return typeof one?.path === 'string' && typeof one.title === 'string' && isDocument(one.path)
 }
 
@@ -200,16 +178,6 @@ export function hashOf(text: string) {
 
 // The tab state. Each function takes the state and gives the state after the change. A list is in the order of the row.
 
-// A show: the tab of `doc.path` gets the title of `doc`, or a new tab comes at the right end.
-export function shownIn<T extends { path: string }>(list: T[], doc: T) {
-  return list.some(one => one.path === doc.path) ? list.map(one => (one.path === doc.path ? doc : one)) : [...list, doc]
-}
-
-// An open from the list of closed documents: the tab comes at the right end.
-export function lastIn<T extends { path: string }>(list: T[], doc: T) {
-  return [...list.filter(one => one.path !== doc.path), doc]
-}
-
 // A rename: the entry of `path` gets the title `title`.
 export function renamedIn<T extends { path: string; title: string }>(list: T[], path: string, title: string) {
   return list.map(one => (one.path === path ? { ...one, title } : one))
@@ -236,7 +204,112 @@ export function restoredIn<T extends { path: string }>(kept: T[], found: T[], sh
   return { list: found, shown: found.some(one => one.path === shown) ? shown : neighborOf(kept, found, shown) }
 }
 
-// The scroll and target math of the pane and of the band.
+// The state of the tabs with the marks of the person: unread, finished, and the versions before a document. Each function
+// takes the tabs and gives the tabs after the change. It gives `list` itself when nothing changes.
+
+// A tab. `unread` is there while the person did not read the document: the number of its last show, so the highest number is
+// the newest. `isFinished`: the request of the plan is done. `versions`: the paths of the versions before it, the oldest
+// first. `old`: the path of the version of `versions` that the tab shows in the place of its document.
+export type ReadTab = { path: string; title: string; unread?: number; isFinished?: true; versions?: string[]; old?: string }
+
+// A value from a file that a person can edit has the form of a `ReadTab`. A tab that an older Sidecar kept has it too.
+export function isReadTab(one: ReadTab | null | undefined) {
+  return isTabShape(one) && ['number', 'undefined'].includes(typeof one?.unread) && [true, undefined].includes(one?.isFinished) &&
+    (one?.versions === undefined || (Array.isArray(one.versions) && one.versions.length > 0 && one.versions.every(isDocument))) && (one?.old === undefined || one.versions?.includes(one.old) === true)
+}
+
+// The tabs with the fields `fields` in the tab `path`. A field that is undefined goes.
+function changedIn(list: ReadTab[], path: string, fields: Partial<Record<keyof ReadTab, unknown>>) {
+  return list.map(one => (one.path === path ? (Object.fromEntries(Object.entries({ ...one, ...fields }).filter(([, value]) => value !== undefined)) as ReadTab) : one))
+}
+
+function nextUnread(list: ReadTab[]) {
+  return Math.max(0, ...list.map(one => one.unread ?? 0)) + 1
+}
+
+// The version that a new document replaces: the path of its file, and whether that file can be read now.
+export type Replaced = { path: string; isReadable: boolean }
+
+// A show by an agent: the tab of `doc` is unread. The document takes the place of the tab `replaces`, and keeps the path of
+// that version when its file can be read: a link to a lost file would open nothing. With no such tab, an open tab keeps its
+// place and a new tab comes at the right end. A document that replaces itself is a rewrite of its file: it gets no version.
+// A finished document stays finished. A new version is a different document, and starts with no such mark.
+export function shownTabIn(list: ReadTab[], doc: { path: string; title: string }, replaces?: Replaced): ReadTab[] {
+  const was = list.find(one => one.path === doc.path)
+  const before = list.find(one => one.path === replaces?.path)
+  const known = [...(was?.versions ?? []), ...(before?.versions ?? []), ...(replaces ? [replaces.path] : [])]
+  const versions = [...new Set(known)].filter(one => one !== doc.path && (one !== replaces?.path || replaces.isReadable))
+  const tab: ReadTab = {
+    path: doc.path, title: doc.title, unread: nextUnread(list),
+    ...(was?.isFinished ? { isFinished: true } : {}),
+    ...(versions.length > 0 ? { versions } : {}),
+  }
+  const place = before ?? was
+  return place ? list.flatMap(one => (one === place ? [tab] : one === was ? [] : [one])) : [...list, tab]
+}
+
+// A `view` by an agent: the tab `path` is unread, and shows its document, not a version before it. An edit of the file
+// changes no tab.
+export function unreadIn(list: ReadTab[], path: string) {
+  return changedIn(list, path, { unread: nextUnread(list), old: undefined })
+}
+
+// The person opens the document `doc`, from its tab, the band or the "+" list: the tab is read. An open tab keeps its
+// place. A document with no tab gets one at the right end.
+export function openedIn(list: ReadTab[], doc: { path: string; title: string }): ReadTab[] {
+  const tab = list.find(one => one.path === doc.path)
+  if (!tab) return [...list, { path: doc.path, title: doc.title }]
+  return tab.unread === undefined ? list : changedIn(list, doc.path, { unread: undefined })
+}
+
+// The person scrolls, presses, drags, uses a key of Sidecar or types in the prompt: the document in view (`shown`) is
+// read, when `isOnScreen`: at least one row of its present text was drawn, and the person sees that draw. A draw of the text
+// before a change of the file does not count.
+export function seenIn(list: ReadTab[], shown: string, isOnScreen: boolean) {
+  const tab = list.find(one => one.path === shown)
+  return tab && isOnScreen ? openedIn(list, tab) : list
+}
+
+// The tab `path` shows its version `version`, or its document again when `version` is its own path.
+export function versionIn(list: ReadTab[], path: string, version: string) {
+  return changedIn(list, path, { old: version === path ? undefined : version })
+}
+
+// The file of the version `version` is gone: the version leaves the versions of the tab `path`. The version that the tab shows
+// stays, because its text is on the screen.
+export function withoutVersion(list: ReadTab[], path: string, version: string) {
+  const tab = list.find(one => one.path === path)
+  const versions = tab?.versions?.filter(one => one !== version || one === tab.old) ?? []
+  return changedIn(list, path, { versions: versions.length > 0 ? versions : undefined })
+}
+
+// The file that a tab shows: its document, or the version that the person opened.
+export function fileOf(tab: ReadTab) {
+  return tab.old ?? tab.path
+}
+
+// The path of the tab that has the document `path`, also as a version before its document, else `path`. A row of a task list
+// can still name the version before.
+export function tabPathOf(list: ReadTab[], path: string) {
+  return (list.find(one => one.path === path) ?? list.find(one => one.versions?.includes(path)))?.path ?? path
+}
+
+// A read of the lists: the tabs of the plans `finished` get the mark, and the tabs of the plans `open` lose it. Each other
+// tab keeps its mark, so an empty list or a failed read changes nothing.
+export function finishedIn(list: ReadTab[], { finished, open }: { finished: string[]; open: string[] }) {
+  const isOf = (one: ReadTab, plans: string[]) => plans.some(plan => tabPathOf(list, plan) === one.path)
+  const changed = list.filter(one => (one.isFinished ? isOf(one, open) : isOf(one, finished) && !isOf(one, open)))
+  return changed.reduce((all, one) => changedIn(all, one.path, { isFinished: one.isFinished ? undefined : true }), list)
+}
+
+// The tabs that stay: a finished tab leaves when it is read and is not the tab in view (`shown`). Call it after each change
+// of the tabs and of the tab in view.
+export function stayingIn(list: ReadTab[], shown: string) {
+  const stays = list.filter(one => !one.isFinished || one.unread !== undefined || one.path === shown)
+  return stays.length === list.length ? list : stays
+}
+
+// The scroll and target math of the pane, of the full window, and of the band.
 
 // The last row that can be the first row in view: 0 when the document fits.
 export function lastTopOf(contentRows: number, viewRows: number) {
@@ -266,16 +339,6 @@ export function scrollStep(by: number, hasPointer: boolean, asked: { contentRows
   return Math.sign(by) * step
 }
 
-// The first tab of a row of `fit` tabs of `count` tabs, from the first tab `first` that a slide or the wheel asks for.
-export function firstOf(first: number, count: number, fit: number) {
-  return Math.max(0, Math.min(first, count - fit))
-}
-
-// The first tab of the row that shows the tab `index` (-1: none), from the first tab `first` of the last draw.
-export function slidFirst(first: number, count: number, fit: number, index: number) {
-  return firstOf(index >= 0 ? Math.max(Math.min(first, index), index - fit + 1) : first, count, fit)
-}
-
 // The first row of the last part of the parts down to a target, from the empty rows above each part and the rows of
 // each part. Undefined with no part, or when a part has no measure.
 export function targetTopOf(gaps: number[], rows: (number | undefined)[]) {
@@ -297,29 +360,38 @@ export function screenOf(parts: { gap: number; rows?: number; heading?: string }
   }
 }
 
-// The lines of each row of the list of closed documents, and the first row of the row `index`. The search field, the
-// header and the line are the first three rows.
+// The lines of each row of the "+" list, and the first row of the row `index`. The search field, the header and the line are
+// the first three rows. The list has two groups, and the name of a group has one line above its first row. `openCount` is the
+// count of the open documents among the rows.
 export const ROW_LINES = 3
-export function rowStartOf(index: number) {
-  return 3 + index * ROW_LINES
+export function rowStartOf(index: number, openCount: number) {
+  const names = openCount > 0 && index >= openCount ? 2 : 1
+  return 3 + names + index * ROW_LINES
+}
+
+// The count of the lines of the list with `count` rows in groups.
+export function listLinesOf(count: number, openCount: number) {
+  return count === 0 ? 3 : rowStartOf(count - 1, openCount) + ROW_LINES
 }
 
 // The first row in view that shows the row `row` completely, from the first row in view `top`.
-export function rowTopOf(top: number, row: number, viewRows: number) {
-  return Math.max(Math.min(top, rowStartOf(row)), rowStartOf(row) + ROW_LINES - viewRows)
+export function rowTopOf(top: number, row: number, viewRows: number, openCount: number) {
+  const start = rowStartOf(row, openCount)
+  return Math.max(Math.min(top, start), start + ROW_LINES - viewRows)
 }
 
 // The row that the keys choose after a scroll: the row `row` when it is completely in view, else the first row that is
 // completely in view when the row went out above, or the last one when it went out below. `count` rows show.
-export function rowInViewOf(count: number, top: number, viewRows: number, row: number) {
-  const shown = Array.from({ length: count }, (_, index) => index).filter(index => rowStartOf(index) >= top && rowStartOf(index) + ROW_LINES <= top + viewRows)
+export function rowInViewOf(count: number, top: number, viewRows: number, row: number, openCount: number) {
+  const startOf = (index: number) => rowStartOf(index, openCount)
+  const shown = Array.from({ length: count }, (_, index) => index).filter(index => startOf(index) >= top && startOf(index) + ROW_LINES <= top + viewRows)
   if (shown.length === 0 || shown.includes(row)) return row
-  return rowStartOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
+  return startOf(row) < top ? (shown[0] as number) : (shown[shown.length - 1] as number)
 }
 
-// The kept target of a place: the tab, the first line of the target section, the text of the tab at the call, and the
-// count of the calls with a place. The path is empty when no target is kept.
-export type Target = { path: string; line: number; text: string; call: number }
+// The kept target of a place: the tab, the first line of the target section, and the text of the tab at the call. The path
+// is empty when no target is kept.
+export type Target = { path: string; line: number; text: string }
 
 // The events that change the kept target:
 // - `place`: a call with a place keeps a new target. Each call is a new request, also for the same target.
@@ -328,23 +400,20 @@ export type Target = { path: string; line: number; text: string; call: number }
 //   read of the tab in view, and `shown` was the tab in view. A different tab ends the target, also a return to the tab
 //   of the target from a different tab. `shown` counts only when `wasTarget` is true. The caller compares before the
 //   read: a newer target that a call keeps during the read stays.
-// - `close`: a close of a tab. In the band each close ends the target. The pane keeps the target of the tab in view.
 // - `end`: the person moved the view, a call with no place, an open of the selector, or a place that became wrong.
 export type TargetEvent =
   | { kind: 'place'; path: string; line: number; text: string }
   | { kind: 'text'; path: string; text: string }
   | { kind: 'select'; path: string; wasTarget: boolean; shown: string }
-  | { kind: 'close'; isInBand: boolean }
   | { kind: 'end' }
 
 // The kept target after the event. The result is `target` itself when the event does not change it.
 export function targetAfter(target: Target, event: TargetEvent): Target {
   const ended = { ...target, path: '' }
   switch (event.kind) {
-    case 'place': return { path: event.path, line: event.line, text: event.text, call: target.call + 1 }
+    case 'place': return { path: event.path, line: event.line, text: event.text }
     case 'text': return target.path !== event.path || target.text === event.text ? target : ended
     case 'select': return !event.wasTarget || event.path !== event.shown ? ended : target
-    case 'close': return event.isInBand ? ended : target
     default: return ended
   }
 }
@@ -355,15 +424,15 @@ export function isTargetOf(target: Target, path: string, text: string) {
   return target.path === path && target.text === text
 }
 
-// The list of closed documents.
+// The "+" list.
 
-// The documents of the project that the list shows: each document that is not an open tab.
+// The documents of the project that are not an open tab.
 export function closedOf<T extends { path: string }>(documents: T[], tabs: { path: string }[]) {
   const open = new Set(tabs.map(one => one.path))
   return documents.filter(one => !open.has(one.path))
 }
 
-// A cell of the list of closed documents as the list shows it: each control character shows as its escape, as "\n" for a
+// A cell of the "+" list as the list shows it: each control character shows as its escape, as "\n" for a
 // line break and "\u0085" for U+0085. JSON gives no escape for U+007F to U+009F. A path can contain a control character,
 // and a row keeps its lines. The search finds the text as it shows.
 export function shownCell(text: string) {
@@ -373,7 +442,7 @@ export function shownCell(text: string) {
   })
 }
 
-// The columns of the list of closed documents: the title takes `titleShare` percent of the width, the date `date`
+// The columns of the "+" list: the title takes `titleShare` percent of the width, the date `date`
 // columns, and the path the rest. `gap` columns are between two columns.
 export const SELECTOR_COLUMNS = { titleShare: 30, date: 16, gap: 2 }
 
@@ -396,4 +465,19 @@ export function closedRowsOf(choices: { path: string; title: string; shown: numb
     cells: [one.title, placeOf(one.path, /^[A-Za-z]:/.test(one.path) ? homes.windows : homes.unix), dateOf(one.shown)].map(shownCell),
   }))
   return rows.filter(row => isMatch(row.cells, text))
+}
+
+// The documents of the project for the "+" list: the open tabs, then the finished and closed documents, each group in the
+// order of `documents`.
+export function documentsOf<T extends { path: string }>(documents: T[], tabs: { path: string }[]) {
+  const closed = closedOf(documents, tabs)
+  return [...documents.filter(one => !closed.includes(one)), ...closed]
+}
+
+// The rows of the "+" list that the search text `text` keeps (`closedRowsOf`), and whether each document is open and unread.
+export function documentRowsOf(documents: { path: string; title: string; shown: number }[], tabs: ReadTab[], homes: { unix: string | undefined; windows: string | undefined }, text: string) {
+  return closedRowsOf(documentsOf(documents, tabs), homes, text).map(row => {
+    const tab = tabs.find(one => one.path === row.path)
+    return { ...row, isOpen: tab !== undefined, isUnread: tab?.unread !== undefined }
+  })
 }

@@ -1,18 +1,18 @@
-// The list of closed documents of the Pi view of /sidecar: the search text, the chosen row, and the lines, as the
-// selector of the Claude Code pane draws them. The rules come from the shared library: the documents that are not open
-// (`closedOf`), the rows that the search keeps (`closedRowsOf`), the columns (`selectorWidthsOf`), the move of the chosen
-// row (`rowAfter`), and the scroll (`rowTopOf`, `rowInViewOf`, `pageOf`, `lastTopOf`, `ROW_LINES`). It imports no Pi
+// The list of the documents ("+") of the Pi view of /sidecar: the search text, the chosen row, and the lines, as the
+// selector of the Claude Code pane draws them. The rules come from the shared library: the rows of the open and of the
+// documents that the search keeps (`documentRowsOf`), the columns (`selectorWidthsOf`), the move of the chosen
+// row (`rowAfter`), and the scroll (`rowTopOf`, `rowInViewOf`, `pageOf`, `lastTopOf`, `listLinesOf`). It imports no Pi
 // package.
-import { closedOf, closedRowsOf, lastTopOf, pageOf, ROW_LINES, rowAfter, rowInViewOf, rowStartOf, rowTopOf, SELECTOR_COLUMNS, selectorWidthsOf } from "../../mods/sidecar/hooks/helpers.ts";
-import { cutTo, graphemesOf, padTo } from "../../mods/sidecar/hooks/list.ts";
-import { LABELS } from "../../mods/sidecar/hooks/replies.ts";
+import { documentRowsOf, lastTopOf, listLinesOf, pageOf, type ReadTab, ROW_LINES, rowAfter, rowInViewOf, rowStartOf, rowTopOf, SELECTOR_COLUMNS, selectorWidthsOf } from "../../mods/sidecar/hooks/helpers.ts";
+import { cutTo, graphemesOf, padTo, UNREAD_COLOR } from "../../mods/sidecar/hooks/list.ts";
+import { GROUP_LABELS, LABELS } from "../../mods/sidecar/hooks/replies.ts";
 import type { Entry } from "./store.ts";
 
 // The home folder of Unix and of Windows, for the Path column (`~`).
 export type Homes = { unix: string | undefined; windows: string | undefined };
 
-// The styles of the lines: the measure of Pi, the dim text, and the chosen row.
-export type PickStyle = { widthOf(text: string): number; dim(text: string): string; chosen(text: string): string };
+// The styles of the lines: the measure of Pi, the dim text, the title of an unread document, and the chosen row.
+export type PickStyle = { widthOf(text: string): number; dim(text: string): string; bold(text: string): string; color(color: `#${string}`, text: string): string; chosen(text: string): string };
 
 // The lines of a text in a column of `width` columns: at most `count` lines, and the last line ends with "…" when the
 // text continues. A line breaks between two characters as the person sees them (graphemes).
@@ -112,9 +112,9 @@ export class Picker {
     this.visit++;
   }
 
-  // The rows that the list shows: each document that is not an open tab, and that the search keeps.
-  rows(tabs: { path: string }[], homes: Homes) {
-    return closedRowsOf(closedOf(this.entries, tabs), homes, this.text);
+  // The rows that the list shows: each document that the search keeps, the open tabs first.
+  rows(tabs: ReadTab[], homes: Homes) {
+    return documentRowsOf(this.entries, tabs, homes, this.text);
   }
 
   // A new search text starts at the first row: Enter opens the first row that the search keeps.
@@ -140,18 +140,20 @@ export class Picker {
     this.isRowWanted = true;
   }
 
-  // A scroll of `by` lines (the wheel), or of `by` pages, of `count` rows in `viewRows` lines. The bounds apply at the
+  // A scroll of `by` lines (the wheel), or of `by` pages, of the rows `rows` in `viewRows` lines. The bounds apply at the
   // event. The chosen row is then a row that is completely in view.
-  scroll(by: number, isPage: boolean, count: number, viewRows: number) {
-    const last = lastTopOf(rowStartOf(count), viewRows);
+  scroll(by: number, isPage: boolean, rows: { isOpen: boolean }[], viewRows: number) {
+    const openCount = rows.filter((one) => one.isOpen).length;
+    const last = lastTopOf(listLinesOf(rows.length, openCount), viewRows);
     this.top = Math.max(0, Math.min(last, this.top + (isPage ? by * pageOf(viewRows) : by)));
-    this.row = rowInViewOf(count, this.top, viewRows, this.row);
+    this.row = rowInViewOf(rows.length, this.top, viewRows, this.row, openCount);
     this.isRowWanted = false;
   }
 
   // The lines of the list, `width` columns and `viewRows` lines: the search field, the header and its line, then
-  // `ROW_LINES` lines for each row. With no document of the project, "No documents" is in the center, with no field.
-  lines(tabs: { path: string }[], homes: Homes, width: number, viewRows: number, style: PickStyle) {
+  // `ROW_LINES` lines for each row, with the name of each group above its first row. With no document of the project,
+  // "No documents" is in the center, with no field.
+  lines(tabs: ReadTab[], homes: Homes, width: number, viewRows: number, style: PickStyle) {
     const { widthOf } = style;
     const pad = (line: string) => padTo(line, width, widthOf);
     const center = (text: string, count: number) => {
@@ -160,7 +162,7 @@ export class Picker {
       return Array.from({ length: count }, (_, at) => (at === Math.floor((count - 1) / 2) ? line : " ".repeat(width)));
     };
     this.drawn = [];
-    if (closedOf(this.entries, tabs).length === 0) return center(LABELS.noDocuments, viewRows);
+    if (this.entries.length === 0) return center(LABELS.noDocuments, viewRows);
     const field = pad(cutTo(`${LABELS.search}: ${this.text}▏`, width, widthOf));
     const rows = this.rows(tabs, homes);
     if (rows.length === 0) return [field, ...center(LABELS.noMatch, viewRows - 1)];
@@ -170,19 +172,27 @@ export class Picker {
     const header = pad(cutTo(cellsLine(LABELS.columns.map((one, at) => cutTo(one, widths[at] as number, widthOf))), width, widthOf));
     // The keys keep the chosen row in view. After a scroll, the chosen row is a row that is completely in view. When a
     // complete row cannot fit, the first line of the chosen row, with its title, is in view.
-    const last = lastTopOf(rowStartOf(rows.length), viewRows);
+    const openCount = rows.filter((one) => one.isOpen).length;
+    const last = lastTopOf(listLinesOf(rows.length, openCount), viewRows);
     this.row = Math.min(this.row, rows.length - 1);
-    if (this.isRowWanted) this.top = viewRows < ROW_LINES ? rowStartOf(this.row) : rowTopOf(this.top, this.row, viewRows);
+    if (this.isRowWanted) this.top = viewRows < ROW_LINES ? rowStartOf(this.row, openCount) : rowTopOf(this.top, this.row, viewRows, openCount);
     this.isRowWanted = false;
     this.top = Math.min(this.top, last);
-    this.row = rowInViewOf(rows.length, this.top, viewRows, this.row);
+    this.row = rowInViewOf(rows.length, this.top, viewRows, this.row, openCount);
     const all = [field, style.dim(header), style.dim("─".repeat(width))];
     const paths = ["", "", ""];
     rows.forEach((one, index) => {
+      if (index === 0 || index === openCount) {
+        all.push(style.dim(pad(cutTo(one.isOpen ? GROUP_LABELS.open : GROUP_LABELS.closed, width, widthOf))));
+        paths.push("");
+      }
       const cells = one.cells.map((cell, at) => wrapTo(cell, widths[at] as number, ROW_LINES, widthOf));
       for (let line = 0; line < ROW_LINES; line++) {
         const text = pad(cutTo(cellsLine(cells.map((lines) => lines[line] ?? "")), width, widthOf));
-        all.push(index === this.row ? style.chosen(text) : text);
+        // The title of an unread document has the style of its tab. It is the first column.
+        const title = cells[0]?.[line] ?? "";
+        const painted = one.isUnread && title !== "" ? style.color(UNREAD_COLOR.pi, style.bold(title)) + text.slice(title.length) : text;
+        all.push(index === this.row ? style.chosen(painted) : painted);
         paths.push(one.path);
       }
     });
@@ -191,7 +201,7 @@ export class Picker {
   }
 
   // The entry of the chosen row, or undefined with no row.
-  chosen(tabs: { path: string }[], homes: Homes) {
+  chosen(tabs: ReadTab[], homes: Homes) {
     const path = this.rows(tabs, homes)[this.row]?.path;
     return this.entries.find((one) => one.path === path);
   }

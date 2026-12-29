@@ -1,15 +1,15 @@
 import type { EngineInterface } from 'claude-code'
 import { isOneLine, lastTopOf, placeTargetOf, renamedIn, screenOf } from './helpers'
 import type { Place } from './helpers'
+import { tabTitleOf } from './list'
 import {
-  bandNote, CLOSE_PANE_REPLY, closeReply, moveReply, openPaneReply, paneNoteOf, placeError, placeIn, placeWords, renameReply,
-  screenNote, SHOW_SCHEMA, showDescription, TABS_DESCRIPTION, TABS_SCHEMA, TABS_SEARCH_HINT, tabsError, viewChangedError, viewGoneReply,
-  viewReply, listReply,
+  CLAUDE_TOOL_FACTS, closedReply, closeReply, documentNote, moveReply, openPaneReply, paneNoteOf, placeError, placeIn, placeWords, renameReply, screenNote,
+  SHOW_INPUT_SCHEMA, showToolText, tabListReply, TABS_SCHEMA, TABS_SEARCH_HINT, tabsError, tabsToolText, viewErrorReply, viewGoneReply, viewReply,
 } from './replies'
-import type { BandState, Input } from './replies'
-import { changeTarget, drawn, keys, PANE, partRows, readDismissed, readDocs, readPicking, readShown, readTexts, tops, updateDocs } from './state'
+import type { Input, NoticeState } from './replies'
+import { changeTarget, drawn, keys, PANE, partRows, readDocs, readShown, readTexts, screen, tops, updateChoices, updateDocs } from './state'
 import { changeList } from './store'
-import { close, dismiss, isInBand, moveTab, openPane, paneEntryOf, putInView, select } from './actions'
+import { close, dismiss, isPaneShown, isSelectorInView, moveTab, openByTool, paneEntryOf, seatOf, select, unread, unreadDocument } from './actions'
 import { placeNow } from './focus'
 
 // The tools of the sidecar part: the glue between Claude Code and the tool contract of `replies.ts`, and the actions of
@@ -21,15 +21,13 @@ export async function isOnScreen($: EngineInterface) {
   return (await paneEntryOf($))?.isPlaced === true
 }
 
-// The state of the pane as the person sees it, from the entry of `$.ui.panes()`.
-export async function paneNote($: EngineInterface) {
-  return paneNoteOf(await paneEntryOf($))
-}
+// The state of the band for a reply: `NoticeState` with no title.
+export type BandState = Omit<NoticeState, 'title'>
 
-// The reply note of a tool action: the note of the band while the documents show in the band (`inBand`), else the note
-// of the pane. `band` gives the state of the band.
-export async function areaNote($: EngineInterface, inBand: boolean, band: () => Promise<BandState>) {
-  return inBand ? bandNote(await band()) : paneNote($)
+// The note of each reply that speaks about a document: where the person finds it. `band` gives the state of the band.
+export async function noteNow($: EngineInterface, band: () => Promise<BandState>) {
+  const doc = await unreadDocument($)
+  return documentNote(screen.isInteractive, paneNoteOf(await seatOf($)), { ...(await band()), title: doc ? tabTitleOf(doc.title) : '' })
 }
 
 // The keys of the call that Claude Code puts beside the input of the tool.
@@ -37,7 +35,6 @@ export const RESERVED = ['tool', 'tool_use_id', 'agentId', 'requestMeta']
 
 // Keep the target of the place of a call for the tab `path` with the text `text`, and give the words of the reply for the
 // place. With no place, the kept target ends, also the target of a different tab, and the reply has no words for it.
-// Each call with a place is a new request, also for the same target: `call` counts them.
 export function keepTarget(path: string, text: string, place: Place | undefined) {
   if (!place) {
     changeTarget({ kind: 'end' })
@@ -51,34 +48,29 @@ export function keepTarget(path: string, text: string, place: Place | undefined)
 
 // One action of the tool. Each action uses the code of the person's action, and takes no keyboard.
 
-// `close`: a press closes a tab of the row. The tool can close the tab in view also while the row shows other tabs.
 async function closeByTool($: EngineInterface, { path }: Input) {
-  const wasInView = !(await readPicking($)) && (await readShown($)) === path
   await close($, path)
-  if (wasInView) putInView($, await readShown($))
   return closeReply(path)
 }
 
 async function renameByTool($: EngineInterface, { path, title }: Input) {
   await updateDocs($, list => renamedIn(list, path, title))
   await changeList($, all => renamedIn(all, path, title))
+  await updateChoices($, all => renamedIn(all, path, title))
   return renameReply(path, title)
 }
 
-// `move`: a drag moves a tab of the row. The tool moves each open tab. A close by the person during the call removes the tab.
 async function moveByTool($: EngineInterface, { path, position }: Input, band: () => Promise<BandState>) {
-  await moveTab($, path, position - 1, at => at >= 0)
-  if (!(await readPicking($))) putInView($, await readShown($))
-  return moveReply(path, position, await areaNote($, await isInBand($), band))
+  await moveTab($, path, position - 1)
+  return moveReply(path, position, await noteNow($, band))
 }
 
 async function viewByTool($: EngineInterface, input: Input, band: () => Promise<BandState>) {
   const { path } = input
-  // A view with no place ends the kept target before the read of the file: a draw during the read keeps the request for
-  // the top of the band.
+  // A view with no place ends the kept target before the read of the file: a draw during the read keeps no old target.
   if (!placeIn(input)) changeTarget({ kind: 'end' })
+  await unread($, path)
   if (!(await select($, path))) return viewGoneReply(path)
-  putInView($, path)
   // As for `show`: with the keys in the tab row, the mark goes to the shown tab.
   if ((await placeNow($)) === 'tabs') keys.mark = path
   // The file can change between the check of the place and this read. The tab is in view and in the row.
@@ -86,24 +78,24 @@ async function viewByTool($: EngineInterface, input: Input, band: () => Promise<
   const wrong = placeIn(input) ? placeError(text, input) : ''
   if (wrong) {
     changeTarget({ kind: 'end' })
-    return { deny: viewChangedError(wrong, path, await readDismissed($)) }
+    return { deny: viewErrorReply(wrong, path, await noteNow($, band)) }
   }
-  const at = keepTarget(path, text, placeIn(input))
-  if (await isInBand($)) return viewReply(path, at, await band(), '')
-  return viewReply(path, at, undefined, await paneNote($))
+  return viewReply(path, keepTarget(path, text, placeIn(input)), await noteNow($, band))
 }
 
 // `open_pane`: an open of a pane that Claude Code holds neither places it nor brings it to the front: only the person
 // does. So only a closed pane gets an open.
-async function openPaneByTool($: EngineInterface) {
-  if (!(await paneEntryOf($))) await openPane($, false)
-  return openPaneReply(await paneNote($))
+async function openPaneByTool($: EngineInterface, band: () => Promise<BandState>) {
+  if (!(await paneEntryOf($))) await openByTool($, await band())
+  return openPaneReply(await noteNow($, band))
 }
 
-async function closePaneByTool($: EngineInterface) {
+async function closePaneByTool($: EngineInterface, band: () => Promise<BandState>) {
   await dismiss($)
   await $.ui.close({ id: PANE })
-  return CLOSE_PANE_REPLY
+  const doc = await unreadDocument($)
+  const note = documentNote(screen.isInteractive, '', { ...(await band()), title: doc ? tabTitleOf(doc.title) : '' })
+  return closedReply(note, (await readDocs($)).length > 0, 'pane')
 }
 
 // The work of each action. Claude Code loads a hooks module only when each call that passes `$` names its function,
@@ -111,13 +103,13 @@ async function closePaneByTool($: EngineInterface) {
 // `band` gives the state of the band at the time of the reply.
 export async function runAction($: EngineInterface, input: Input, band: () => Promise<BandState>): Promise<string | { deny: string }> {
   switch (input.action) {
-    case 'list': return listOf($, await band())
+    case 'list': return listOf($, band)
     case 'close': return closeByTool($, input)
     case 'rename': return renameByTool($, input)
     case 'move': return moveByTool($, input, band)
     case 'view': return viewByTool($, input, band)
-    case 'open_pane': return openPaneByTool($)
-    default: return closePaneByTool($)
+    case 'open_pane': return openPaneByTool($, band)
+    default: return closePaneByTool($, band)
   }
 }
 
@@ -130,31 +122,30 @@ export async function wrongInput($: EngineInterface, input: Record<string, unkno
   })
 }
 
-// The reply of the action `list`. While the documents show in the band, the band has no selector, and the band does not
-// say which part of the document is on the screen. A closed pane shows no tab and no selector.
-async function listOf($: EngineInterface, band: BandState) {
+// The reply of the action `list`. A pane that is not on the screen shows no tab and no selector.
+async function listOf($: EngineInterface, band: () => Promise<BandState>) {
   const list = await readDocs($)
   const path = await readShown($)
-  if (list.length > 0 && (await isInBand($))) return listReply(list, path, { where: 'band', band })
-  if (list.length === 0 && !band.isInteractive) return listReply(list, path, { where: 'none', band })
-  const isPicking = await readPicking($)
-  const entry = await paneEntryOf($)
-  const note = paneNoteOf(entry)
-  if (!entry) return listReply(list, path, { where: 'pane', paneNote: note, isPicking: false, screen: null })
-  return listReply(list, path, { where: 'pane', paneNote: note, isPicking, screen: screenNote(screenNow(path, note === '')) })
+  const isPicking = await isSelectorInView($, list)
+  const isShown = await isPaneShown($)
+  return tabListReply(list, path, {
+    head: openPaneReply(await noteNow($, band)),
+    isPicking: isShown && isPicking,
+    screen: isShown ? screenNote(screenNow(path)) : null,
+  })
 }
 
 // The headings of the tab in view whose first row is on the screen, and whether the view cuts a section at the top or
 // at the bottom. The pane knows them only when it is on the screen and measured each part of the document.
-function screenNow(path: string, isOnScreen: boolean) {
-  if (!isOnScreen || drawn.view !== path) return undefined
+function screenNow(path: string) {
+  if (drawn.view !== path) return undefined
   const top = Math.min(tops.get(path) ?? 0, lastTopOf(drawn.contentRows, drawn.rows))
   return screenOf(drawn.parts.map(one => ({ gap: one.gap, rows: partRows.get(one.key), ...(one.heading === undefined ? {} : { heading: one.heading }) })), top, drawn.rows)
 }
 
 // The tools of the mod: `show`, whose description gives the document folder of the project, and `tabs`.
 export async function registerTools($: EngineInterface, folder: string) {
-  await $.tool.register({ name: 'show', description: showDescription(folder, 'sidecar:pane'), inputSchema: SHOW_SCHEMA, isDeferred: false })
+  await $.tool.register({ name: 'show', description: showToolText(folder, 'sidecar:pane', CLAUDE_TOOL_FACTS), inputSchema: SHOW_INPUT_SCHEMA, isDeferred: false })
   // The tool is not read-only and not destructive: no action deletes a file.
-  await $.tool.register({ name: 'tabs', description: TABS_DESCRIPTION, searchHint: TABS_SEARCH_HINT, inputSchema: TABS_SCHEMA, isDeferred: true })
+  await $.tool.register({ name: 'tabs', description: tabsToolText(CLAUDE_TOOL_FACTS), searchHint: TABS_SEARCH_HINT, inputSchema: TABS_SCHEMA, isDeferred: true })
 }

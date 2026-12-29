@@ -54,9 +54,9 @@ test('the tab area stays at the first rows of the pane, and the document moves b
   for (const top of [0, 30]) {
     await scroll($, top)
     const { tabRow, cut, document, rest } = await partsOf(ui)
-    // The tab area is the first part of the pane: the 3 lines of the tabs.
-    expect(tabRow?.props).toEqual({ height: 3, paddingLeft: 1 })
-    expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 3 })
+    // The tab area is the first part of the pane: the line of the tabs.
+    expect(tabRow?.props).toEqual({ height: 1, paddingLeft: 1 })
+    expect(tabRow?.children?.[0]?.props).toMatchObject({ key: 'tab-row', width: 57, height: 1 })
     // The document shows in the 15 rows below the tab area, from the row `top`.
     expect(cut?.props).toMatchObject({ overflow: 'hidden', height: 15 })
     // The document is one section: one part, with mermaid-render's drawing and the ruler of the part.
@@ -65,7 +65,7 @@ test('the tab area stays at the first rows of the pane, and the document moves b
     // One more row than the window: Claude Code then sends an arrow key as a scroll step.
     expect(rest[0]).toEqual({ type: 'Box', props: { height: 1 } })
     // The scroll bar is beside the document: from the first row below the tab area to the last row of the pane.
-    expect(rest[1]?.props).toMatchObject({ position: 'absolute', top: 3, right: 0, width: 1 })
+    expect(rest[1]?.props).toMatchObject({ position: 'absolute', top: 1, right: 0, width: 1 })
     expect(rest[1]?.children?.[0]?.props).toMatchObject({ key: 'pane-bar', height: 15 })
   }
   // The window of Claude Code did not move.
@@ -85,14 +85,14 @@ test('the wheel, the page keys, Home, and End move the document', async ($, on) 
     ['wheel', 25, 28],
     // An arrow key asks for one row.
     ['key', 1, 29],
-    // A page key asks for the 18 rows of the window.
-    ['key', 18, 42],
-    // End asks for all 19 rows of the pane.
-    ['key', 19, 81],
+    // A page key asks for the 16 rows of the window.
+    ['key', 16, 42],
+    // End asks for all 17 rows of the pane.
+    ['key', 17, 81],
     ['wheel', 5, 81],
-    ['key', -18, 68],
+    ['key', -16, 68],
     // Home.
-    ['key', -19, 0],
+    ['key', -17, 0],
     ['key', -1, 0],
   ] as const) {
     await scroll($, by, from)
@@ -202,11 +202,15 @@ test('task edits leave the reader in another document, in search, or with the pa
   await ui.unmount()
 })
 
-test('R1: on a narrow terminal the band shows the document, and the command opens the full window', async ($, on) => {
+// The note of a pane that is not on the screen, and the note of the line of the band that names an unread document.
+const NOT_SHOWN = 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'
+const newToRead = (title: string) => `The band above the prompt has the line "New to read: ${title}".`
+
+test('R1: on a narrow terminal the reply names the line of the band, and the command opens the full window', async ($, on) => {
   const seen = engine(on, { [PLAN]: 'The plan.' }, false)
   await $.session.start(START)
   const ran = await show($, PLAN, 'Plan')
-  expect(ran.result).toBe('The band above the prompt shows "Plan".')
+  expect(ran.result).toBe(`"Plan" is the tab that the display area shows. ${NOT_SHOWN} ${newToRead('Plan')}`)
 
   await $.command.run(command(109))
   expect(seen.opens.at(-1)).toEqual({ id: 'sidecar', title: 'Sidecar', placement: 'full', closeOnEscape: true })
@@ -303,10 +307,10 @@ test('a call whose title does not start with "Plan: " gets the reply with no tas
   }
 })
 
-test('the task text of a plan follows the reply of the band', async ($, on) => {
+test('the task text of a plan follows the note about the line of the band', async ($, on) => {
   engine(on, { [PLAN]: TASKS }, false)
   await $.session.start(START)
-  expect((await show($, PLAN, 'Plan: Demo')).result).toBe('The band above the prompt shows "Plan: Demo". The plan has 3 open tasks.')
+  expect((await show($, PLAN, 'Plan: Demo')).result).toBe(`"Plan: Demo" is the tab that the display area shows. ${NOT_SHOWN} ${newToRead('Demo')} The plan has 3 open tasks.`)
 })
 
 test('the task text of a plan follows the note about the pane', async ($, on) => {
@@ -316,7 +320,7 @@ test('the task text of a plan follows the note about the pane', async ($, on) =>
   seen.pane = { isPlaced: true, isShown: false }
   const ui = await $.ui.mount(pane(100))
   await ui.drawn()
-  expect((await show($, NOTES, 'Plan: Demo')).result).toBe('"Plan: Demo" is the tab that the display area shows. The pane is behind the pane of another mod. Tell the person to click the tab "Sidecar" at the top of the pane area. The plan has 3 open tasks.')
+  expect((await show($, NOTES, 'Plan: Demo')).result).toBe(`"Plan: Demo" is the tab that the display area shows. The pane is behind the pane of another mod. Tell the person to click the tab "Sidecar" at the top of the pane area. ${newToRead('Demo')} The plan has 3 open tasks.`)
   await ui.unmount()
 })
 
@@ -415,19 +419,14 @@ async function emptyOf(ui: Mount) {
   return find((await ui.drawn()) as Drawn)?.props
 }
 
-test('"No documents" is in the center of the area below the tab area, with no document and with all documents open', async ($, on) => {
-  engine(on, { [PLAN]: 'The plan.' })
+test('"No documents" is in the center of the area below the tab area with no document', async ($, on) => {
+  engine(on, {})
   // A pane of 60 columns and 16 rows: the area below the tab area is 57 columns and 15 rows.
   const center = { width: 57, height: 15, justifyContent: 'center', alignItems: 'center' }
   await $.command.run(command(200))
   const empty = await $.ui.mount(pane(60))
   expect(await emptyOf(empty)).toEqual(center)
   await empty.unmount()
-  await show($, PLAN, 'Plan')
-  const ui = await $.ui.mount(pane(60))
-  await press(ui, 'pick')
-  expect(await emptyOf(ui)).toEqual(center)
-  await ui.unmount()
 })
 
 test('the engine runs the command at once during a turn', async ($, on) => {
@@ -471,9 +470,10 @@ test('R16: the tool description says what the tool does, gives the document fold
   for (const _ of paths) await $.session.start(START)
 
   expect(descriptions[0]).toBe([
-    'Show a Markdown file in a tab of the Sidecar display area: the pane beside the chat, or the band above the prompt when the pane has no room. A Mermaid block in the file shows as a diagram.',
+    'Show a Markdown file in a tab of the Sidecar display area: the pane beside the chat, or the full window that the person opens with `/sidecar` when the pane has no room. A Mermaid block in the file shows as a diagram.',
+    'The document is unread until the person looks at it. While an unread document is not on the screen, the band above the prompt has one line with its title, and not its text.',
     `Put a new document in ${FOLDER}. To show a Markdown file that exists, use its path.`,
-    'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
+    'Inputs: `path`, the absolute path of a .md file. `title`, a short name for the tab. As an option, `replaces`, the path of the version before this document: the document takes the tab of that version, and has a link to it when its file can be read. As an option, one place: `heading`, the text of a heading of the file, or `line`, a line number of the file. The view then starts at that heading, or at the heading of the section that has the line.',
     'Before your first call of this tool, load the skill `sidecar:pane` and follow it.',
   ].join('\n'))
   expect(descriptions[1]).toContain('Put a new document in C:\\Users\\u\\.claude\\sidecar\\C--Users-u-app.')
@@ -537,7 +537,7 @@ test('C21: while a tab is in view, the pane reads its file each second and draws
   await ui.unmount()
 })
 
-test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector is in view; with a pane that waits for room the mod reads the file each second while the band draws the document, and not while the band is collapsed or /band hides it, or after a close of the pane', async ($, on) => {
+test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector is in view; the mod reads no file after a close of the pane, or while the pane waits for room', async ($, on) => {
   const files = { [PLAN]: 'First text.', [NOTES]: 'Notes.' }
   const { seen, clock } = clocked(on, files)
   await $.session.start(START)
@@ -556,25 +556,12 @@ test('C21, R4, review 2-7, review 3-3: the pane reads no file while the selector
   await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', action: 'open_pane' } as never)
   await ui.unmount()
   seen.pane = { isPlaced: false, isShown: false }
-  // The band reads the file of the document that it draws. /band hides the band: no file is read.
+  // The band has the line "New to read" at most, and not the text of a document.
   const band = await $.ui.mount(bandAt(83))
   seen.reads.length = 0
   await clock.advance(3000)
-  expect(seen.reads).toEqual([PLAN, PLAN, PLAN])
+  expect(seen.reads).toEqual([])
   await band.unmount()
-  // Ctrl+X Ctrl+A collapsed the band: the person sees no part of the document, and no file is read.
-  const collapsed = await $.ui.mount({ ...bandAt(83), props: { ...bandAt(83).props, isCollapsed: true } })
-  seen.reads.length = 0
-  await clock.advance(3000)
-  expect(seen.reads).toEqual([])
-  await collapsed.unmount()
-  const again = await $.ui.mount(bandAt(83))
-  await $.command.run({ command: 'band', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 88 } })
-  await again.redraw()
-  seen.reads.length = 0
-  await clock.advance(3000)
-  expect(seen.reads).toEqual([])
-  await again.unmount()
 })
 
 // The band above the prompt of a fullscreen terminal, `bodyColumns` wide.

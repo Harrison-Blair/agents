@@ -1,20 +1,21 @@
 import type { EngineInterface } from 'claude-code'
+import { dragPlaceOf, markAfter } from './list'
 import { rowAfter } from './helpers'
 import { drawn, FIELD_MS, keys, PANE, readChoices, readDismissed, readDocs, readShown, search, SEARCH, SELECTOR, tops } from './state'
-import { choose, close, isSelectorInView, moveTab, openDocked, pick, putInView, select, shownRows } from './actions'
+import { choose, close, isSelectorInView, moveTab, openDocked, pick, selectTab, shownRows } from './actions'
 
 // The keyboard focus of the pane: the place of the keys, the mark, and the presses that give the pane the keyboard.
 
-// One move of a drag. The row posts the dragged path, the place of the pointer in the whole list, and the number of
-// the drag at each move, and Claude Code delivers the last post of a frame, so each post decides alone. The press work
+// One move of a drag. The row posts the dragged path, the line and the column of the pointer, and the number of the drag at
+// each move, and Claude Code delivers the last post of a frame, so each post decides alone. The press work
 // runs once for each drag: by the press post, or by the first move of the drag when a move replaced the press post.
-export async function drag($: EngineInterface, path: string, to: number, number: number) {
+export async function drag($: EngineInterface, path: string, pointer: { line: number; column: number }, number: number) {
   if (number > keys.drags) {
     keys.drags = number
     await pressTab($, 'show', path)
   }
-  // A tab that is not in the row stays where it is: a show slid the row during the drag, or a close removed the tab.
-  await moveTab($, path, to, at => at >= drawn.first && at < drawn.first + drawn.fit)
+  const view = (await isSelectorInView($)) ? SELECTOR : await readShown($)
+  await moveTab($, path, dragPlaceOf(await readDocs($), view, path, pointer, drawn.width))
 }
 
 // A press on the tab row: on "+" ('pick'), on a title or a border ('show'), or on a close mark ('close').
@@ -24,7 +25,7 @@ export async function drag($: EngineInterface, path: string, to: number, number:
 export async function pressTab($: EngineInterface, press: string, path: string) {
   await takeKeys($)
   if (press === 'pick') await pick($)
-  else if (press === 'show') await select($, path)
+  else if (press === 'show') await selectTab($, path)
   else if (press === 'close') await close($, path)
   // A close keeps the mark that the keys put on another tab (commit 3). A mark on the closed tab goes to the tab in
   // view when the pane draws, and a take of the keyboard with the close marks the tab in view.
@@ -95,17 +96,14 @@ async function useKey($: EngineInterface, name: string): Promise<boolean | 'fiel
   const list = await readDocs($)
   const place = await placeNow($)
   if (place === 'tabs') {
-    const marks = [SELECTOR, ...list.map(one => one.path)]
-    const at = Math.max(0, marks.indexOf(keys.mark))
     if (name === 'left' || name === 'right') {
-      keys.mark = marks[Math.max(0, Math.min(marks.length - 1, at + (name === 'left' ? -1 : 1)))] as string
-      if (keys.mark !== SELECTOR) putInView($, keys.mark)
+      keys.mark = markAfter(list, keys.mark, name === 'left' ? -1 : 1)
       return true
     }
     if (name === 'down' && (await hasField($))) return 'field'
     if (name !== 'return') return false
     if (keys.mark !== SELECTOR) {
-      await select($, keys.mark)
+      await selectTab($, keys.mark)
       return true
     }
     await pick($)
@@ -137,7 +135,6 @@ async function useKey($: EngineInterface, name: string): Promise<boolean | 'fiel
 // The mark goes to the thing in view: the tab in view, or "+" while the selector is in view or no tab is open.
 export async function markInView($: EngineInterface) {
   keys.mark = (await isSelectorInView($)) ? SELECTOR : await readShown($)
-  if (keys.mark !== SELECTOR) putInView($, keys.mark)
 }
 
 export async function placeNow($: EngineInterface) {

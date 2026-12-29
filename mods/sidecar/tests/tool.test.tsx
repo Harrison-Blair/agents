@@ -2,26 +2,33 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Tab } from '../types/index.d.ts'
-import { FOLDER, pane, show, engine, topOf, labelsOf, pressAt, press, scroll, START, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, rowsWithKeys, fourTabs, titleX, docsOf } from './helpers'
+import { FOLDER, pane, show, engine, topOf, labelsOf, rowOf, press, scroll, START, inView, kept, resumable, rowsOf, fullPane, ring, stopKey, markedOf, rowsWithKeys, fourTabs, titleX, docsOf } from './helpers'
 
 const TABS = 'mcp__sidecar__tabs'
 // The note of a closed pane.
 const CLOSED = 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'
+
+// The note of a pane that is not on the screen, and the note of the line of the band that names an unread document.
+const NOT_SHOWN = 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'
+const newToRead = (title: string) => `The band above the prompt has the line "New to read: ${title}".`
 
 // The model calls the tool `tabs`.
 function tabsCall($: Engine, input: Record<string, unknown>) {
   return $.tool.run({ tool: TABS, tool_use_id: 'call', ...input } as never) as Promise<{ result?: string; deny?: string }>
 }
 
-// Twelve tabs in a pane of 130 columns: the row shows four of them, Doc 8 to Doc 11, and Doc 11 is in view.
+// The titles of documents by number.
+const docs = (...numbers: number[]) => numbers.map(one => `Doc ${one}`)
+
+// Twelve tabs, Doc 0 to Doc 11. Doc 11 is in view.
 async function twelveTabs($: Engine, on: On, mount: object = pane(130)) {
   const files = docsOf(12)
   const seen = engine(on, files)
   const paths = Object.keys(files) as string[]
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount(mount as never)
-  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
-  expect(await row()).toEqual(['Doc 8', 'Doc 9', 'Doc 10', 'Doc 11'])
+  const row = () => rowOf(ui)
+  expect(await row()).toEqual(docs(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))
   return { ui, row, seen, paths, files }
 }
 
@@ -43,9 +50,9 @@ test('list gives the tabs in the order of the row, the tab in view, and whether 
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   expect((await tabsCall($, { action: 'list' })).result).toBe([
     'The pane is open. The open tabs, in the order of the row:',
-    `1. "Doc 0", ${paths[0]}`,
-    `2. "Doc 1", ${paths[1]}`,
-    `3. "Doc 2", ${paths[2]} (in view)`,
+    `1. "Doc 0", ${paths[0]} (unread)`,
+    `2. "Doc 1", ${paths[1]} (unread)`,
+    `3. "Doc 2", ${paths[2]} (in view, unread)`,
     'The part of the document on the screen is not known: the pane did not measure it.',
   ].join('\n'))
   const ui = await $.ui.mount(pane(100))
@@ -53,9 +60,9 @@ test('list gives the tabs in the order of the row, the tab in view, and whether 
   // With the pane closed, the person sees no document and no selector, also after a visit to "+".
   await tabsCall($, { action: 'close_pane' })
   expect((await tabsCall($, { action: 'list' })).result).toBe([
-    `${CLOSED} The open tabs, in the order of the row:`,
-    `1. "Doc 0", ${paths[0]}`,
-    `2. "Doc 1", ${paths[1]}`,
+    `${CLOSED} ${newToRead('Doc 1')} The open tabs, in the order of the row:`,
+    `1. "Doc 0", ${paths[0]} (unread)`,
+    `2. "Doc 1", ${paths[1]} (unread)`,
     `3. "Doc 2", ${paths[2]}`,
   ].join('\n'))
   for (const path of paths) await tabsCall($, { action: 'close', path })
@@ -74,33 +81,40 @@ for (const by of ['press', 'tool'] as const) {
     const paths = Object.keys(files) as string[]
     for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
     const ui = await $.ui.mount(pane(100))
-    const shut = (path: string) => (by === 'press' ? press(ui, `close ${path}`) : tabsCall($, { action: 'close', path }))
+    // Only the tab in view has a close mark, so the person first shows the tab.
+    const shut = async (path: string) => {
+      if (by === 'tool') return tabsCall($, { action: 'close', path })
+      await press(ui, path)
+      await press(ui, `close ${path}`)
+    }
     const state = async () => [await labelsOf(ui), await inView(ui), values.shown, closes.length]
     await press(ui, paths[1] as string)
     await shut(paths[1] as string)
-    expect(await state()).toEqual([['+', 'Doc 0', '✕', 'Doc 2', '✕', 'Doc 3', '✕'], ['Doc 2'], paths[2], 0])
+    expect(await state()).toEqual([['+', 'Doc 0', 'Doc 2', '✕', 'Doc 3'], ['Doc 2'], paths[2], 0])
     await shut(paths[0] as string)
-    expect(await state()).toEqual([['+', 'Doc 2', '✕', 'Doc 3', '✕'], ['Doc 2'], paths[2], 0])
+    expect(await state()).toEqual([['+', 'Doc 2', '✕', 'Doc 3'], ['Doc 2'], paths[2], 0])
     await press(ui, 'pick')
-    await shut(paths[2] as string)
-    expect(await state()).toEqual([['+', 'Doc 3', '✕'], ['+'], paths[3], 0])
-    expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Doc 2', 'Doc 1', 'Doc 0'])
+    await tabsCall($, { action: 'close', path: paths[2] })
+    expect(await state()).toEqual([['+', 'Doc 3'], ['+'], paths[3], 0])
+    expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Doc 3', 'Doc 2', 'Doc 1', 'Doc 0'])
     await press(ui, paths[3] as string)
     await shut(paths[3] as string)
     expect([...(await state()).slice(2), values.docs]).toEqual(['', 1, { shape: 'docs-2', value: [] }])
     expect(Object.keys(files).length).toBe(4)
     await ui.unmount()
   })
-
-  test(`a close by the ${by} while the selector shows a chosen row keeps the place of the chosen row`, async ($, on) => {
-    const { ui, paths } = await rowsWithKeys($, on)
-    await stopKey(ui, 'down', 'keys-rows')
-    if (by === 'press') await press(ui, `close ${paths[3]}`)
-    else await tabsCall($, { action: 'close', path: paths[3] })
-    expect((await rowsOf(ui)).map(one => [one.cells[0], one.background])).toEqual([['Doc 3', undefined], ['Doc 2', '#3d3558'], ['Doc 1', undefined], ['Doc 0', '#2b2640']])
-    await ui.unmount()
-  })
 }
+
+test('a close by the tool while the selector shows a chosen row keeps the place of the chosen row', async ($, on) => {
+  const { ui, paths } = await rowsWithKeys($, on)
+  await stopKey(ui, 'down', 'keys-rows')
+  await tabsCall($, { action: 'close', path: paths[4] })
+  expect((await rowsOf(ui)).map(one => [one.group, one.cells[0], one.background])).toEqual([
+    ['Open', 'Doc 3', undefined],
+    ['Finished or closed', 'Doc 4', '#3d3558'], ['Finished or closed', 'Doc 2', undefined], ['Finished or closed', 'Doc 1', '#2b2640'], ['Finished or closed', 'Doc 0', undefined],
+  ])
+  await ui.unmount()
+})
 
 test('a close by the tool with the pane closed changes the tabs and opens no pane', async ($, on) => {
   const files = docsOf(3)
@@ -112,19 +126,16 @@ test('a close by the tool with the pane closed changes the tabs and opens no pan
   expect((await tabsCall($, { action: 'close', path: paths[2] })).result).toBe(`The tab ${paths[2]} is closed. The file stays on disk.`)
   expect([seen.opens.length, seen.pane?.isPlaced === true]).toEqual([opens, false])
   const ui = await $.ui.mount(pane(100))
-  expect([await labelsOf(ui), await inView(ui)]).toEqual([['+', 'Doc 0', '✕', 'Doc 1', '✕'], ['Doc 1']])
+  expect([await labelsOf(ui), await inView(ui)]).toEqual([['+', 'Doc 0', 'Doc 1', '✕'], ['Doc 1']])
   await ui.unmount()
 })
 
-test('a close by the tool of the tab in view while the row shows other tabs brings the next tab in view into the row', async ($, on) => {
+test('a close by the tool of the tab in view in a row of 12 tabs shows the next tab', async ($, on) => {
   const { ui, row, paths } = await twelveTabs($, on)
-  await pressAt(ui, 8, 0)
-  expect([await row(), await inView(ui)]).toEqual([['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'], []])
   await tabsCall($, { action: 'close', path: paths[11] })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 7', 'Doc 8', 'Doc 9', 'Doc 10'], ['Doc 10']])
-  // A tab that is not in the row: the row keeps the tab in view.
+  expect([await row(), await inView(ui)]).toEqual([docs(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), docs(10)])
   await tabsCall($, { action: 'close', path: paths[0] })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 7', 'Doc 8', 'Doc 9', 'Doc 10'], ['Doc 10']])
+  expect([await row(), await inView(ui)]).toEqual([docs(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), docs(10)])
   await ui.unmount()
 })
 
@@ -152,13 +163,13 @@ test('rename gives the tab a new title in the row, in the kept values, and in th
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount(pane(100))
   expect((await tabsCall($, { action: 'rename', path: paths[0], title: 'Design' })).result).toBe(`The tab ${paths[0]} has the title "Design".`)
-  expect(await labelsOf(ui)).toEqual(['+', 'Design', '✕', 'Doc 1', '✕'])
-  expect(values.docs).toEqual({ shape: 'docs-2', value: [{ path: paths[0], title: 'Design' }, { path: paths[1], title: 'Doc 1' }] })
+  expect(await labelsOf(ui)).toEqual(['+', 'Design', 'Doc 1', '✕'])
+  expect(values.docs).toEqual({ shape: 'docs-2', value: [{ path: paths[0], title: 'Design', unread: 1 }, { path: paths[1], title: 'Doc 1', unread: 2 }] })
   // The list of the project is the file that each session of the project reads.
   expect((seen.store['documents -home-u-app']?.value as { title: string }[]).map(one => one.title)).toEqual(['Doc 1', 'Design'])
-  await press(ui, `close ${paths[0]}`)
+  await tabsCall($, { action: 'close', path: paths[0] })
   await press(ui, 'pick')
-  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Design'])
+  expect((await rowsOf(ui)).map(row => row.cells[0])).toEqual(['Doc 1', 'Design'])
   // A later show of the file with a different title changes the title again.
   await show($, paths[1] as string, 'Notes')
   expect(await labelsOf(ui)).toEqual(['+', 'Notes', '✕'])
@@ -178,7 +189,7 @@ test('move puts a tab at a place of the row; the tab in view, the mark and the p
   await ring($, 'keys-tabs')
   await stopKey(ui, 'left')
   expect((await tabsCall($, { action: 'move', path: paths[2], position: 1 })).result).toBe(`The tab ${paths[2]} is at position 1.`)
-  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  const row = () => rowOf(ui)
   expect([await row(), await inView(ui), await markedOf(ui), await topOf(ui)]).toEqual([['Doc 2', 'Doc 0', 'Doc 1'], ['Doc 2'], ['Doc 1'], top])
   expect((values.docs as { value: Tab[] }).value.map(one => one.title)).toEqual(['Doc 2', 'Doc 0', 'Doc 1'])
   await tabsCall($, { action: 'move', path: paths[1], position: 2 })
@@ -186,24 +197,22 @@ test('move puts a tab at a place of the row; the tab in view, the mark and the p
   await ui.unmount()
 })
 
-test('a move by the tool moves a tab that is not in the row, and the tab in view stays in the row', async ($, on) => {
+test('a move by the tool in a row of 12 tabs moves the tab, and the tab in view stays', async ($, on) => {
   const { ui, row, paths } = await twelveTabs($, on)
   await tabsCall($, { action: 'move', path: paths[11], position: 1 })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 11', 'Doc 0', 'Doc 1', 'Doc 2'], ['Doc 11']])
+  expect([await row(), await inView(ui)]).toEqual([docs(11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), docs(11)])
   await tabsCall($, { action: 'move', path: paths[5], position: 12 })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 11', 'Doc 0', 'Doc 1', 'Doc 2'], ['Doc 11']])
-  for (let step = 0; step < 8; step++) await pressAt(ui, 126, 0)
-  expect(await row()).toEqual(['Doc 8', 'Doc 9', 'Doc 10', 'Doc 5'])
+  expect([await row(), await inView(ui)]).toEqual([docs(11, 0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 5), docs(11)])
   await ui.unmount()
 })
 
-test('view shows the document of a tab and slides the row to it; with the keys in the tab row the mark goes to it', async ($, on) => {
-  const { ui, row, seen, paths } = await twelveTabs($, on, { ...pane(130), props: { ...pane(130).props, isFocused: true } })
+test('view shows the document of a tab; with the keys in the tab row the mark goes to it', async ($, on) => {
+  const { ui, seen, paths } = await twelveTabs($, on, { ...pane(130), props: { ...pane(130).props, isFocused: true } })
   await ring($, 'keys-tabs')
   await tabsCall($, { action: 'close_pane' })
   const opens = seen.opens.length
-  expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is the tab that the pane shows. ${CLOSED}`)
-  expect([await row(), await inView(ui), await markedOf(ui)]).toEqual([['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'], ['Doc 1'], ['Doc 1']])
+  expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is the tab that the pane shows. ${CLOSED} ${newToRead('Doc 1')}`)
+  expect([await inView(ui), await markedOf(ui)]).toEqual([['Doc 1'], ['Doc 1']])
   expect((await ui.find({ type: 'Markdown' }))?.text).toBe('Text 1.')
   // The tool opens no closed pane.
   expect(seen.opens.length).toBe(opens)
@@ -214,8 +223,8 @@ test('view shows the document of a tab and slides the row to it; with the keys i
   await ui.unmount()
 })
 
-test('review 5-3: a view that the place check refuses after the second read of the file puts the tab in view in the row', async ($, on) => {
-  const { ui, row, seen, paths, files } = await twelveTabs($, on)
+test('review 5-3: a view that the place check refuses after the second read of the file leaves the tab in view', async ($, on) => {
+  const { ui, seen, paths, files } = await twelveTabs($, on)
   const path = paths[1] as string
   files[path] = '# Doc 1\n\n## Checks\n\nText 1.'
   // The first read of the call checks the place. A different program changes the heading before the second read.
@@ -225,11 +234,11 @@ test('review 5-3: a view that the place check refuses after the second read of t
   }
   reads = 0
   const viewed = await tabsCall($, { action: 'view', path, heading: 'Checks' })
-  expect([viewed.deny?.endsWith(`The tab ${path} is in view.`), await row(), await inView(ui)]).toEqual([true, ['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4'], ['Doc 1']])
+  expect([viewed.deny?.endsWith(`The tab ${path} is in view.`), await inView(ui)]).toEqual([true, ['Doc 1']])
   await ui.unmount()
 })
 
-test('open_pane opens a closed pane as /sidecar does, with the tab in view; a pane on the screen gets no open', async ($, on) => {
+test('open_pane opens a closed pane as /sidecar does, with the document that is new to read; a pane on the screen gets no open', async ($, on) => {
   const files = docsOf(2)
   const seen = engine(on, files)
   const values = kept(on)
@@ -237,23 +246,23 @@ test('open_pane opens a closed pane as /sidecar does, with the tab in view; a pa
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount(pane(100))
   await press(ui, 'pick')
-  expect((await tabsCall($, { action: 'close_pane' })).result).toBe('The pane is closed. The tabs stay.')
-  expect([seen.pane?.isPlaced === true, values.open, await labelsOf(ui)]).toEqual([false, false, ['+', 'Doc 0', '✕', 'Doc 1', '✕']])
+  expect((await tabsCall($, { action: 'close_pane' })).result).toBe(`The pane is closed. ${newToRead('Doc 0')} The tabs stay.`)
+  expect([seen.pane?.isPlaced === true, values.open, await labelsOf(ui)]).toEqual([false, false, ['+', 'Doc 0', 'Doc 1']])
   const opens = seen.opens.length
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is open.')
-  expect([seen.opens.slice(opens), values.open, await inView(ui)]).toEqual([[{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }], true, ['Doc 1']])
+  expect([seen.opens.slice(opens), values.open, await inView(ui)]).toEqual([[{ id: 'sidecar', title: 'Sidecar', backgroundColor: 'transparent' }], true, ['Doc 0']])
   expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is open.')
   expect(seen.opens.length).toBe(opens + 1)
   await ui.unmount()
 })
 
-test('open_pane on a terminal with no room for the pane says so and names /sidecar; list says that the band shows the documents', async ($, on) => {
+test('open_pane on a terminal with no room for the pane says so and names /sidecar; the replies name the line of the band', async ($, on) => {
   const files = docsOf(1)
   engine(on, files, false)
   await $.session.start(START)
   await show($, Object.keys(files)[0] as string, 'Doc 0')
-  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
+  expect((await tabsCall($, { action: 'open_pane' })).result).toBe(`${NOT_SHOWN} ${newToRead('Doc 0')}`)
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${NOT_SHOWN} ${newToRead('Doc 0')} The open tabs, in the order of the row:`)
 })
 
 test('each wrong input gives an error that says what to send, and changes nothing', async ($, on) => {
@@ -303,7 +312,7 @@ test('a new title, a new order, and a pane closed by the tool stay after a conti
   await $.session.start(START)
   expect([seen.opens, toasts]).toEqual([[], [{ text: 'Sidecar has 3 documents. The pane is closed: /sidecar opens it.', place: 'bar', key: 'restore', timeoutMs: 10000 }]])
   const ui = await $.ui.mount(pane(100))
-  expect(await labelsOf(ui)).toEqual(['+', 'Doc 2', '✕', 'Design', '✕', 'Doc 1', '✕'])
+  expect(await labelsOf(ui)).toEqual(['+', 'Doc 2', '✕', 'Design', 'Doc 1'])
   await ui.unmount()
 })
 
@@ -360,7 +369,7 @@ test('a change by the tool during a drag stays, and the drag moves its tab', asy
   await ui.unmount()
 })
 
-test('R6, R7: with the pane moved above the prompt, list, view, and move say that the band shows the documents; docked again, the notes go', async ($, on) => {
+test('R6, R7: with the pane moved above the prompt, list, view, and move say that the pane is not on the screen; docked again, the notes go', async ($, on) => {
   const files = docsOf(2)
   engine(on, files)
   await $.session.start(START)
@@ -368,38 +377,18 @@ test('R6, R7: with the pane moved above the prompt, list, view, and move say tha
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount({ ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const)
   await ui.drawn()
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
-  expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The band above the prompt shows the tab ${paths[0]}.`)
-  expect((await tabsCall($, { action: 'move', path: paths[0], position: 2 })).result).toBe(`The tab ${paths[0]} is at position 2.`)
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${NOT_SHOWN} ${newToRead('Doc 1')} The open tabs, in the order of the row:`)
+  expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The tab ${paths[0]} is the tab that the pane shows. ${NOT_SHOWN} ${newToRead('Doc 0')}`)
+  expect((await tabsCall($, { action: 'move', path: paths[0], position: 2 })).result).toBe(`The tab ${paths[0]} is at position 2. ${NOT_SHOWN} ${newToRead('Doc 0')}`)
   await ui.unmount()
   // The docked pane shows its tabs: no note.
   const docked = await $.ui.mount(pane(100))
   await docked.drawn()
   expect((await tabsCall($, { action: 'move', path: paths[0], position: 1 })).result).toBe(`The tab ${paths[0]} is at position 1.`)
   expect((await tabsCall($, { action: 'view', path: paths[1] })).result).toBe(`The tab ${paths[1]} is in view.`)
-  // A closed pane: the band does not show the documents.
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${CLOSED} The open tabs, in the order of the row:`)
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${CLOSED} ${newToRead('Doc 1')} The open tabs, in the order of the row:`)
   await docked.unmount()
-})
-
-test('while the selector is in view, a move by the tool keeps the row where the person slid it', async ($, on) => {
-  const { ui, row, paths } = await twelveTabs($, on)
-  await press(ui, 'pick')
-  await pressAt(ui, 8, 0)
-  expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
-  await tabsCall($, { action: 'move', path: paths[5], position: 1 })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 5', 'Doc 0', 'Doc 1', 'Doc 2'], ['+']])
-  await ui.unmount()
-})
-
-test('while the selector is in view, a close by the tool of the tab that was in view keeps the row where the person slid it', async ($, on) => {
-  const { ui, row, paths } = await twelveTabs($, on)
-  await press(ui, 'pick')
-  await pressAt(ui, 8, 0)
-  await tabsCall($, { action: 'close', path: paths[11] })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'], ['+']])
-  await ui.unmount()
 })
 
 // The state of the pane as the person sees it, and the note that each reply about the pane gives in it. While the
@@ -418,19 +407,21 @@ for (const [state, note] of PANE_NOTES) {
     await ui.drawn()
     if (state === 'behind') seen.pane = { isPlaced: true, isShown: false }
     const opens = seen.opens.length
-    expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${note || 'The pane is open.'} The open tabs, in the order of the row:`)
-    expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(note === '' ? `The tab ${paths[0]} is in view.` : `The tab ${paths[0]} is the tab that the pane shows. ${note}`)
-    expect((await tabsCall($, { action: 'open_pane' })).result).toBe(note || 'The pane is open.')
+    // While the pane is not on the screen, the note also names the document that is new to read.
+    const noteOf = (title: string) => (note === '' ? '' : `${note} ${newToRead(title)}`)
+    expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${noteOf('Doc 1') || 'The pane is open.'} The open tabs, in the order of the row:`)
+    expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(note === '' ? `The tab ${paths[0]} is in view.` : `The tab ${paths[0]} is the tab that the pane shows. ${noteOf('Doc 0')}`)
+    expect((await tabsCall($, { action: 'open_pane' })).result).toBe(noteOf('Doc 0') || 'The pane is open.')
     expect(seen.opens.length).toBe(opens)
-    expect((await show($, paths[2] as string, 'Doc 2')).result).toBe(note === '' ? 'The display area shows "Doc 2".' : `"Doc 2" is the tab that the display area shows. ${note}`)
+    expect((await show($, paths[2] as string, 'Doc 2')).result).toBe(note === '' ? 'The display area shows "Doc 2".' : `"Doc 2" is the tab that the display area shows. ${noteOf('Doc 2')}`)
     await ui.unmount()
   })
 }
 
-// R1, R7: while the pane has no seat (waiting for room, moved above the prompt of a narrow fullscreen terminal), the band
-// shows the documents, and the replies say so.
+// While the pane is not on the screen (waiting for room, moved above the prompt of a narrow fullscreen terminal), the replies
+// say so and name the line "New to read" of the band.
 for (const state of ['waiting', 'above the prompt'] as const) {
-  test(`with the pane ${state}, list, view, and show say that the band shows the documents`, async ($, on) => {
+  test(`with the pane ${state}, list, view, and show say that the pane is not on the screen, and name the line of the band`, async ($, on) => {
     const files = docsOf(3)
     const seen = engine(on, files)
     await $.session.start(START)
@@ -439,9 +430,9 @@ for (const state of ['waiting', 'above the prompt'] as const) {
     const ui = await $.ui.mount(state === 'above the prompt' ? { ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const : pane(100))
     await ui.drawn()
     if (state === 'waiting') seen.pane = { isPlaced: false, isShown: false }
-    expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
-    expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The band above the prompt shows the tab ${paths[0]}.`)
-    expect((await show($, paths[2] as string, 'Doc 2')).result).toBe('The band above the prompt shows "Doc 2".')
+    expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${NOT_SHOWN} ${newToRead('Doc 1')} The open tabs, in the order of the row:`)
+    expect((await tabsCall($, { action: 'view', path: paths[0] })).result).toBe(`The tab ${paths[0]} is the tab that the pane shows. ${NOT_SHOWN} ${newToRead('Doc 0')}`)
+    expect((await show($, paths[2] as string, 'Doc 2')).result).toBe(`"Doc 2" is the tab that the display area shows. ${NOT_SHOWN} ${newToRead('Doc 2')}`)
     await ui.unmount()
   })
 }
@@ -454,7 +445,7 @@ test('after a close, a pane that an open creates is not in the seat above the pr
   for (const path of paths.slice(0, 2)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const narrow = await $.ui.mount({ ...pane(98), props: { ...pane(98).props, placement: 'inline' }, viewport: { columns: 102, rows: 58, isFullscreen: true } } as const)
   await narrow.drawn()
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('The band above the prompt shows the documents. The open tabs, in the order of the band:')
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe(`${NOT_SHOWN} ${newToRead('Doc 1')} The open tabs, in the order of the row:`)
   await tabsCall($, { action: 'close_pane' })
   await narrow.unmount()
   // A wider terminal: the open of show places the pane in the dock, before its first draw.
@@ -469,14 +460,14 @@ test('R7: with no surface and no person, show says that no person sees the sessi
   seen.reason = 'no-surface: no surface is attached'
   await $.session.start({ ...START, isInteractive: false })
   const paths = Object.keys(files) as string[]
-  expect((await show($, paths[0] as string, 'Doc 0')).result).toBe('"Doc 0" is the tab that the band above the prompt shows. No person sees this session: it has no screen.')
+  expect((await show($, paths[0] as string, 'Doc 0')).result).toBe('"Doc 0" is the tab that the display area shows. No person sees this session: it has no screen.')
   await tabsCall($, { action: 'close_pane' })
-  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
-  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('No person sees this session: it has no screen. The open tabs, in the order of the band:')
-  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.')
+  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('No person sees this session: it has no screen.')
+  expect((await tabsCall($, { action: 'list' })).result?.split('\n')[0]).toBe('No person sees this session: it has no screen. The open tabs, in the order of the row:')
+  expect((await tabsCall($, { action: 'open_pane' })).result).toBe('No person sees this session: it has no screen.')
 })
 
-test('after a continue on a narrow terminal the pane waits, a show asks for the open, and the band shows the document', async ($, on) => {
+test('after a continue on a narrow terminal the pane waits, a show asks for the open, and the band names the document', async ($, on) => {
   const files = docsOf(2)
   const seen = engine(on, files, false)
   await $.session.start(START)
@@ -488,7 +479,7 @@ test('after a continue on a narrow terminal the pane waits, a show asks for the 
   await full.unmount()
   expect(seen.pane).toEqual({ isPlaced: false, isShown: false })
   const opens = seen.opens.length
-  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe('The band above the prompt shows "Doc 1".')
+  expect((await show($, paths[1] as string, 'Doc 1')).result).toBe(`"Doc 1" is the tab that the display area shows. ${NOT_SHOWN} ${newToRead('Doc 1')}`)
   expect(seen.opens.length).toBe(opens + 1)
 })
 
@@ -525,11 +516,12 @@ test('a move by the tool of a tab that a press closes during the call leaves the
   const moving = tabsCall($, { action: 'move', path: paths[1], position: 1 })
   await isHeld
   hold.reads = -1
+  await press(ui, paths[1] as string)
   await press(ui, `close ${paths[1]}`)
   hold.go()
   await moving
   await ui.unmount()
-  expect((values.docs as { value: Tab[] }).value).toEqual([{ path: paths[0], title: 'Doc 0' }, { path: paths[2], title: 'Doc 2' }])
+  expect((values.docs as { value: Tab[] }).value).toEqual([{ path: paths[0], title: 'Doc 0', unread: 1 }, { path: paths[2], title: 'Doc 2' }])
 })
 
 test('a path names the tab that show opened with that path; a second form of the same file is a tab of its own', async ($, on) => {
@@ -541,7 +533,7 @@ test('a path names the tab that show opened with that path; a second form of the
   expect((await tabsCall($, { action: 'view', path: other })).deny).toBe(`sidecar: no open tab has the path ${other}. Call the action \`list\` for the paths of the open tabs.`)
   await show($, other, 'Again')
   await tabsCall($, { action: 'close', path })
-  expect((await tabsCall($, { action: 'list' })).result).toBe(`The pane is open. The open tabs, in the order of the row:\n1. "Again", ${other} (in view)\nThe part of the document on the screen is not known: the pane did not measure it.`)
+  expect((await tabsCall($, { action: 'list' })).result).toBe(`The pane is open. The open tabs, in the order of the row:\n1. "Again", ${other} (in view, unread)\nThe part of the document on the screen is not known: the pane did not measure it.`)
 })
 
 test('a show by Claude while the pane draws: the next draw has the new tab in the row', async ($, on) => {
@@ -550,8 +542,7 @@ test('a show by Claude while the pane draws: the next draw has the new tab in th
   const paths = Object.keys(files) as string[]
   for (const path of paths.slice(0, 12)) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount(pane(130))
-  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
-  expect(await row()).toEqual(['Doc 8', 'Doc 9', 'Doc 10', 'Doc 11'])
+  expect(await rowOf(ui)).toEqual(docs(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))
   // A draw that read the tabs before the show ends after it.
   let reached = () => {}
   let go = () => {}
@@ -568,23 +559,11 @@ test('a show by Claude while the pane draws: the next draw has the new tab in th
   go()
   await drawing
   await ui.drawn()
-  expect([await row(), await inView(ui)]).toEqual([['Doc 9', 'Doc 10', 'Doc 11', 'Doc 12'], ['Doc 12']])
+  expect([await rowOf(ui), await inView(ui)]).toEqual([docs(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), docs(12)])
   await ui.unmount()
 })
 
-test('after the keys slid the row, a change of the width brings the tab in view into the row', async ($, on) => {
-  const { ui, row } = await twelveTabs($, on, fullPane(130))
-  await ring($, 'keys-tabs')
-  for (let i = 0; i < 6; i++) await stopKey(ui, 'left')
-  expect(await row()).toEqual(['Doc 5', 'Doc 6', 'Doc 7', 'Doc 8'])
-  await ring($)
-  // At 82 columns the row shows 3 tabs.
-  await ui.redraw({ ...fullPane(82).props })
-  expect([await row(), await inView(ui)]).toEqual([['Doc 9', 'Doc 10', 'Doc 11'], ['Doc 11']])
-  await ui.unmount()
-})
-
-test('a change of the row by the tool while the pane draws: the next draw has the tab in view in the row', async ($, on) => {
+test('a change of the row by the tool while the pane draws: the next draw has the new order', async ($, on) => {
   const { ui, row, seen, paths } = await twelveTabs($, on)
   // A draw that read the tabs before the move ends after it.
   let reached = () => {}
@@ -602,7 +581,7 @@ test('a change of the row by the tool while the pane draws: the next draw has th
   go()
   await drawing
   await ui.drawn()
-  expect([await row(), await inView(ui)]).toEqual([['Doc 11', 'Doc 0', 'Doc 1', 'Doc 2'], ['Doc 11']])
+  expect([await row(), await inView(ui)]).toEqual([docs(11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), docs(11)])
   await ui.unmount()
 })
 

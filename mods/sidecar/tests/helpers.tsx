@@ -61,7 +61,21 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     storeDeny: undefined as string | undefined,
     // The specs of the tools that the mod registered, by name.
     tools: {} as Record<string, Record<string, unknown>>,
+    // The text of the prompt, and the agents of Hive: the state of each by its name, or none for a machine with no `hive` command.
+    prompt: '',
+    agents: undefined as Record<string, string> | undefined,
+    // Each command that the mod ran. A run waits for the promise `runHold`.
+    runs: [] as string[],
+    runHold: undefined as Promise<void> | undefined,
   }
+  on('prompt.read', () => ({ value: { text: seen.prompt, cursor: seen.prompt.length } }))
+  on('process.run', async (_, e) => {
+    seen.runs.push(e.argv.join(' '))
+    await seen.runHold
+    if (!seen.agents) return { deny: 'ENOENT: no such file or directory, spawn hive' }
+    const result = Object.entries(seen.agents).map(([name, status]) => ({ name, status }))
+    return { value: { exitCode: 0, stdout: JSON.stringify({ outcome: 'ok', result }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('session.info', () => ({
     value: { transcriptPath: seen.transcript, ...(seen.scratchpad ? { scratchpadDir: seen.scratchpad } : {}) },
   }))
@@ -154,7 +168,7 @@ export function pane(bodyColumns: number) {
     plugin: 'sidecar', surface: 'terminal', component: 'Pane', requestId: 'sidecar',
     props: {
       title: 'Sidecar', isFocused: false, bodyColumns, placement: 'dock',
-      scroll: { offset: 0, bodyRows: 18 }, view: {},
+      scroll: { offset: 0, bodyRows: 16 }, view: {},
     },
   } as const
 }
@@ -238,49 +252,45 @@ export function partsOfLine(line: Drawn) {
   return { parts, columns: x }
 }
 
-// The lines of the tab row as drawn: the bar when the tabs do not fit, the top borders, the titles, the bottom borders.
+// The lines of the tab row as drawn.
 export async function linesOf(ui: { find: (query: { type: string; in: string }) => Promise<unknown> }) {
   const root = (await ui.find({ type: 'Box', in: 'tab-row' })) as Drawn
   return (root.children ?? []).map(line => partsOfLine(line as Drawn))
 }
 
-// The line of the titles, the line with the "+" sign, and its row in the tab row.
-export async function titlesOf(ui: Mount) {
-  const lines = await linesOf(ui as never)
-  const y = lines.findIndex(line => line.parts.some(part => part.text === '+'))
-  return { y, titles: lines[y] }
-}
-
-// The marks of the tabs from the left: "+", each title, and each close mark.
+// The marks of the tab row from the left, line after line: "+", each title with no dot, and the close mark.
 export async function labelsOf(ui: Mount) {
-  const { titles } = await titlesOf(ui)
-  return (titles?.parts ?? []).filter(part => part.isBox || /^(\+|✕)$/.test(part.text)).map(part => part.text.trim())
+  return (await linesOf(ui as never)).flatMap(line => line.parts).map(part => part.text.trim().replace(/^•/, '')).filter(text => text !== '' && text !== '│')
 }
 
-// A press with the left button at a column of the line of the titles.
+// A press with the left button at a cell of the tab row.
 export async function pressAt(ui: Mount, x: number, y: number) {
   const pointer = (ui as unknown as { pointer: (e: object) => Promise<void> }).pointer
   await pointer({ type: 'down', x, y, button: 'left', in: 'tab-row' })
   await pointer({ type: 'up', x, y, button: 'left', in: 'tab-row' })
 }
 
-// A press on the "+" tab ('pick'), on the title of a tab (its path), or on its close mark ('close ' and its path),
-// at the column where the tab row draws it.
-export async function press(ui: Mount, key: string) {
-  const { y, titles } = await titlesOf(ui)
-  const parts = titles?.parts ?? []
-  const row = (await (ui as never as { find: (query: object) => Promise<Drawn> }).find({ type: 'Client', key: 'tab-row' }))
-  const tabs = ((row.props?.props ?? {}) as { tabs: { path: string }[] }).tabs
-  if (key === 'pick') return pressAt(ui, (parts.find(part => part.text === '+') as Part).x, y)
-  const index = tabs.findIndex(tab => tab.path === key.replace(/^close /, ''))
-  if (index < 0) throw new Error(`no tab in the row for ${key}`)
-  const title = parts.filter(part => part.isBox)[index] as Part
-  if (!key.startsWith('close ')) return pressAt(ui, title.x, y)
-  return pressAt(ui, (parts.find(part => part.x > title.x && part.text === '✕') as Part).x, y)
+// The cells of the tab row that the hook gives to its module: the line and the first column of each tab, its columns, and
+// whether it is unread and in view.
+export type TabAt = { path: string; line: number; at: number; width: number; isUnread: boolean; isView: boolean }
+export async function tabsOf(ui: Mount): Promise<TabAt[]> {
+  const row = await (ui as never as { find: (query: object) => Promise<Drawn> }).find({ type: 'Client', key: 'tab-row' })
+  const { lines } = (row.props?.props ?? {}) as { lines: Omit<TabAt, 'line'>[][] }
+  return lines.flatMap((cells, line) => cells.map(({ path, at, width, isUnread, isView }) => ({ path, line, at, width, isUnread, isView })))
 }
 
-// The pane with a window of 18 rows, after the ruler measured a document of `rows` rows.
-// With all tabs in view, the tab row uses 3 lines. The document has the other 15 rows.
+// A press on the "+" tab ('pick'), on the title of a tab (its path), or on the close mark of the tab in view ('close ' and its
+// path), at the cell where the tab row draws it.
+export async function press(ui: Mount, key: string) {
+  const path = key === 'pick' ? '+' : key.replace(/^close /, '')
+  const tab = (await tabsOf(ui)).find(one => one.path === path)
+  if (!tab) throw new Error(`no tab in the row for ${key}`)
+  if (key.startsWith('close ') && !tab.isView) throw new Error(`no close mark for ${key}`)
+  return pressAt(ui, key.startsWith('close ') ? tab.at + tab.width - 2 : tab.at + 1, tab.line)
+}
+
+// The pane with a window of 16 rows, after the ruler measured a document of `rows` rows.
+// A tab row of 1 line gives the document the other 15 rows.
 export async function measured($: Engine, rows: number) {
   const ui = await $.ui.mount(pane(60))
   await ui.post({ rows }, { in: 'pane-ruler' })
@@ -288,22 +298,21 @@ export async function measured($: Engine, rows: number) {
 }
 
 // The wheel or a scroll key asks Claude Code to move the window of the pane by `by` rows.
-// A document that does not fit gives the pane 19 rows. Only the wheel gives the cell of the pointer.
+// A document that does not fit gives the pane 17 rows. Only the wheel gives the cell of the pointer.
 export function scroll($: Engine, by: number, from: 'wheel' | 'key' = 'wheel') {
   return $.ui.scroll({
-    component: 'Pane', requestId: 'sidecar', offset: by > 0 ? 1 : 0, by, bodyRows: 18, contentRows: 19,
+    component: 'Pane', requestId: 'sidecar', offset: by > 0 ? 1 : 0, by, bodyRows: 16, contentRows: 17,
     origin: { kind: 'person' }, ...(from === 'wheel' ? { pointer: { row: 10, column: 5 } } : {}),
   })
 }
 
 export const START = { cwd: '/home/u/app', surface: 'terminal', isInteractive: true } as const
 
-
 export const THIRD = `${FOLDER}/third.md`
 
-// The title of the tab in view: its title is bold.
+// The title of the tab in view, with no dot: its title is underlined.
 export async function inView(ui: { findAll: (query: { type: string; in: string }) => Promise<{ text: string; props?: Record<string, unknown> }[]> }) {
-  return (await ui.findAll({ type: 'Text', in: 'tab-row' })).filter(one => one.props?.bold === true).map(one => one.text.trim())
+  return (await ui.findAll({ type: 'Text', in: 'tab-row' })).filter(one => one.props?.underline === true).map(one => one.text.trim().replace(/^•/, ''))
 }
 
 // Records each write of the mod that Claude Code keeps with the conversation, by key.
@@ -334,9 +343,15 @@ export function resumable(on: On) {
   return { toasts, restored }
 }
 
-// The rows of the selector, from the top: the text of each column, and the background of the row.
+// A close of a tab by Claude. Only the tab in view has a close mark, so a test closes each other tab so.
+export function closeTab($: Engine, path: string) {
+  return $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'close', action: 'close', path } as never)
+}
+
+// The rows of the selector, from the top: the group of the row, the text of each column, and the background of the row.
 export async function rowsOf(ui: Mount) {
-  const rows: { cells: string[]; background: unknown; hover: unknown }[] = []
+  const rows: { group: string; cells: string[]; background: unknown; hover: unknown }[] = []
+  let group = ''
   const textOf = (node: Drawn | string): string =>
     typeof node === 'string' ? node : (node.children ?? []).map(child => textOf(child as Drawn | string)).join('')
   const walk = (node: Drawn | string) => {
@@ -345,9 +360,10 @@ export async function rowsOf(ui: Mount) {
     const isRow = kids.some(kid => typeof kid !== 'string' && JSON.stringify(kid).includes('"key":"pick '))
     if (isRow && node.props?.columnGap !== undefined) {
       const cells = kids.filter(kid => typeof kid !== 'string' && kid.props?.position !== 'absolute').map(textOf)
-      rows.push({ cells, background: node.props?.backgroundColor, hover: node.hover })
+      rows.push({ group, cells, background: node.props?.backgroundColor, hover: node.hover })
       return
     }
+    if (node.type === 'Text' && /^(Open|Finished or closed)$/.test(textOf(node))) group = textOf(node)
     kids.forEach(walk)
   }
   walk((await ui.drawn()) as Drawn)
@@ -360,7 +376,6 @@ export function pressRow(ui: { post: (data: never, scope: { in: string }) => Pro
 }
 
 export const HOUR = 60 * 60 * 1000
-
 
 // The pane in the full window, with the keyboard.
 export function fullPane(bodyColumns: number) {
@@ -379,12 +394,11 @@ export function stopKey(ui: Mount, key: string, stop: 'keys-tabs' | 'keys-rows' 
 
 // The tab that the keys chose: its "+" or its title has the accent color of the theme.
 export async function markedOf(ui: Mount) {
-  const { titles } = await titlesOf(ui)
-  return (titles?.parts ?? []).filter(part => (part.isBox || part.text === '+') && part.props.color === 'suggestion').map(part => part.text.trim())
+  return (await linesOf(ui as never)).flatMap(line => line.parts).filter(part => part.props.color === 'suggestion').map(part => part.text.trim().replace(/^•/, ''))
 }
 
-// Five documents: Doc 0 to Doc 4. Doc 3 and Doc 4 are open, Doc 4 is in view, and the selector lists Doc 2, Doc 1, Doc 0.
-// The ring is on the stop of the rows, and the first row is chosen.
+// Five documents: Doc 0 to Doc 4. Doc 3 and Doc 4 are open, Doc 4 is in view, and the selector lists Doc 4, Doc 3, then Doc 2,
+// Doc 1, Doc 0. The ring is on the stop of the rows, and the first row is chosen.
 export async function rowsWithKeys($: Engine, on: On) {
   const files: Record<string, string> = {}
   for (let index = 0; index < 5; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
@@ -396,29 +410,33 @@ export async function rowsWithKeys($: Engine, on: On) {
     await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   }
   const ui = await $.ui.mount(fullPane(130))
-  // The row shows Doc 1 to Doc 4. After the close of Doc 2, the 4 tabs that are left fit.
-  for (const path of paths.slice(0, 3).reverse()) await press(ui, `close ${path}`)
+  for (const path of paths.slice(0, 3)) await closeTab($, path)
   await press(ui, 'pick')
   await ring($, 'keys-rows')
-  expect((await rowsOf(ui)).map(one => [one.cells[0], one.background])).toEqual([['Doc 2', '#3d3558'], ['Doc 1', '#2b2640'], ['Doc 0', undefined]])
+  expect((await rowsOf(ui)).map(one => [one.cells[0], one.background])).toEqual([['Doc 4', '#3d3558'], ['Doc 3', '#2b2640'], ['Doc 2', undefined], ['Doc 1', '#2b2640'], ['Doc 0', undefined]])
   return { ui, files, paths }
 }
 
-// Four tabs, Doc 0 to Doc 3, at a pane of 103 columns: the tab row has 100 columns, and 4 tabs share 93 of them.
-// Each tab is 23 columns wide (a title room of 16), and the title of tab i starts at column 9 + 23 i. Doc 3 is in view.
+// The titles of the open tabs, in the order of the row.
+export async function rowOf(ui: Mount) {
+  return (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+}
+
+// Four tabs, Doc 0 to Doc 3, on one line of the row. Doc 3 is in view.
 export async function fourTabs($: Engine, on: On) {
-  const files: Record<string, string> = {}
-  for (let index = 0; index < 4; index++) files[`${FOLDER}/doc${index}.md`] = `Text ${index}.`
+  const files = docsOf(4)
   const seen = engine(on, files)
   const paths = Object.keys(files)
   for (const path of paths) await show($, path, `Doc ${path.replace(/\D/g, '')}`)
   const ui = await $.ui.mount(pane(103))
-  const row = async () => (await labelsOf(ui)).filter(one => one !== '✕').slice(1)
+  const row = () => rowOf(ui)
   expect(await row()).toEqual(['Doc 0', 'Doc 1', 'Doc 2', 'Doc 3'])
   return { ui, row, seen, paths, files }
 }
-export const titleX = (index: number) => 10 + 23 * index
 
+// The column of a title of `fourTabs` at the place `index` of the row, whichever tab is in view. "+" has 3 columns and each tab has
+// 8, and the tab in view has 2 more for its close mark. So a tab in view is at the columns 3 + 8 × index to 12 + 8 × index.
+export const titleX = (index: number) => 7 + 8 * index
 
 // Claude Code puts the ring on the tab row (`autoFocus`) when the pane takes the keyboard, origin the plugin.
 export function ringToTabs($: Engine) {

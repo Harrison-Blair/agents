@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { FOLDER, pane, fullPane, show, command, engine, press, rowsOf, inView, ring, stopKey, markedOf, topOf } from './helpers'
+import { FOLDER, pane, fullPane, show, command, engine, closeTab, press, rowsOf, inView, ring, stopKey, markedOf, topOf } from './helpers'
 import type { Drawn, Mount } from './helpers'
 
 // The search field of the + menu (R19 to R22).
@@ -35,7 +35,7 @@ async function menu($: Engine, on: On, view = pane(100), clock?: MockClock) {
   }
   const ui = await $.ui.mount({ ...view, props: { ...view.props, isFocused: true } })
   await ring($, 'keys-tabs')
-  for (const path of [THIRD_DOC, PLAN_DOC, WIN_DOC, NOTES_DOC]) await press(ui, `close ${path}`)
+  for (const path of [THIRD_DOC, PLAN_DOC, WIN_DOC, NOTES_DOC]) await closeTab($, path)
   await press(ui, 'pick')
   return { ui, seen, files }
 }
@@ -69,7 +69,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     expect(await fieldOf(ui)).toMatchObject({ label: 'Search', value: '' })
     const order = keysOf((await ui.drawn()) as Drawn)
     expect(order.indexOf('Input search')).toBeLessThan(order.findIndex(key => key.startsWith('Client pick ')))
-    expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
+    expect(await titlesOf(ui)).toEqual(['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes'])
     await ui.unmount()
   })
 
@@ -86,7 +86,7 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     const { ui } = await menu($, on, view)
     await ring($, 'search')
     await typeText(ui, 'i')
-    expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
+    expect(await titlesOf(ui)).toEqual(['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes'])
     await typeText(ui, 'in', 'submit')
     expect(await inView(ui)).toEqual(['Win'])
     expect(await ui.find({ type: 'Input' })).toBeUndefined()
@@ -140,16 +140,15 @@ for (const [where, view] of [['docked', pane(100)], ['in the full window', fullP
     expect(await titlesOf(ui)).toEqual([])
     expect((await ui.find({ type: 'Text', text: 'No documents match your search' }))?.text).toBe('No documents match your search')
     await typeText(ui, '')
-    expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win'])
+    expect(await titlesOf(ui)).toEqual(['Open', 'Plan: band skill', 'Third', 'Win'])
     await ui.unmount()
   })
 }
 
-test('C32: a click on "+" with no document shows "No documents" and no field', async ($, on) => {
-  engine(on, { [OPEN_DOC]: 'Open.' })
-  await show($, OPEN_DOC, 'Open')
+test('C32: with no document the "+" menu shows "No documents" and no field', async ($, on) => {
+  engine(on, {})
+  await $.command.run(command(200))
   const ui = await $.ui.mount(pane(100))
-  await press(ui, 'pick')
   expect((await ui.find({ type: 'Text', text: 'No documents' }))?.text).toBe('No documents')
   expect(await ui.find({ type: 'Input' })).toBeUndefined()
   await ui.unmount()
@@ -161,8 +160,8 @@ test('C35: a row stays when its title, its path as shown, or its date as shown c
   const cases: [string, string[]][] = [
     ['plan', ['Plan: band skill']],
     ['DEMO', ['Demo notes']],
-    ['~/.claude', ['Plan: band skill', 'Third', 'Demo notes']],
-    ['2026-12-07', ['Plan: band skill', 'Third']],
+    ['~/.claude', ['Open', 'Plan: band skill', 'Third', 'Demo notes']],
+    ['2026-12-07', ['Open', 'Plan: band skill', 'Third']],
     ['C:\\U', ['Win']],
     ['c:\\u', ['Win']],
     // Only the title, only the path, only the date.
@@ -173,9 +172,9 @@ test('C35: a row stays when its title, its path as shown, or its date as shown c
     // A space at the start counts.
     [' band', ['Plan: band skill']],
     // The text is not a pattern.
-    ['.', ['Plan: band skill', 'Third', 'Win', 'Demo notes']],
+    ['.', ['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes']],
     ['p.*', []],
-    ['', ['Plan: band skill', 'Third', 'Win', 'Demo notes']],
+    ['', ['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes']],
   ]
   for (const [text, titles] of cases) {
     await typeText(ui, text)
@@ -212,7 +211,7 @@ test('C34: each open of the menu starts with no text', async ($, on) => {
   await press(ui, OPEN_DOC)
   await press(ui, 'pick')
   expect(await fieldOf(ui)).toMatchObject({ value: '' })
-  expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
+  expect(await titlesOf(ui)).toEqual(['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes'])
   // Enter on "+" opens it again too.
   await ring($, 'search')
   await typeText(ui, 'zzz')
@@ -232,7 +231,7 @@ test('C34: an open of the menu after an Enter that showed the text again starts 
   await press(ui, OPEN_DOC)
   await press(ui, 'pick')
   expect(await fieldOf(ui)).toMatchObject({ value: '' })
-  expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Win', 'Demo notes'])
+  expect(await titlesOf(ui)).toEqual(['Open', 'Plan: band skill', 'Third', 'Win', 'Demo notes'])
   await ui.unmount()
 })
 
@@ -240,7 +239,7 @@ test('C33: /clear with no tab, /sidecar with no tab, and open_pane open the menu
   const { ui, seen } = await menu($, on)
   await ring($, 'search')
   // The close of the last tab leaves the menu in view, with its text.
-  await press(ui, `close ${OPEN_DOC}`)
+  await closeTab($, OPEN_DOC)
   const opens: [string, () => Promise<unknown>][] = [
     ['/clear', () => $.session.load({ messages: [] } as never)],
     ['/sidecar', () => $.command.run(command(200))],
@@ -263,29 +262,26 @@ test('C37: Down and Tab from the field go to the first row, Up on the first row 
   const { ui } = await menu($, on, fullPane(100))
   await ring($, 'search')
   await typeText(ui, 'e')
-  expect(await titlesOf(ui)).toEqual(['Plan: band skill', 'Third', 'Demo notes'])
+  expect(await titlesOf(ui)).toEqual(['Open', 'Plan: band skill', 'Third', 'Demo notes'])
   // Down or Tab in the field: Claude Code moves the ring to the stop of the rows. The first row is chosen.
   await ring($, 'keys-rows')
   const chosen = async () => (await rowsOf(ui)).filter(row => row.background === '#3d3558').map(row => row.cells[0])
-  expect(await chosen()).toEqual(['Plan: band skill'])
-  await stopKey(ui, 'down', 'keys-rows')
-  await stopKey(ui, 'down', 'keys-rows')
+  expect(await chosen()).toEqual(['Open'])
+  for (let step = 0; step < 3; step++) await stopKey(ui, 'down', 'keys-rows')
   expect(await chosen()).toEqual(['Demo notes'])
   // Down on the last row that shows stays on it.
   await stopKey(ui, 'down', 'keys-rows')
   expect(await chosen()).toEqual(['Demo notes'])
-  await stopKey(ui, 'up', 'keys-rows')
-  await stopKey(ui, 'up', 'keys-rows')
-  expect(await chosen()).toEqual(['Plan: band skill'])
+  for (let step = 0; step < 3; step++) await stopKey(ui, 'up', 'keys-rows')
+  expect(await chosen()).toEqual(['Open'])
   // Up on the first row: the mod asks for the field, and Claude Code moves the ring there. No row is chosen.
   await stopKey(ui, 'up', 'keys-rows')
-  expect(await chosen()).toEqual(['Plan: band skill'])
+  expect(await chosen()).toEqual(['Open'])
   await ring($, 'search')
   expect(await chosen()).toEqual([])
-  // Enter on a row opens the row that shows there: the third row that shows is "Demo notes".
+  // Enter on a row opens the row that shows there: the fourth row that shows is "Demo notes".
   await ring($, 'keys-rows')
-  await stopKey(ui, 'down', 'keys-rows')
-  await stopKey(ui, 'down', 'keys-rows')
+  for (let step = 0; step < 3; step++) await stopKey(ui, 'down', 'keys-rows')
   await stopKey(ui, 'return', 'keys-rows')
   expect(await inView(ui)).toEqual(['Demo notes'])
   await ui.unmount()
@@ -335,7 +331,8 @@ test('C37: after Enter in the field opens a row, the keys are in the tab row on 
 test('C37: when the last row goes because its file is gone, Enter in the field leaves the keys in the tab row, on "+"', async ($, on) => {
   const { ui, files } = await menu($, on, fullPane(100))
   await ring($, 'search')
-  for (const path of [PLAN_DOC, THIRD_DOC, WIN_DOC]) {
+  await closeTab($, OPEN_DOC)
+  for (const path of [OPEN_DOC, PLAN_DOC, THIRD_DOC, WIN_DOC]) {
     delete files[path]
     await typeText(ui, '', 'submit')
   }

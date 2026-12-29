@@ -1,28 +1,24 @@
-import { expect, mock, test } from 'claude-code/testing'
-import { BAND, command, DIR, engine, FOLDER, fullPane, inView, kept, normal, NOTES, PLAN, ring, rowsOf, scroll, show, standIn, START, topOf } from './helpers'
+import { expect, test } from 'claude-code/testing'
+import { command, engine, FOLDER, fullPane, inView, NOTES, PLAN, ring, rowsOf, scroll, show, START, topOf } from './helpers'
 
 // The order of the reads of the tools and of the selector. The person and Claude Code act while the mod waits for a read,
 // so a read that moves before a check or a decision changes what the mod does.
 
-// The tool `tabs` reads the tabs only when a check needs a path. An action that needs no path works also while the kept
-// tabs cannot be read, and an input error of a field before the path comes first.
+// An input error of a field that needs no tab comes before the read of the tabs, so it comes also while the kept tabs
+// cannot be read.
 for (const item of [
-  { input: { action: 'close_pane' }, wanted: { result: 'The pane is closed. The tabs stay.' } },
   { input: { action: 'rename', path: NOTES }, wanted: { deny: 'sidecar: the action `rename` needs `path` and `title`.' } },
   { input: { action: 'close', path: 42 }, wanted: { deny: 'sidecar: give `path` as text.' } },
-  { input: { action: 'open_pane' }, wanted: { result: 'The pane is open.' } },
 ]) {
   test(`tabs gives its result while the kept tabs cannot be read: ${JSON.stringify(item.input)}`, async ($, on) => {
     const seen = engine(on, { [NOTES]: '# Notes' })
-    const values = kept(on)
     let denied = false
     on('state.get', (_, e, next) => (denied && e.key === 'docs' ? { deny: 'the kept tabs cannot be read' } : next(e)))
     await $.session.start(START)
     expect((await show($, NOTES, 'Notes')).result).toBe('The display area shows "Notes".')
     denied = true
     const done = await $.tool.run({ tool: 'mcp__sidecar__tabs', tool_use_id: 'call', ...item.input } as never)
-    const isOpen = item.input.action !== 'close_pane'
-    expect([done, seen.pane?.isPlaced === true, values.open]).toEqual([item.wanted, isOpen, isOpen])
+    expect([done, seen.pane?.isPlaced]).toEqual([item.wanted, true])
   })
 }
 
@@ -101,15 +97,15 @@ test('a press on the tab in view keeps the target of a show with a place that co
   const text = '# Doc\n\nNotes\n\n## Later\n\nText.'
   const seen = engine(on, { [NOTES]: text, [PLAN]: text })
   const at = (path: string, title: string) => $.tool.run({ tool: 'mcp__sidecar__show', tool_use_id: 'call', path, title, heading: 'Later' } as never)
-  let act = false
+  // The press reads the tab in view first for the read state, then for the target.
+  let act = 0
   let release = () => {}
   let arrived = () => {}
   const wait = new Promise<void>(ok => (release = ok))
   const pending = new Promise<void>(ok => (arrived = ok))
   on('state.get', async (_, e, next) => {
     const read = await next(e)
-    if (act && e.key === 'shown') {
-      act = false
+    if (act > 0 && e.key === 'shown' && --act === 0) {
       arrived()
       await wait
     }
@@ -122,7 +118,7 @@ test('a press on the tab in view keeps the target of a show with a place that co
   await ui.post({ rows: 20 }, { in: 'ruler 1' })
   await ui.post({ rows: 31 }, { in: 'pane-ruler' })
   expect(await topOf(ui)).toBe(11)
-  act = true
+  act = 2
   const press = ui.post({ press: 'show', path: NOTES }, { in: 'tab-row' })
   await pending
   expect((await at(PLAN, 'Plan')).result).toBe('The display area shows "Plan" at the heading "Later".')
@@ -138,39 +134,5 @@ test('a press on the tab in view keeps the target of a show with a place that co
   await press
   await drawn
   expect(states).toEqual([[['Plan'], 11]])
-  await ui.unmount()
-})
-
-// The band reads whether a press on a task list covers the document, then looks at the lists. A read of the band folder
-// during that wait can remove the last list: the band then draws the document.
-test('the last task of the list in view ends while the band reads the cover: the band draws the document', async ($, on) => {
-  const path = `${BAND}/tasks.md`
-  const files: Record<string, string> = { [path]: '# Tasks\n- [ ] Build\n', [NOTES]: 'Notes text.' }
-  standIn(on, files, { scratchpad: DIR, isPlaced: false })
-  on('fs.read', (_, e) => ({ value: files[normal(e.path)] }))
-  on('ui.scroll', { plugin: '*' }, () => ({}))
-  const clock = mock.clock(on)
-  let act = false
-  on('state.get', async (_, e, next) => {
-    const value = await next(e)
-    if (act && e.key === 'covered') {
-      act = false
-      files[path] = '# Tasks\n- [x] Build\n'
-      await clock.advance(1000)
-    }
-    return value
-  })
-  await $.session.start(START)
-  await show($, NOTES, 'Notes')
-  const ui = await $.ui.mount({
-    plugin: 'sidecar', surface: 'terminal', component: 'AbovePrompt', requestId: 'above-prompt',
-    viewport: { columns: 88, rows: 40, isFullscreen: true },
-    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 15, bodyColumns: 83, scroll: { offset: 0, bodyRows: 14 }, view: {} },
-  } as never)
-  await ui.press({ key: path })
-  expect(await ui.find({ type: 'Markdown' })).toBeUndefined()
-  act = true
-  await ui.redraw()
-  expect([(await ui.find({ type: 'Markdown' }))?.text, act]).toEqual(['Notes text.', false])
   await ui.unmount()
 })
