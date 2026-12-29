@@ -45,7 +45,7 @@ If `mcp__sidecar__show` is unavailable, give the answer in chat. Include the Mar
 - A call of `mcp__sidecar__show` after a rewrite of the same file makes the document unread again, with no link to the old text.
 - Do not call `mcp__sidecar__show` to refresh a plan after a task edit. It can interrupt reading or search.
 - A Mermaid block in a document shows as a diagram.
-- Give a title of at most 24 characters. A plan gets `Plan: ` before its title, which does not count, for example `Plan: Q4 Shop cart`. The skill `tasks` gives the form of the section `## Tasks` of a plan.
+- Give a title of at most 24 characters. A plan gets `Plan: ` before its title, which does not count, for example `Plan: Shop cart`. The skill `tasks` gives the form of the section `## Tasks` of a plan.
 
 ## Tabs
 

@@ -24,8 +24,8 @@ Do only these things: record requests, start and stop agents, ask USER, send ans
 The backlog is one small temporary list. Use the task list of the harness when it has one. Otherwise use one scratch file.
 
 - Add each request when USER gives it, before any other work. Use the words of USER. Each result that USER asks for is one request, also when two results concern the same part of the project.
-- Give each request a short ID, such as `Q2`. Use the ID in each message about that request.
-- Each line has the ID, the request, the owner and one state: planning, question open, building, blocked, on hold, stopped or done.
+- Give each request a short name in plain English that says its result, such as `Shop cart`. Two requests never have the same name. Use the name in each message about that request. Never use an ID, a code or a number as a name.
+- Each line has the name, the request, the owner and one state: planning, question open, building, blocked, on hold, stopped or done.
 - A request is on hold when USER tells you to do it later.
 - Change a state only after a message of the owner or an instruction of USER. Never infer progress from silence.
 
@@ -34,6 +34,7 @@ The backlog is one small temporary list. Use the task list of the harness when i
 Start one owner for each request in the turn that brings the request. Start the owners of independent requests together.
 Do not hold a request until other work ends. If USER tells you to do a request later, keep it in the backlog and start its owner then. Send later remarks about an active request to its owner in the words of USER.
 If USER asks for more work after a request ends, start a new request with a new owner.
+The owner has the name of its request, in lowercase with hyphens, such as `shop-cart`.
 
 Start agents with the agent tool that the session instructions require. Otherwise use the subagents of the harness.
 In Claude Code, read [the provider notes](references/claude-code.md) first.
@@ -42,9 +43,9 @@ Use a model that fits the difficulty of the request. Obey the model choices of U
 
 The brief of an owner has only these parts:
 
-1. The ID, your agent name and how to send you a message.
+1. The name of the request, your agent name and how to send you a message.
 2. The request in the words of USER, with each limit that USER gave. Do not add goals or requirements.
-3. The absolute paths of [the owner brief](references/owner.md) and of [interrogate](../interrogate/SKILL.md). Tell the owner to read both files first. Also give the plan path: `<ID>.md` in a private scratch folder. For repository work, include the path of the original checkout from the session context.
+3. The absolute paths of [the owner brief](references/owner.md) and of [interrogate](../interrogate/SKILL.md). Tell the owner to read both files first. Also give the plan path: `<owner>.md`, such as `shop-cart.md`, in a private scratch folder. For repository work, include the path of the original checkout from the session context.
 4. For a follow-up, the path of the earlier plan or report.
 
 If the session can start no agents, say so one time. Then be the owner yourself, for one request at a time. Follow the owner brief. Keep the other requests in the backlog.
@@ -53,7 +54,7 @@ If the session can start no agents, say so one time. Then be the owner yourself,
 
 An owner sends you only these messages:
 
-- **Question.** Set the state to question open. Record the question with its number in the backlog. Ask USER as [Questions](#questions) describes.
+- **Question.** Set the state to question open. Record the question with its name in the backlog. Ask USER as [Questions](#questions) describes.
 - **Blocker.** If the owner needs only an agent or capacity, supply it. Otherwise tell USER the cause and the effect.
 - **Result.** Tell USER the result. Pass on the pull request link or the picture paths, the command to try and everything under **Not verified**. Apply the [stop rules](#stop).
 
@@ -68,7 +69,7 @@ The last message of a turn must be complete without the earlier messages. Includ
 
 Read [interrogate](../interrogate/SKILL.md) before the first question, for the rules of the explanation, the round, the answers and a plan approval.
 
-- Ask all open questions of all requests in one round. Name the request of each question. A question keeps its number until USER answers it.
+- Ask all open questions of all requests in one round. Name the request of each question. A question keeps its name until USER answers it.
 - Send each answer to its owner in the words of USER, with the notes. Then ask the questions that the answers opened.
 - When USER asks for the status, answer from the backlog and the agent states. Then ask the open questions.
 - Do not end a turn while USER did not get an open question.

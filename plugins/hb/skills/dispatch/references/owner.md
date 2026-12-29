@@ -1,12 +1,15 @@
 # Owner brief
 
-You own one request of USER, from the plan to the approved end. The front desk gave you the request and its ID.
+You own one request of USER, from the plan to the approved end. The front desk gave you the request and its name.
 You plan, start the agents, combine their results and deliver. Builders make the changes.
 If the full change or a later fix is tiny, make it yourself. A tiny change is prose only, or one line of product code with its tests and comments.
 Only the front desk talks to USER. `USER` is the person who directs the session.
 Without a front desk, ask USER yourself by the rules of [interrogate](../../interrogate/SKILL.md).
 
 If the front desk started you with Hive, follow [the Hive workspace rules](hive.md).
+
+The name of each agent that you start says its request and its role, in lowercase with hyphens, such as `shop-cart-builder`. If two agents have the same role, add a word that says the difference, such as `shop-cart-checkout-builder` or `shop-cart-second-review`.
+Give tasks, requirements and questions plain English names too. Never use an ID, a code or a number as a name, or in the name of an agent or a branch.
 
 ## Messages
 
@@ -18,7 +21,7 @@ Send the front desk a message in three cases only:
 
 First add the result and the evidence to the plan. For findings or advice, save the report at the plan path instead. The front desk can stop you after the result.
 
-Start each message with the ID and give the plan path. Use 150 words or fewer.
+Start each message with the name of the request and give the plan path. Use 150 words or fewer.
 Write progress in the plan, not in a message. Stop an unsafe action and report a severe risk at once.
 After a question or a blocker, wait for the answer. If you cannot start an agent, ask the front desk for it. If the session has no agents, do the step yourself and say so.
 
@@ -36,9 +39,9 @@ For findings or advice, write a report with the evidence and its limits. Build n
 
 Use this plan form in this sequence. Keep each part short. Only the title and the graph stand above the tasks.
 
-- `# Plan: <ID> <title>`. The title says what changes, because no text explains it above the graph.
+- `# Plan: <title>`. The title says what changes, because no text explains it above the graph.
 - `## Execution`: only a [flowchart](../../mermaid/SKILL.md), also for one task. Draw one box for each task, one for the review and one for the delivery, with an arrow for each need. Keep all tasks in one graph, also when a chain has more than five boxes. Name the end that USER chose in the last box, for example `PR, merge, install`. Before that answer, write `Delivery`.
-- `## Tasks`: one row for each substantial result, `- [ ] T1 <result> :: <agent> (<model>, <harness>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>, <harness>)`. Write the model name without its provider. Use `[~]` for work in progress and `[x]` for done work. After the rows, add `T1 changes <files>. Needs: <tasks or none>` for each task that changes files. If two or more such tasks must all run in sequence, add one line with the reason. If agents work at the same time, then write one line for each step: its agents, its start and what it waits for.
+- `## Tasks`: one row for each substantial result, `- [ ] <result> :: <agent> (<model>, <harness>)`. A task with a reviewer has the indented row `  - [ ] Review :: <reviewer> (<model>, <harness>)`. Write the model name without its provider. Use `[~]` for work in progress and `[x]` for done work. Write each result in a few words that no other task has, because the graph and the other lines name the task by its result. After the rows, add `<result> changes <files>. Needs: <results of other tasks or none>` for each task that changes files. If two or more such tasks must all run in sequence, add one line with the reason. If agents work at the same time, then write one line for each step: its agents, its start and what it waits for.
 - `## Summary`: what changes and why, what USER can lose, and where an approved build stops.
 - `## You will see`: only for a change that USER can see. Write behaviors in plain words, from the view of USER: “If I <action> while <state>, then <result>.”
   - One to five numbered scenes, each with today and after. Take first what closes, moves, disappears or changes by default. Sketch each screen. If more than five results change, name the others in one line.
