@@ -22,10 +22,10 @@ Wait for approval before the build starts. Combine the change in the worktree th
 ## Builders
 
 - **One builder at a time.** Run `hive agent spawn` from your worktree without `--branch` or `--directory`. The builder works in your worktree.
-- **Parallel builders.** Commit your work first. Then run `hive agent spawn --branch BRANCH-TASK --base HEAD` from your worktree for each builder. Replace `BRANCH` with your branch and `TASK` with the task ID, such as `fix/menu-focus-t2`. Hive makes a worktree for each branch.
+- **Parallel builders.** Commit your work first. Then run `hive agent spawn --branch BRANCH-TASK --base HEAD` from your worktree for each builder. Replace `BRANCH` with your branch and `TASK` with a short name of the task, such as `fix/menu-focus-keyboard`. Hive makes a worktree for each branch.
 
 When a parallel builder reports, run `git merge BRANCH-TASK` in your worktree. A builder that worked in your worktree has no branch to merge.
-If you start a task again, use a new branch name, such as `fix/menu-focus-t2-2`. Hive refuses `--base` for a branch that exists.
+If you start a task again, use a new branch name, such as `fix/menu-focus-keyboard-again`. Hive refuses `--base` for a branch that exists.
 For a CI fix, run `hive agent spawn --directory PATH` with the checkout that `gh-fix-ci` uses for fixes.
 If the front desk starts a builder instead, give it the values for the command. A builder that works alone, also for a CI fix, gets `--directory PATH` with the absolute path of its checkout. A parallel builder gets `--branch BRANCH-TASK` and `--base` with the full commit of your branch.
 

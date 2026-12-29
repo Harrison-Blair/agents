@@ -46,7 +46,7 @@ Show each question in chat with its own numbered list of options. Include any re
 
 > You closed the document pane. A new plan needs your review.
 >
-> Q1. Should a new plan reopen the pane after you close it?
+> **Closed pane.** Should a new plan reopen the pane after you close it?
 >
 > 1. **Reopen automatically.** The plan appears beside a narrower chat.
 > 2. **Leave closed.** Chat stays at full width. You open the plan yourself.
@@ -55,7 +55,7 @@ Show each question in chat with its own numbered list of options. Include any re
 
 ## Ask in rounds
 
-A round has every open question that needs no answer from a different open question. Number the questions in sequence.
+A round has every open question that needs no answer from a different open question. Give each question a short name in plain English that no other question has, such as `Closed pane`. Do not number the questions.
 Finish the fact checks of a round, also those of other agents, before you ask.
 
 In Claude Code, read [the provider rules](references/claude-code.md) first. Safety stops take priority. Follow any required escalation path instead of a direct question to USER.
@@ -63,8 +63,8 @@ In Claude Code, read [the provider rules](references/claude-code.md) first. Safe
 - Give two to four real options or, for an open question, relevant suggestions. Put the recommendation first. Say when options can apply together. Allow multiple selections when appropriate. For permission, offer only available actions.
 - [Explain the round in chat](#explain-in-chat). If a new fact changes a choice, correct the explanation and options before you ask.
 - When the harness permits a question tool, use it immediately after the explanation, also for open questions and approvals. Do not ask whether USER is ready. Do not insert another tool call or a report.
-- If the tool takes fewer questions than the round has, open the next dialog immediately after each answer. Keep the numbers.
-- Without a question tool, wait for an answer to the numbered choices in chat. Do not repeat the list. Accept free text. Example: `3: 1, 4: keep the old name`.
+- If the tool takes fewer questions than the round has, open the next dialog immediately after each answer. Keep the names.
+- Without a question tool, wait for an answer to the questions in chat. Do not repeat the list. Accept free text. Example: `Closed pane: 1, Menu name: keep the old one`.
 - Use the same question, option labels, order and recommendation in chat and the dialog. In the dialog, do not repeat numbers or recommendation marks that the tool supplies.
 - Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane.
 - Respect the submission rules of the tool. Never require a partial submission. Do not assume that the tool sent any draft answers.
