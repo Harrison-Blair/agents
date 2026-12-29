@@ -78,7 +78,7 @@ You also get these parts:
 
 | Part | What it does | How to turn it on |
 | --- | --- | --- |
-| Display area | In Claude Code, Sidecar automatically opens plans and their overviews, reviews, and reports beside the chat. | Run `/sidecar` to open the pane yourself. Ask Claude to put other material there. |
+| Display area | In Claude Code, Sidecar automatically opens plans, overviews, reviews, reports, and explanations that you need for a decision or the work beside the chat. When the pane is not on the screen, a line above the prompt says "New to read". | Run `/sidecar` to open the pane yourself. Ask Claude to put other material there. |
 | Task list | In Claude Code, open tasks appear above the prompt unless the session uses an API key. New lists need a scratchpad directory and are unavailable in plan mode. | Ask for a list. Claude also starts one for two or more substantial results with separate checks. Each such plan gets its own list. `/band` hides or reveals it. |
 | Diagrams | Draws Mermaid diagrams in the terminal in Claude Code. In Pi, it draws Git graphs and class diagrams. | It is on when Python 3.9 or later is installed. |
 | [Statusline](statusline/README.md) | Shows facts about the session, such as the model, the context, and the branch. | Setup turns it on. |
@@ -106,7 +106,7 @@ One question before the approval settles the delivery: a pull request with or wi
 A merge includes the pull and the installation, when the project has them, the pull request goes to the default branch, and your clone is on that branch with no changes.
 After the approval, a chosen merge runs without a new question, unless the result differs from the plan.
 
-Sidecar opens plans and related documents even without either skill. Research, explanations, and questions of any length stay in the conversation unless you ask for the pane.
+Sidecar opens plans, overviews, reviews, reports, and explanations that you need for a decision or the work, even without either skill. Short answers, progress notes, and questions stay in the conversation unless you ask for the pane.
 Without the pane, the agent answers in chat and gives the path to any saved document.
 
 ## Update

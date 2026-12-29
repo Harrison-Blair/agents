@@ -5,17 +5,24 @@
 // A tab: the path of its file and its title.
 export type Doc = { path: string; title: string }
 
-export type Case = {
+// A document of a tab after the call: `unread` counts the shows and the views, and `versions` are the paths of the versions
+// before it.
+export type ReadDoc = Doc & { unread?: number; versions?: string[] }
+
+export type ReadCase = {
   name: string
-  // What shows the documents: `band`, the band above the prompt, or `pane`, the pane beside the chat: the docked pane of
-  // Claude Code, or the pane of Pi in fullscreen mode from 110 columns.
-  where: 'band' | 'pane'
+  // What shows the documents: `pane`, the pane beside the chat (the docked pane of Claude Code, or the pane of Pi in
+  // fullscreen mode from 110 columns), or `narrow`, a terminal where the pane is not on the screen: Claude Code while the
+  // pane waits for room, and Pi in regular mode.
+  where: 'narrow' | 'pane'
   // A case with `harness` runs only in that harness: its text names a thing of that harness.
   harness?: 'claude' | 'pi'
   // The files, by path.
   files: Record<string, string>
   // The tabs before the call: one call of `show` for each, in this order. The last one is in view.
   before: Doc[]
+  // The file that goes away after those calls, with its tab open.
+  gone?: string
   // The state of the pane before the call, when the case needs it: `closed` (a close of the pane after the calls of
   // `show`) or `open`.
   paneBefore?: 'closed' | 'open'
@@ -25,7 +32,7 @@ export type Case = {
   reply: { result: string } | { error: string }
   // The tabs after the call, in the order of the row, and the path of the tab in view. `pane`, when the case checks it:
   // `closed`, `open` (on the screen), or `waiting` (open, and the screen has no room for it).
-  after: { tabs: Doc[]; view: string; pane?: 'closed' | 'open' | 'waiting' }
+  after: { tabs: ReadDoc[]; view: string; pane?: 'closed' | 'open' | 'waiting' }
 }
 
 const NOTES = '/home/u/docs/notes.md'
@@ -50,9 +57,6 @@ const FILES: Record<string, string> = {
 const notes = { path: NOTES, title: 'Notes' }
 const other = { path: OTHER, title: 'Other' }
 
-// The tabs after a call that changes nothing.
-const same = (tabs: Doc[]) => ({ tabs, view: tabs.at(-1)?.path ?? '' })
-
 // What the replies say after a close of the pane beside the chat, in each harness.
 const CLOSED = [
   ['claude', 'Claude Code', 'The pane is closed. The action `open_pane` asks Claude Code to open it, and its reply says what to tell the person.'],
@@ -62,437 +66,372 @@ const CLOSED = [
 const HEADINGS_OF_NOTES = 'The headings of the document: "Notes", "Checks", "Later".'
 const LINE_RANGE = 'sidecar: give `line` as a whole number from 1 to 11, a line of the document.'
 const ONE_LINE = 'sidecar: give `title` as one line of text, with no line break, tab character, or other control character.'
+// The tabs after a call that changes nothing: each has the number of its show. No person acts in a case, so each document
+// of a show stays unread.
+const unread = (doc: Doc, count: number): ReadDoc => ({ ...doc, unread: count })
+const still = (tabs: Doc[]) => ({ tabs: tabs.map((one, at) => unread(one, at + 1)), view: tabs.at(-1)?.path ?? '' })
 
-// The cases of `show` and of `tabs` that each harness runs in the band, and the cases of the pane of Claude Code.
-export const CASES: Case[] = [
-  // show: the reply says where the document shows, and the place.
-  {
-    name: 'show opens a new tab in the band',
-    where: 'band', files: FILES, before: [other],
-    call: { tool: 'show', input: { path: NOTES, title: 'Notes' } },
-    reply: { result: 'The band above the prompt shows "Notes".' },
-    after: { tabs: [other, notes], view: NOTES },
-  },
-  {
-    name: 'show opens a new tab in the pane',
-    where: 'pane', files: FILES, before: [other],
-    call: { tool: 'show', input: { path: NOTES, title: 'Notes' } },
-    reply: { result: 'The display area shows "Notes".' },
-    after: { tabs: [other, notes], view: NOTES },
-  },
-  {
-    name: 'show of an open tab with a new title renames the tab and keeps its place',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'show', input: { path: NOTES, title: 'Renamed' } },
-    reply: { result: 'The band above the prompt shows "Renamed".' },
-    after: { tabs: [{ path: NOTES, title: 'Renamed' }, other], view: NOTES },
-  },
-  {
-    name: 'show with a heading names the heading',
-    where: 'band', files: FILES, before: [],
-    call: { tool: 'show', input: { path: NOTES, title: 'Notes', heading: 'Checks' } },
-    reply: { result: 'The band above the prompt shows "Notes" at the heading "Checks".' },
-    after: same([notes]),
-  },
-  {
-    name: 'show with a line names the heading of the section that has the line',
-    where: 'band', files: FILES, before: [],
-    call: { tool: 'show', input: { path: NOTES, title: 'Notes', line: 10 } },
-    reply: { result: 'The band above the prompt shows "Notes" at the heading "Later".' },
-    after: same([notes]),
-  },
-  {
-    name: 'show with a line above the first heading gives the top of the document',
-    where: 'band', files: { ...FILES, [OTHER]: 'Intro.\n\n## One\n\nText.' }, before: [],
-    call: { tool: 'show', input: { path: OTHER, title: 'Other', line: 1 } },
-    reply: { result: 'The band above the prompt shows "Other" at the top of the document.' },
-    after: same([other]),
-  },
-  {
-    name: 'show of a plan with an open task counts the open tasks',
-    where: 'band', files: FILES, before: [],
-    call: { tool: 'show', input: { path: PLAN, title: 'Plan: Build' } },
-    reply: { result: 'The band above the prompt shows "Plan: Build". The plan has 1 open task.' },
-    after: same([{ path: PLAN, title: 'Plan: Build' }]),
-  },
-  {
-    name: 'show of a plan whose tasks are all done says so',
-    where: 'band', files: FILES, before: [],
-    call: { tool: 'show', input: { path: DONE, title: 'Plan: Done' } },
-    reply: { result: 'The band above the prompt shows "Plan: Done". Each task of the plan is done.' },
-    after: same([{ path: DONE, title: 'Plan: Done' }]),
-  },
-  {
-    name: 'show of a plan with no task list names the skill tasks (Claude Code)',
-    where: 'band', harness: 'claude', files: FILES, before: [],
-    call: { tool: 'show', input: { path: BARE, title: 'Plan: Bare' } },
-    reply: { result: 'The band above the prompt shows "Plan: Bare". The plan has no task list. The skill `sidecar:tasks` gives the form of a task list.' },
-    after: same([{ path: BARE, title: 'Plan: Bare' }]),
-  },
-  {
-    name: 'show of a plan with no task list names the skill tasks (Pi)',
-    where: 'band', harness: 'pi', files: FILES, before: [],
-    call: { tool: 'show', input: { path: BARE, title: 'Plan: Bare' } },
-    reply: { result: 'The band above the prompt shows "Plan: Bare". The plan has no task list. The skill `tasks` gives the form of a task list.' },
-    after: same([{ path: BARE, title: 'Plan: Bare' }]),
-  },
+const NEXT = '/home/u/docs/next.md'
+const READ_FILES = { ...FILES, [NEXT]: '# Notes, round 2' }
+const next = { path: NEXT, title: 'Notes 2' }
+
+// Why the document is not on the screen of a narrow terminal, in each harness.
+const NARROW = [
+  ['claude', 'Claude Code', 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.'],
+  ['pi', 'Pi', 'The document is not on the screen. The command /sidecar opens it in the full window.'],
+] as const
+
+export const READ_CASES: ReadCase[] = [
+  // Each call that a tool refuses: the texts of the errors are the same in each harness, and no tab changes.
   // show: each wrong input is refused, and the tabs stay.
   {
     name: 'show refuses a heading that the document does not have, with the list of the headings',
-    where: 'band', files: FILES, before: [other],
+    where: 'narrow', files: FILES, before: [other],
     call: { tool: 'show', input: { path: NOTES, title: 'Notes', heading: 'Nope' } },
     reply: { error: `sidecar: the document has no heading "Nope". Give \`heading\` as the text of a heading, with no \`#\` marks and no spaces at its ends. ${HEADINGS_OF_NOTES}` },
-    after: same([other]),
+    after: still([other]),
   },
   {
     name: 'show refuses a heading in a document with no headings',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: OTHER, title: 'Other', heading: 'Intro' } },
     reply: { error: 'sidecar: the document has no heading "Intro". Give `heading` as the text of a heading, with no `#` marks and no spaces at its ends. The document has no headings.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a heading and a line in one call',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: NOTES, title: 'Notes', heading: 'Checks', line: 5 } },
     reply: { error: 'sidecar: give `heading` or `line`, not the two.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a heading that is not text',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: NOTES, title: 'Notes', heading: 5 } },
     reply: { error: 'sidecar: give `heading` as text.' },
-    after: same([]),
+    after: still([]),
   },
   ...[0, 12, -1, 2.5, '3'].map(line => ({
     name: `show refuses the line ${JSON.stringify(line)} with the range of the lines`,
-    where: 'band' as const, files: FILES, before: [other],
+    where: 'narrow' as const, files: FILES, before: [other],
     call: { tool: 'show' as const, input: { path: NOTES, title: 'Notes', line } },
     reply: { error: LINE_RANGE },
-    after: same([other]),
+    after: still([other]),
   })),
   {
     name: 'show refuses a title with a line break',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: NOTES, title: 'Two\nlines' } },
     reply: { error: ONE_LINE },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a title that is not text',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: NOTES, title: 5 } },
     reply: { error: 'sidecar: give `path` and `title` as text.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses an empty title',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: NOTES, title: '' } },
     reply: { error: 'sidecar: give `path` and `title` as text.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a path that is not text',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: 5, title: 'Notes' } },
     reply: { error: 'sidecar: give `path` and `title` as text.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a file that is not a .md file',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: '/home/u/docs/notes.txt', title: 'Notes' } },
     reply: { error: 'sidecar: /home/u/docs/notes.txt is not the absolute path of a .md file.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a relative path',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: 'docs/notes.md', title: 'Notes' } },
     reply: { error: 'sidecar: docs/notes.md is not the absolute path of a .md file.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a file that it cannot read',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: '/home/u/docs/gone.md', title: 'Gone' } },
     reply: { error: 'sidecar: cannot read /home/u/docs/gone.md.' },
-    after: same([]),
+    after: still([]),
   },
   {
     name: 'show refuses a file of more than 100,000 characters',
-    where: 'band', files: FILES, before: [],
+    where: 'narrow', files: FILES, before: [],
     call: { tool: 'show', input: { path: LONG, title: 'Long' } },
     reply: { error: `sidecar: ${LONG} has 100001 characters. The display area shows a maximum of 100000.` },
-    after: same([]),
-  },
-  // tabs: each action.
-  {
-    // Pi measures its band view, so its reply in the band can give the headings on the screen (PARITY.md).
-    name: 'list gives the tabs in the order of the band and the tab in view (Claude Code)',
-    where: 'band', harness: 'claude', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'list' } },
-    reply: { result: [
-      'The band above the prompt shows the documents. The open tabs, in the order of the band:',
-      `1. "Notes", ${NOTES}`,
-      `2. "Other", ${OTHER} (in view)`,
-      'The band does not say which part of the document is on the screen.',
-    ].join('\n') },
-    after: same([notes, other]),
-  },
-  {
-    // Pi draws the band and measures its view: before the first draw, the part on the screen is not known.
-    name: 'list gives the tabs in the order of the band and the tab in view (Pi)',
-    where: 'band', harness: 'pi', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'list' } },
-    reply: { result: [
-      'The band above the prompt shows the documents. The open tabs, in the order of the band:',
-      `1. "Notes", ${NOTES}`,
-      `2. "Other", ${OTHER} (in view)`,
-      'The part of the document on the screen is not known: the band did not measure it.',
-    ].join('\n') },
-    after: same([notes, other]),
-  },
-  {
-    name: 'list gives the tabs in the order of the row of the pane',
-    where: 'pane', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'list' } },
-    reply: { result: [
-      'The pane is open. The open tabs, in the order of the row:',
-      `1. "Notes", ${NOTES}`,
-      `2. "Other", ${OTHER} (in view)`,
-      'The part of the document on the screen is not known: the pane did not measure it.',
-    ].join('\n') },
-    after: same([notes, other]),
-  },
-  {
-    name: 'close of the tab in view shows its neighbor on the left when it has none on the right',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'close', path: OTHER } },
-    reply: { result: `The tab ${OTHER} is closed. The file stays on disk.` },
-    after: { tabs: [notes], view: NOTES },
-  },
-  {
-    name: 'close of a tab that is not in view keeps the tab in view',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'close', path: NOTES } },
-    reply: { result: `The tab ${NOTES} is closed. The file stays on disk.` },
-    after: { tabs: [other], view: OTHER },
-  },
-  {
-    name: 'rename gives the tab a new title',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'rename', path: NOTES, title: 'Guide' } },
-    reply: { result: `The tab ${NOTES} has the title "Guide".` },
-    after: { tabs: [{ path: NOTES, title: 'Guide' }, other], view: OTHER },
-  },
-  {
-    name: 'move puts the tab at the position',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'move', path: OTHER, position: 1 } },
-    reply: { result: `The tab ${OTHER} is at position 1.` },
-    after: { tabs: [other, notes], view: OTHER },
-  },
-  {
-    name: 'view with a heading shows the tab at the heading in the band',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Later' } },
-    reply: { result: `The band above the prompt shows the tab ${NOTES} at the heading "Later".` },
-    after: { tabs: [notes, other], view: NOTES },
-  },
-  {
-    name: 'view with a heading shows the tab at the heading in the pane',
-    where: 'pane', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Later' } },
-    reply: { result: `The tab ${NOTES} is in view at the heading "Later".` },
-    after: { tabs: [notes, other], view: NOTES },
-  },
-  {
-    name: 'view with no place shows the tab',
-    where: 'band', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'view', path: NOTES } },
-    reply: { result: `The band above the prompt shows the tab ${NOTES}.` },
-    after: { tabs: [notes, other], view: NOTES },
-  },
-  {
-    name: 'close_pane closes the pane and keeps the tabs',
-    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
-    call: { tool: 'tabs', input: { action: 'close_pane' } },
-    reply: { result: 'The pane is closed. The tabs stay.' },
-    after: { ...same([notes]), pane: 'closed' },
-  },
-  {
-    name: 'open_pane opens a closed pane with the tabs',
-    where: 'pane', files: FILES, before: [notes, other], paneBefore: 'closed',
-    call: { tool: 'tabs', input: { action: 'open_pane' } },
-    reply: { result: 'The pane is open.' },
-    after: { ...same([notes, other]), pane: 'open' },
-  },
-  {
-    name: 'open_pane on an open pane says that it is open',
-    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
-    call: { tool: 'tabs', input: { action: 'open_pane' } },
-    reply: { result: 'The pane is open.' },
-    after: { ...same([notes]), pane: 'open' },
-  },
-  // A closed pane: no reply says that the band shows the documents, and `list` gives no tab in view.
-  ...CLOSED.flatMap(([harness, name, note]): Case[] => [
-    {
-      name: `list with a closed pane gives the tabs and no tab in view (${name})`,
-      where: 'pane', harness, files: FILES, before: [notes, other], paneBefore: 'closed',
-      call: { tool: 'tabs', input: { action: 'list' } },
-      reply: { result: [`${note} The open tabs, in the order of the row:`, `1. "Notes", ${NOTES}`, `2. "Other", ${OTHER}`].join('\n') },
-      after: { ...same([notes, other]), pane: 'closed' },
-    },
-    {
-      name: `view with a closed pane says that the pane is closed (${name})`,
-      where: 'pane', harness, files: FILES, before: [notes, other], paneBefore: 'closed',
-      call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Later' } },
-      reply: { result: `The tab ${NOTES} is the tab that the pane shows at the heading "Later". ${note}` },
-      after: { tabs: [notes, other], view: NOTES, pane: 'closed' },
-    },
-    {
-      name: `move with a closed pane says that the pane is closed (${name})`,
-      where: 'pane', harness, files: FILES, before: [notes, other], paneBefore: 'closed',
-      call: { tool: 'tabs', input: { action: 'move', path: OTHER, position: 1 } },
-      reply: { result: `The tab ${OTHER} is at position 1. ${note}` },
-      after: { tabs: [other, notes], view: OTHER, pane: 'closed' },
-    },
-  ]),
-  {
-    name: 'close_pane on a closed pane gives the same reply',
-    where: 'pane', files: FILES, before: [notes], paneBefore: 'closed',
-    call: { tool: 'tabs', input: { action: 'close_pane' } },
-    reply: { result: 'The pane is closed. The tabs stay.' },
-    after: { ...same([notes]), pane: 'closed' },
-  },
-  {
-    name: 'close of the last tab closes the pane',
-    where: 'pane', files: FILES, before: [notes], paneBefore: 'open',
-    call: { tool: 'tabs', input: { action: 'close', path: NOTES } },
-    reply: { result: `The tab ${NOTES} is closed. The file stays on disk.` },
-    after: { tabs: [], view: '', pane: 'closed' },
-  },
-  {
-    name: 'open_pane on a screen with no room for the pane says what to tell the person (Claude Code)',
-    where: 'band', harness: 'claude', files: FILES, before: [notes], paneBefore: 'closed',
-    call: { tool: 'tabs', input: { action: 'open_pane' } },
-    reply: { result: 'The pane is not on the screen: Claude Code shows it when the screen has room for it. In a terminal, the command /sidecar opens it now: tell the person.' },
-    after: { ...same([notes]), pane: 'waiting' },
-  },
-  {
-    name: 'open_pane opens the full window of /sidecar (Pi)',
-    where: 'band', harness: 'pi', files: FILES, before: [notes],
-    call: { tool: 'tabs', input: { action: 'open_pane' } },
-    reply: { result: 'The full window of `/sidecar` is open.' },
-    after: same([notes]),
-  },
-  {
-    name: 'close_pane says that the band shows the documents and that the tabs stay (Pi)',
-    where: 'band', harness: 'pi', files: FILES, before: [notes, other],
-    call: { tool: 'tabs', input: { action: 'close_pane' } },
-    reply: { result: 'The full window of `/sidecar` is closed. The band above the prompt shows the documents. The tabs stay.' },
-    after: same([notes, other]),
+    after: still([]),
   },
   // tabs: each wrong input is refused, and the tabs stay.
   {
     name: 'view refuses a heading that the document does not have',
-    where: 'band', files: FILES, before: [notes, other],
+    where: 'narrow', files: FILES, before: [notes, other],
     call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Nope' } },
     reply: { error: `sidecar: the document has no heading "Nope". Give \`heading\` as the text of a heading, with no \`#\` marks and no spaces at its ends. ${HEADINGS_OF_NOTES}` },
-    after: same([notes, other]),
+    after: still([notes, other]),
   },
   ...[0, 12, 2.5, '3'].map(line => ({
     name: `view refuses the line ${JSON.stringify(line)} with the range of the lines`,
-    where: 'band' as const, files: FILES, before: [notes, other],
+    where: 'narrow' as const, files: FILES, before: [notes, other],
     call: { tool: 'tabs' as const, input: { action: 'view', path: NOTES, line } },
     reply: { error: LINE_RANGE },
-    after: same([notes, other]),
+    after: still([notes, other]),
   })),
   {
     name: 'tabs refuses an action that it does not have, with the list of the actions',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'delete', path: NOTES } },
     reply: { error: 'sidecar: give `action` as one of `list`, `close`, `rename`, `move`, `view`, `open_pane`, `close_pane`.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'tabs refuses a field that the action does not take',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'close', path: NOTES, title: 'X' } },
     reply: { error: 'sidecar: the action `close` takes `path`, not `title`.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'tabs refuses a place for an action that takes no place',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'list', heading: 'Notes' } },
     reply: { error: 'sidecar: the action `list` takes no other field, not `heading`.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'tabs refuses an action with a field missing',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'rename', path: NOTES } },
     reply: { error: 'sidecar: the action `rename` needs `path` and `title`.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'tabs refuses a path that is not text',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'close', path: 5 } },
     reply: { error: 'sidecar: give `path` as text.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'tabs refuses a path of no open tab',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'close', path: OTHER } },
     reply: { error: `sidecar: no open tab has the path ${OTHER}. Call the action \`list\` for the paths of the open tabs.` },
-    after: same([notes]),
+    after: still([notes]),
   },
   ...[0, 3, 1.5, '1'].map(position => ({
     name: `move refuses the position ${JSON.stringify(position)} with the range of the positions`,
-    where: 'band' as const, files: FILES, before: [notes, other],
+    where: 'narrow' as const, files: FILES, before: [notes, other],
     call: { tool: 'tabs' as const, input: { action: 'move', path: NOTES, position } },
     reply: { error: 'sidecar: give `position` as a whole number from 1 to 2, the number of open tabs.' },
-    after: same([notes, other]),
+    after: still([notes, other]),
   })),
   {
     name: 'view refuses a heading and a line in one call',
-    where: 'band', files: FILES, before: [notes, other],
+    where: 'narrow', files: FILES, before: [notes, other],
     call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Checks', line: 5 } },
     reply: { error: 'sidecar: give `heading` or `line`, not the two.' },
-    after: same([notes, other]),
+    after: still([notes, other]),
   },
   {
     name: 'view refuses a heading that is not text',
-    where: 'band', files: FILES, before: [notes, other],
+    where: 'narrow', files: FILES, before: [notes, other],
     call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 5 } },
     reply: { error: 'sidecar: give `heading` as text.' },
-    after: same([notes, other]),
+    after: still([notes, other]),
   },
   {
     name: 'rename refuses a title that is not text',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'rename', path: NOTES, title: 5 } },
     reply: { error: 'sidecar: give `title` as text that is not empty.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'rename refuses an empty title',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'rename', path: NOTES, title: ' ' } },
     reply: { error: 'sidecar: give `title` as text that is not empty.' },
-    after: same([notes]),
+    after: still([notes]),
   },
   {
     name: 'rename refuses a title with a tab character',
-    where: 'band', files: FILES, before: [notes],
+    where: 'narrow', files: FILES, before: [notes],
     call: { tool: 'tabs', input: { action: 'rename', path: NOTES, title: 'A\tB' } },
     reply: { error: ONE_LINE },
-    after: same([notes]),
+    after: still([notes]),
+  },
+  // show
+  {
+    name: 'show opens a new unread tab in the pane',
+    where: 'pane', files: READ_FILES, before: [other],
+    call: { tool: 'show', input: { path: NOTES, title: 'Notes' } },
+    reply: { result: 'The display area shows "Notes".' },
+    after: { tabs: [unread(other, 1), unread(notes, 2)], view: NOTES },
+  },
+  ...NARROW.flatMap(([harness, name, note]): ReadCase[] => [
+    {
+      name: `show in a narrow terminal says that the band has the line "New to read" (${name})`,
+      where: 'narrow', harness, files: READ_FILES, before: [other],
+      call: { tool: 'show', input: { path: NOTES, title: 'Notes', heading: 'Checks' } },
+      reply: { result: `"Notes" is the tab that the display area shows at the heading "Checks". ${note} The band above the prompt has the line "New to read: Notes".` },
+      after: { tabs: [unread(other, 1), unread(notes, 2)], view: NOTES },
+    },
+    {
+      name: `show of a plan in a narrow terminal names it with no "Plan: ", and counts the open tasks (${name})`,
+      where: 'narrow', harness, files: READ_FILES, before: [],
+      call: { tool: 'show', input: { path: PLAN, title: 'Plan: Build' } },
+      reply: { result: `"Plan: Build" is the tab that the display area shows. ${note} The band above the prompt has the line "New to read: Build". The plan has 1 open task.` },
+      after: { tabs: [unread({ path: PLAN, title: 'Plan: Build' }, 1)], view: PLAN },
+    },
+    {
+      name: `view in a narrow terminal makes the tab the newest unread tab (${name})`,
+      where: 'narrow', harness, files: READ_FILES, before: [notes, other],
+      call: { tool: 'tabs', input: { action: 'view', path: NOTES } },
+      reply: { result: `The tab ${NOTES} is the tab that the pane shows. ${note} The band above the prompt has the line "New to read: Notes".` },
+      after: { tabs: [unread(notes, 3), unread(other, 2)], view: NOTES },
+    },
+    {
+      name: `list in a narrow terminal gives the unread tabs, and no tab in view (${name})`,
+      where: 'narrow', harness, files: READ_FILES, before: [notes, other],
+      call: { tool: 'tabs', input: { action: 'list' } },
+      reply: { result: [
+        `${note} The band above the prompt has the line "New to read: Other". The open tabs, in the order of the row:`,
+        `1. "Notes", ${NOTES} (unread)`,
+        `2. "Other", ${OTHER} (unread)`,
+      ].join('\n') },
+      after: still([notes, other]),
+    },
+    {
+      name: `move in a narrow terminal says what the person sees (${name})`,
+      where: 'narrow', harness, files: READ_FILES, before: [notes, other],
+      call: { tool: 'tabs', input: { action: 'move', path: OTHER, position: 1 } },
+      reply: { result: `The tab ${OTHER} is at position 1. ${note} The band above the prompt has the line "New to read: Other".` },
+      after: { tabs: [unread(other, 2), unread(notes, 1)], view: OTHER },
+    },
+  ]),
+  {
+    name: 'show of an open tab again makes it the newest unread tab, with no version, and keeps its place',
+    where: 'pane', files: READ_FILES, before: [notes, other],
+    call: { tool: 'show', input: { path: NOTES, title: 'Renamed' } },
+    reply: { result: 'The display area shows "Renamed".' },
+    after: { tabs: [unread({ path: NOTES, title: 'Renamed' }, 3), unread(other, 2)], view: NOTES },
+  },
+  {
+    name: 'show with `replaces` takes the place of the tab of the version before',
+    where: 'pane', files: READ_FILES, before: [notes, other],
+    call: { tool: 'show', input: { ...next, replaces: NOTES } },
+    reply: { result: 'The display area shows "Notes 2".' },
+    after: { tabs: [{ ...next, unread: 3, versions: [NOTES] }, unread(other, 2)], view: NEXT },
+  },
+  {
+    name: 'show with `replaces` of a closed tab opens a tab at the end, with the version before',
+    where: 'pane', files: READ_FILES, before: [other],
+    call: { tool: 'show', input: { ...next, replaces: NOTES } },
+    reply: { result: 'The display area shows "Notes 2".' },
+    after: { tabs: [unread(other, 1), { ...next, unread: 2, versions: [NOTES] }], view: NEXT },
+  },
+  {
+    name: 'show with `replaces` of an open tab whose file is gone takes its place, with no version before it',
+    where: 'pane', files: READ_FILES, before: [notes, other], gone: NOTES,
+    call: { tool: 'show', input: { ...next, replaces: NOTES } },
+    reply: { result: 'The display area shows "Notes 2".' },
+    after: { tabs: [{ ...next, unread: 3 }, unread(other, 2)], view: NEXT },
+  },
+  {
+    name: 'show refuses a `replaces` that is not the path of a document',
+    where: 'pane', files: READ_FILES, before: [notes],
+    call: { tool: 'show', input: { ...next, replaces: 'notes.md' } },
+    reply: { error: 'sidecar: give `replaces` as the absolute path of a .md file: the version before this document.' },
+    after: still([notes]),
+  },
+  {
+    name: 'show refuses a `replaces` with no open tab and no file',
+    where: 'pane', files: READ_FILES, before: [notes],
+    call: { tool: 'show', input: { ...next, replaces: '/home/u/docs/gone.md' } },
+    reply: { error: 'sidecar: cannot read /home/u/docs/gone.md, the document of `replaces`. Give the path of the version before this document, or no `replaces`.' },
+    after: still([notes]),
+  },
+  // tabs
+  {
+    name: 'list gives the tab in view and the unread tabs of the pane',
+    where: 'pane', files: READ_FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'list' } },
+    reply: { result: [
+      'The pane is open. The open tabs, in the order of the row:',
+      `1. "Notes", ${NOTES} (unread)`,
+      `2. "Other", ${OTHER} (in view, unread)`,
+      'The part of the document on the screen is not known: the pane did not measure it.',
+    ].join('\n') },
+    after: still([notes, other]),
+  },
+  {
+    name: 'view in the pane makes the tab unread',
+    where: 'pane', files: READ_FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'view', path: NOTES, heading: 'Later' } },
+    reply: { result: `The tab ${NOTES} is in view at the heading "Later".` },
+    after: { tabs: [unread(notes, 3), unread(other, 2)], view: NOTES },
+  },
+  {
+    name: 'rename keeps the tab unread',
+    where: 'pane', files: READ_FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'rename', path: NOTES, title: 'Renamed' } },
+    reply: { result: `The tab ${NOTES} has the title "Renamed".` },
+    after: { tabs: [unread({ path: NOTES, title: 'Renamed' }, 1), unread(other, 2)], view: OTHER },
+  },
+  {
+    name: 'close of the tab in view shows its neighbor, which stays unread',
+    where: 'narrow', files: READ_FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'close', path: OTHER } },
+    reply: { result: `The tab ${OTHER} is closed. The file stays on disk.` },
+    after: { tabs: [unread(notes, 1)], view: NOTES },
+  },
+  ...CLOSED.map(([harness, name, note]): ReadCase => ({
+    name: `list after a close of the pane gives the line "New to read" of the band (${name})`,
+    where: 'pane', harness, files: READ_FILES, before: [notes, other], paneBefore: 'closed',
+    call: { tool: 'tabs', input: { action: 'list' } },
+    reply: { result: [`${note} The band above the prompt has the line "New to read: Other". The open tabs, in the order of the row:`, `1. "Notes", ${NOTES} (unread)`, `2. "Other", ${OTHER} (unread)`].join('\n') },
+    after: { ...still([notes, other]), pane: 'closed' },
+  })),
+  {
+    name: 'close_pane closes the pane, and the band has the line "New to read"',
+    where: 'pane', files: READ_FILES, before: [notes], paneBefore: 'open',
+    call: { tool: 'tabs', input: { action: 'close_pane' } },
+    reply: { result: 'The pane is closed. The band above the prompt has the line "New to read: Notes". The tabs stay.' },
+    after: { ...still([notes]), pane: 'closed' },
+  },
+  {
+    name: 'open_pane opens a closed pane, and the document stays unread',
+    where: 'pane', files: READ_FILES, before: [notes], paneBefore: 'closed',
+    call: { tool: 'tabs', input: { action: 'open_pane' } },
+    reply: { result: 'The pane is open.' },
+    after: { ...still([notes]), pane: 'open' },
+  },
+  {
+    name: 'open_pane opens the full window of /sidecar, and the document stays unread (Pi)',
+    where: 'narrow', harness: 'pi', files: READ_FILES, before: [notes],
+    call: { tool: 'tabs', input: { action: 'open_pane' } },
+    reply: { result: 'The full window of `/sidecar` is open.' },
+    after: still([notes]),
+  },
+  {
+    name: 'close_pane says that the band has the line "New to read" (Pi)',
+    where: 'narrow', harness: 'pi', files: READ_FILES, before: [notes, other],
+    call: { tool: 'tabs', input: { action: 'close_pane' } },
+    reply: { result: 'The full window of `/sidecar` is closed. The band above the prompt has the line "New to read: Other". The tabs stay.' },
+    after: still([notes, other]),
   },
 ]

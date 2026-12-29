@@ -1,4 +1,4 @@
-// The documents of a project for the list of closed documents of Pi: one small JSON file for each document that a session
+// The documents of a project for the list of the documents ("+") of Pi: one small JSON file for each document that a session
 // of the project showed, in the store folder of the project. Two sessions that show different documents write different
 // files, so a write cannot drop the entry of the other session. It imports no Pi package.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";

@@ -14,17 +14,17 @@ export const PANE = 'sidecar'
 export const TITLE = 'Sidecar'
 
 // The documents that this conversation showed, one tab each, the path of the one in view,
-// whether the pane is open, and whether the person or `close_pane` closed it while it was beside the chat: then the band
-// does not take the documents. Claude Code keeps these four with the conversation,
+// whether the pane is open, and whether the person or `close_pane` closed it while it was beside the chat: then a load of a
+// different conversation does not open it. Claude Code keeps these four with the conversation,
 // so a continue or a resume brings them back. Each write of them gives `lasts`.
 const docs = atom({ plugin: 'sidecar', key: 'docs' } as const, [], { shape: 'docs-2' })
 const shown = atom({ plugin: 'sidecar', key: 'shown' } as const, '')
 const isOpen = atom({ plugin: 'sidecar', key: 'open' } as const, false)
 const isDismissed = atom({ plugin: 'sidecar', key: 'dismissed' } as const, false)
-// The text of each document, by path. One kept value holds at most 100,000 characters,
+// The text of each file that a tab shows, by its path: the document, or the version before it that the person opened. One kept value holds at most 100,000 characters,
 // the size of one document, so the mod reads the text from the files again after a restart.
 const texts = atom({ plugin: 'sidecar', key: 'texts' } as const, {}, { shape: 'texts-1' })
-// Whether the selector is in the place of the document, and the documents that it lists.
+// Whether the selector is in the place of the document, and the documents of the project, which it lists.
 // The selector does not come back after a restart.
 const picking = atom({ plugin: 'sidecar', key: 'picking' } as const, false)
 const choices = atom({ plugin: 'sidecar', key: 'choices' } as const, [], { shape: 'choices-1' })
@@ -80,23 +80,36 @@ export const tops = new Map<string, number>()
 // The key of the selector in `tops`. A path is never this.
 export const SELECTOR = '+'
 
+// An open by the person: one document in one delivery. `path` is its document, or a version before it that a row still names.
+// It is '' for the "+" list, and until /sidecar found its document. `isEarlier`: at the press on a row of the "+" list, `path`
+// was a version before the document of a tab. The open then shows that file, and not the tab. `shows` is `drawn.shows` at the
+// start of the open. `isSeating`: the open asked for the pane. Until its end, an empty draw above the prompt keeps the pane:
+// Claude Code can still give it the full window.
+export type Opening = { path: string; isEarlier: boolean; shows: Record<string, number>; isSeating: boolean }
+
 // The drawing of the pane.
 export const drawn = {
   // The rows of the document as the pane last drew it. The ruler measures them.
   contentRows: 0,
   // The view that the pane drew last: a path, or SELECTOR. Whether the pane was docked at that draw,
-  // its rows below the tab area, and how many tabs fit in its row.
+  // its rows above the text (the lines of the tab row, and the line of the versions), its rows for the text, and the columns
+  // of the tab row.
   view: '',
+  // The text of the document at that draw.
+  text: '',
   isDocked: false,
+  headRows: 0,
   rows: 0,
-  fit: 0,
-  // The first tab in the row. The tab whose path is in `wanted` is in the row at each draw, until the bar moves the row.
-  // A draw that started before a write of the list places the tab in the old list, so the next draw places it again.
-  first: 0,
-  wanted: '',
-  // Whether the last draw of the pane was in the seat above the prompt of a narrow fullscreen terminal. The mod then
-  // seats the pane again, and the documents show in the band until the pane is in the dock.
+  width: 0,
+  // Whether the last draw of the pane was in the seat above the prompt of a narrow fullscreen terminal. That draw is
+  // empty, and the mod seats the pane again: it is off the screen until the terminal has room for the dock.
   isInline: false,
+  // The open by the person that goes on, or undefined. A newer open, a close of its tab, a close of the pane, and a load of a
+  // different conversation end it.
+  opening: undefined as Opening | undefined,
+  // The count of the shows and the views by the agent, for each document. The number `unread` of a tab can come again after a
+  // read, and this count cannot: it says that a document is a newer delivery than the one that the person opened.
+  shows: {} as Record<string, number>,
   // Whether the last open of the pane was asked for: /sidecar or the action `open_pane`. On the main screen only an open
   // that was asked for keeps its seat above the prompt.
   isAsked: false,
@@ -115,30 +128,21 @@ export const drawn = {
 export const partRows = new Map<string, number>()
 
 // The kept target of a place: the tab, the first line of the target section, and the text of the tab at the call.
-// The path is empty when no target is kept. Until the target ends, each draw puts the view at the target. `call` counts
-// the calls with a place, so that the band moves again for a new call with the same target.
-export const target = { path: '', line: 0, text: '', call: 0 }
+// The path is empty when no target is kept. Until the target ends, each draw puts the view at the target.
+export const target = { path: '', line: 0, text: '' }
 
-// Change the kept target as the event asks (`targetAfter`). It gives whether the target changed.
+// Change the kept target as the event asks (`targetAfter`).
 export function changeTarget(event: TargetEvent) {
-  const after = targetAfter(target, event)
-  Object.assign(target, after)
-  return after !== target
+  Object.assign(target, targetAfter(target, event))
 }
 
-// The documents in the band above the prompt. Claude Code scrolls the band. `id` is the id of the band, from its last
-// draw. `top`: the tab whose next draw in the band moves the band to its top (a change of the tab, a new show, a close).
-// A draw of a different tab that Claude Code started before the change does not move the band. `reached`: the `sign` of the last move that Claude Code made, so that a redraw does not move the
-// band again. `tries`: the moves to the target that Claude Code refused because it did not draw the target yet.
-// `hasDocuments`: the last draw of the band had the documents. `isDrawn`: the last draw of the band that ended, of the
-// draws that started, drew a document that the person sees: not a task list, and /band, a survey, the height or a
-// collapse did not hide it. `draws` counts the draws of the band that started.
-// `wanted`: the move that waits for the draw: '' (none), 'start' (the top), or the key of the part of the target, with
-// `sign`, the kept target and the columns of the draw that asked for it.
-export const band = { id: '', top: '', wanted: '', sign: '', reached: '', tries: 0, hasDocuments: false, isDrawn: false, draws: 0 }
+// The band above the prompt. `hasNotice`: its last draw had the line "New to read". `isBare`: it draws its lines with no
+// button, so that a press with the keyboard gives the keys back to the prompt before the full window opens.
+export const band = { hasNotice: false, isBare: false }
 
-// Whether the terminal has the fullscreen layout, from the last draw of the band. Undefined before that draw.
-export const screen = { isFullscreen: undefined as boolean | undefined }
+// Whether the terminal has the fullscreen layout, from the last draw of the band. Undefined before that draw. Whether a
+// person is at the prompt (`session.start`).
+export const screen = { isFullscreen: undefined as boolean | undefined, isInteractive: true }
 
 // The key of the search field of the selector, and of the hidden stop that stays while the ring is on the field and the field is gone.
 export const SEARCH = 'search'
