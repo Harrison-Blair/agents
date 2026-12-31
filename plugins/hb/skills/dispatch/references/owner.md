@@ -40,8 +40,8 @@ If the front desk asks you a question or asks you to pause work, also answer tha
 First add the result and the evidence to the plan. For findings or advice, save the report at the plan path instead. The front desk can stop you after the result.
 
 Start each message with the name of the request and give the plan path. Use 150 words or fewer.
-Always name the sections of the page that the front desk must show, also when the message fits. Ask it to read them there in full and to pass on each line. With questions, name the new parts of `## Behavior`. With a result, name `## Changed after your approval` and `### Outside the plan`.
-If a card, a list or a part of the result does not fit, keep it complete in its place in the page. Name that place too. The places are:
+For a change, always name the sections of the page that the front desk must show, also when the message fits. Ask it to read them there in full and to pass on each line. With questions, name the new parts of `## Behavior`. With a result, name `## Changed after your approval` and `### Outside the plan`.
+If a card, a list or a part of the result does not fit, keep it complete in its place in the page, or in the report for findings or advice. Name that place too. The places in the page are:
 
 - `### Waiting for you`, under `## Decisions`: the cards that wait for an answer.
 - `## Behavior`, `## Assumptions` and `## Risks`. The issues of the critics are under `## Risks`.

@@ -126,7 +126,7 @@ For a change, the agent that talks to USER first adds the words of USER to [the 
 
 - **Question or objection.** Leave that choice open even with a selection. Answer fully in chat before another dialog. Explain what happens with a concrete example. A rephrased question gives no answer.
 - **Delegation.** If USER says “you decide”, name the kind of choice and when the delegation ends, such as “small test tools, for this plan”. Ask about each choice of a different kind.
-- **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If the correction changes a choice that is costly to undo, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
+- **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If the correction changes a choice that is costly to undo in a plan, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
 - **Conflict.** A clear note can change a selection. State the change before dependent work. Ask if an answer could fit two questions or if an approval conflicts with a note.
 - **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent.
 - **Decline or dismissal.** If USER declines or the tool says to stop, wait silently for USER. Otherwise, after dismissal or an empty reply, name the open choice once in chat. Wait for a chat reply. Reopen the dialog only if USER asks.
