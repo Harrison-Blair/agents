@@ -17,7 +17,8 @@ State the goal as you understand it in a sentence or two. If two readings lead t
 Then find the kind of the request. The effect decides, not the number of lines.
 
 - **Advice:** USER wants findings or examines a decision, and no build follows. Answer in chat with the evidence and stop. If USER must choose, ask by the rules below first. Write no plan page and no answers file.
-- **Small change:** it has one visible result and is easy to undo. It has no choice of architecture, stored data or default. Say so in one line: “Small change: one visible result, easy to undo.” One line of code that turns a default on is not small.
+- **Small change:** it has at most one visible result and is easy to undo. It has no choice of architecture, stored data or default. Say so in one line: “Small change: one visible result, easy to undo.” For an internal fix, say: “Small change: no visible result, easy to undo.”
+  These changes are not small: a new form of stored data, one line of code that turns a default on, and a prose change with several results.
 - **Other change:** each change that is not small.
 
 If USER says “not small”, or a fact shows it, say so and do the steps of the other change.
@@ -35,7 +36,7 @@ Do the steps in this sequence:
 | 7. [Answer check](references/design-checks.md#answer-check) | skip | do | skip |
 | 8. [Approval](#approval) | do | do | skip |
 
-For a small change, show one example of the result and your assumptions. Ask only what is still open. Do not read `design-checks.md`.
+For a small change, show one example of the result, if it is visible, and your assumptions. Ask only what is still open. Do not read `design-checks.md`.
 For a repository change, ask the [delivery question](../dispatch/references/owner.md#delivery) in a round before the approval.
 
 ### The sketch of USER

@@ -58,7 +58,7 @@ Give the [risk map](decision-cards.md#the-risk-map) of the plan. Then give each 
 
 ### `## Assumptions`
 
-Write a numbered list. Give each assumption, its effect, its source and its state: open or settled. Name joined rows. Say that the list can be incomplete and that USER can overrule each line.
+Write a numbered list. Give each assumption, its effect, its source and its state: open or settled. For a choice that an agent made for USER, also give the other way. Name joined rows. Say that the list can be incomplete and that USER can overrule each line.
 
 ### `## Changed after your approval`
 
