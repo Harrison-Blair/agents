@@ -24,7 +24,7 @@ Keep these files in the folder of the plan path. `<plan>` is the plan path witho
 
 Send the front desk a message in three cases only:
 
-1. **Question.** A decision that only USER can make, also the approval of the plan and a [stop](#stops) during the build.
+1. **Question.** A decision that only USER can make, also the approval of the plan and a [stop](#stops) during the build, with its request to pause.
 2. **Blocker.** You cannot continue. Examples are a missing permission and an agent that you cannot start.
 3. **Result.** The work is at the approved end, or a report is complete. Send one message that starts with the pull request link or, without one, the absolute paths of the pictures. Give one command to try when there is one. Then give these parts:
    - **Changed**, and **Proof** with the checks and the review.
@@ -155,9 +155,9 @@ Each of these events is a stop, unless an answer or a delegation of USER already
 For a stop:
 
 1. Stop the work that the choice affects, and tell its builder. Unrelated work continues.
-2. Write the question in `### Waiting for you` and send it. Say what waits and what continues.
-3. Name the parts of the project that the stop touches. Ask the front desk in plain words: “Pause the work on <part> in each other active request that uses it. Tell me when it is paused, or that no other request uses it.” Without a front desk, there is nothing to pause.
-4. Wait for the answer of USER and for that reply about the pause.
+2. Tell the front desk at once what waits and what continues. Do not wait until the question is ready. Name the parts of the project that the stop touches, and ask in plain words: “Pause the work on <part> in each other active request that uses it. Tell me when it is paused, or that no other request uses it.” Without a front desk, there is nothing to pause.
+3. Prepare the question in `### Waiting for you` and send it. If it is ready at once, send it in the message of step 2.
+4. Wait for the answer of USER and for the reply about the pause.
 5. If the answer changes a choice that had a full card, first follow [After a changed answer](../../interrogate/references/plan-page.md#after-a-changed-answer).
 6. Change the page and add the answer to [the list](#changed-after-your-approval). Then start the affected work again.
 

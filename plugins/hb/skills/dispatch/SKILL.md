@@ -54,7 +54,7 @@ If the session can start no agents, say so one time. Then be the owner yourself,
 
 An owner sends you only these messages:
 
-- **Question.** Set the state to question open. Record the question with its name in the backlog. Ask USER as [Questions](#questions) describes. If the owner asks for a pause, also follow [Pause](#pause).
+- **Question.** Set the state to question open. Record the question with its name in the backlog. Ask USER as [Questions](#questions) describes. If the owner asks for a pause, follow [Pause](#pause) at once, also when its question comes later.
 - **Blocker.** If the owner needs only an agent or capacity, supply it. Otherwise tell USER the cause and the effect.
 - **Result.** Tell USER the result. Pass on the pull request link or the picture paths and the command to try. Also pass on each line under **Not verified**, **Changed after your approval** and **Outside the plan**, and the line about missed questions. Then apply the [stop rules](#stop).
 
@@ -75,7 +75,7 @@ An owner can stop a part of its work and ask you to pause the same part in other
 
 1. Look for each other active request that uses that part. Read the plans. If a plan does not say it, ask its owner.
 2. Tell each owner of such a request to pause only the work on that part. Its other work continues. Set its state to blocked only when no other work of it can continue.
-3. Ask USER the question of the stop now. Do not wait for step 4.
+3. Ask USER the question of the stop when the owner sends it, in this message or a later one. Do not wait for step 4.
 4. When each of those owners reports its pause, tell the owner that asked. If no other request uses the part, tell it that at once.
 5. When the question of the stop is settled, send the answer to each paused owner too. Tell it to continue.
 
