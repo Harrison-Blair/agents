@@ -32,16 +32,18 @@ Do this before each full card. Start two new agents, one Claude and one OpenAI. 
 
 - Give them the goal and the limits of USER, the choice and the project. Do not give them the sketch, the page or the work of each other.
 - Each agent makes one design for the choice and lists what it assumes.
-- Show USER where the designs differ and what both assume. Also say when both make the same design.
+- Put on the card only where the designs differ and what both assume. If they do not differ, say that only with the recommendation. In step 1, it would give the advice away.
 
 ## Safety test
 
 Do this when a costly choice rests on a claim about safety or the order of data, such as “no change can get lost”. Test the claim before the card.
 
-1. Write one bad sequence of events that would break the claim. Example: one browser tab removes an item while a slower save of a second tab still runs.
-2. In a scratch copy, build the design of the option that rests on the claim, as far as the test needs it. Do not test the present design in its place.
-3. Run the sequence. Prove from the output that the events did overlap. A run without that proof is no pass.
-4. Look at the result, such as the stored cart. Put it in the card, also when the claim is wrong.
+1. List each kind of operation that can touch the same data: create, change, move and remove.
+2. Choose the pair of operations whose wrong order does the most harm. Often that is a removal that ends while a save of the same thing still runs. Many overlapping saves do not test that pair.
+3. Write the bad sequence of events for that pair. Example: one browser tab removes an item while a slower save of that item from a second tab still runs.
+4. In a scratch copy, build the design of the option that rests on the claim, as far as the test needs it. Do not test the present design in its place.
+5. Run the sequence. The proof must show that the events did overlap, and the data after it, such as the stored cart. A run without both is no pass.
+6. Put the result in the card under `Tested`, also when the claim is wrong. Name there each other pair that you did not test.
 
 If you cannot run the test, say `Not tested` in the card and under `## Risks`.
 
@@ -68,7 +70,7 @@ Start one new agent, not the critic. Give it the page, the answers file and the 
 - A choice of technology, structure, stored data or tool with no source. A source is an answer of USER, a delegation of USER or present use in the project.
 
 Correct each conflict and each missing answer. Ask USER about each choice with no source.
-If you change the page after this check, also after feedback, do the full check again. The same checker can do it. Results and log lines under `## For agents` need no new check.
+If you change the page after this check, also after feedback, the page needs the check again. First collect all changes of the page. Then let the same checker do the full check once. Results and log lines under `## For agents` need no new check.
 
 ## Missing agents
 

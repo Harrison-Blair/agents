@@ -13,8 +13,8 @@ The card compares the options before any advice. Use these rows in this sequence
 - **Now** and **In two years:** the effect at once and the effect later. Use a different time when it fits the project better.
 - **Locked into:** what is hard to leave after the choice. Use neutral words, because a lock-in is not always bad.
 - **Risks:** the risk map.
-- **Designs:** where the two blind designs differ, and what both assume. Do not say how many designs use an option.
-- **Tested:** the result of the safety test or of another experiment. If a claim about safety or the order of data has no test, write `Not tested` and the reason.
+- **Designs:** only where the two blind designs differ, and what both assume. Do not say how many designs use an option. If they do not differ, write only what both assume.
+- **Tested:** the result of the safety test or of another experiment, and each pair of operations that nobody tested. If a claim about safety or the order of data has no test, write `Not tested` and the reason.
 
 Add a mix of the options as its own column when a mix works. Put the options in a neutral order. Without blind designs, write `Designs: not done`. Omit `Tested` when no claim needs a test. This example is made up:
 
@@ -40,7 +40,8 @@ little harm   -                  A: cart lost with the browser data
 
 Designs: one joins the carts at sign-in, one asks the buyer.
 Both assume one cart for each buyer.
-Tested: 2 tabs changed the cart at the same time, 0 items lost in B.
+Tested in B: an item removed during a slower save of it stayed removed.
+Not tested: two changes of one item at the same time.
 What matters most to you here?
 ```
 
@@ -57,7 +58,7 @@ If USER already picks an option in step 1, record it as the answer. Then give th
 
 **Step 2: advise.** Do this in the next round. Give these lines:
 
-1. The recommendation, with the evidence and the reason from the answer of step 1.
+1. The recommendation, with the evidence and the reason from the answer of step 1. If the blind designs do not differ, say so here.
 2. The strongest real case against it. If you find none, say so.
 3. What would change the advice.
 4. “Open this choice again when …”, with a concrete event.
