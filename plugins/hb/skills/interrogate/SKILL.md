@@ -17,7 +17,7 @@ State the goal as you understand it in a sentence or two. If two readings lead t
 Then find the kind of the request. The effect decides, not the number of lines.
 
 - **Advice:** USER wants findings or examines a decision, and no build follows. Answer in chat with the evidence and stop. If USER must choose, ask by the rules below first. Write no plan page and no answers file.
-- **Small change:** it has at most one visible result and is easy to undo. It has no choice of architecture, stored data or default. Say so in one line: “Small change: one visible result, easy to undo.” For an internal fix, say: “Small change: no visible result, easy to undo.”
+- **Small change:** it has one visible result and is easy to undo. It has no choice of architecture, stored data or default. Say so in one line: “Small change: one visible result, easy to undo.”
   These changes are not small: a new form of stored data, one line of code that turns a default on, and a prose change with several results.
 - **Other change:** each change that is not small.
 
@@ -36,7 +36,7 @@ Do the steps in this sequence:
 | 7. [Answer check](references/design-checks.md#answer-check) | skip | do | skip |
 | 8. [Approval](#approval) | do | do | skip |
 
-For a small change, show one example of the result, if it is visible, and your assumptions. Ask only what is still open. Do not read `design-checks.md`.
+For a small change, show one example of the result and your assumptions. Ask only what is still open. Do not read `design-checks.md`.
 For a repository change, ask the [delivery question](../dispatch/references/owner.md#delivery) in a round before the approval.
 
 ### The sketch of USER
@@ -91,7 +91,7 @@ Show a picture when it helps USER compare outcomes:
 - For screen layout, sketch each screen, side by side when both fit. Label current and proposed behavior.
 - For an open layout or behavior, show two or three versions that differ in structure. Give the effect of each control. A settled design or a small fix gets no versions.
 - For a risky rule, give an example with real values.
-- For color, feel, sound or motion, make a preview that runs. Do the same for another risk that a picture cannot show, such as typing during a save. Inspect it first. Give USER the exact command or link.
+- Make a preview that runs only for what a picture cannot show, such as feel, sound, motion or typing during a save. Inspect it first. Give USER the exact command or link.
 
 Show each question in chat with its own numbered list of options. Include any relevant condition in the question itself. Give the effect of each option. This is a short question:
 
@@ -126,7 +126,7 @@ For a change, the agent that talks to USER first adds the words of USER to [the 
 
 - **Question or objection.** Leave that choice open even with a selection. Answer fully in chat before another dialog. Explain what happens with a concrete example. A rephrased question gives no answer.
 - **Delegation.** If USER says “you decide”, name the kind of choice and when the delegation ends, such as “small test tools, for this plan”. Ask about each choice of a different kind.
-- **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If the correction changes a choice that had a full card, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
+- **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If the correction changes a choice that is costly to undo, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
 - **Conflict.** A clear note can change a selection. State the change before dependent work. Ask if an answer could fit two questions or if an approval conflicts with a note.
 - **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent.
 - **Decline or dismissal.** If USER declines or the tool says to stop, wait silently for USER. Otherwise, after dismissal or an empty reply, name the open choice once in chat. Wait for a chat reply. Reopen the dialog only if USER asks.

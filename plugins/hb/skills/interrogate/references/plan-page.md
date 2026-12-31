@@ -3,7 +3,7 @@
 One page shows USER the whole plan. The owner writes it. It starts as a draft before the first round, grows with each answer and stays current during the build.
 Use the plan path that you got. Otherwise use a private scratch folder. The other files stand beside it: `<plan>-grid.md`, `<plan>-answers.md` and `<plan>-approved.md`. `<plan>` is the file name of the page without `.md`.
 
-A plan that USER approved in an older form, with `## You will see`, keeps that form.
+A plan that USER approved in an older form, with `## You will see`, keeps that form. In each rule, `## You will see` with its “Stays the same” then counts as `## Behavior`. Its `## Checks` takes the results of the checks.
 
 ## The page
 
@@ -29,7 +29,7 @@ Start with the goal and the limits of USER in one or two sentences. Then draw th
 
 ### `## Decisions`
 
-Write one entry for each choice that USER made or gave to an agent. Name the choice and each rejected option with its reason. For a choice that had a full card, also say how hard it is to leave and when to open it again. For a delegation, name the kind of choice and its end. Example:
+Write one entry for each choice that USER made or gave to an agent. Name the choice and each rejected option with its reason. For a choice that is costly to undo, also say how hard it is to leave and when to open it again. For a delegation, name the kind of choice and its end. Example:
 
 > - **Cart store:** browser, then server after sign-in. Rejected: server only, because it needs an account. Hard to leave: the cart table has the data of buyers. Open again when: two buyers share one cart.
 
@@ -62,7 +62,7 @@ Write a numbered list. Give each assumption, its effect, its source and its stat
 
 ### `## Changed after your approval`
 
-Write `None` until the build changes something. Then write one numbered line for each change. Say who decided it. For USER, give the date of the answer. For an agent, name the delegation that permits it. A line never replaces a question to USER.
+Write `None` until the build changes something. Then write one numbered line for each change. The line itself says who decided it. For USER, it names the answer with its date. For an agent, it names the delegation that permits the change. A line never replaces a question to USER.
 `### Outside the plan` is the last part of this section. It has the findings that the plan does not cover.
 
 ### `## For agents`
@@ -103,7 +103,7 @@ USER wrote: "but never ask for an account before checkout"
 ## The approved copy
 
 Each build has an approved copy, also a small one. Directly after USER approves, the owner copies the page to `<plan>-approved.md`. The owner does this before any other edit of the page and before the first change. Nobody edits the copy.
-After that, the owner edits only the task marks, `## Changed after your approval` and `## For agents`. If an answer of USER changes another part, edit that part too, and add its line under `## Changed after your approval`.
+After that, the owner edits only the task marks, `## Changed after your approval` and `## For agents`. The owner can also add and remove questions under `### Waiting for you`. If an answer of USER changes another part, edit that part too, and add its line under `## Changed after your approval`.
 
 ## After feedback
 
@@ -116,7 +116,7 @@ The page keeps its path during the whole request. The skill `sidecar:pane` asks 
 
 ## After a changed answer
 
-Do this check when a new answer changes a choice that had a full card, during the interview and during the build.
+Do this check when a new answer changes a choice that is costly to undo, during the interview and during the build.
 
 1. Read the answers file and the page from the start.
 2. List each older promise that the change touches, also from before that choice.

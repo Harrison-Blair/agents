@@ -63,10 +63,10 @@ Put each issue under `## Risks` of the page, ranked by harm, with what you did a
 
 Do this after the critic, as the last check before the approval. It needs [the answers file](plan-page.md#the-answers-file). If the file does not exist, ask the agent that talks to USER to write it from the conversation. Send no approval request before that.
 
-Start one new agent, not the critic. Give it the page, the answers file and the project. It compares the page with each answer of USER, including each exception and note. It reports only these findings:
+Start one new agent, not the critic. Give it the page, the answers file and the project. A later correction in the answers file replaces the older answer that it corrects. The file keeps both. The checker compares the page with each answer that is still valid, including each exception and note. It reports only these findings:
 
-- A conflict between the page and an answer.
-- An answer that the page does not have.
+- A conflict between the page and a valid answer.
+- A valid answer that the page does not have.
 - A choice of technology, structure, stored data or tool with no source. A source is an answer of USER, a delegation of USER or present use in the project.
 
 Correct each conflict and each missing answer. Ask USER about each choice with no source.
