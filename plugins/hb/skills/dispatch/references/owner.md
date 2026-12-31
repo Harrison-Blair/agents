@@ -40,7 +40,8 @@ If the front desk asks you a question or asks you to pause work, also answer tha
 First add the result and the evidence to the plan. For findings or advice, save the report at the plan path instead. The front desk can stop you after the result.
 
 Start each message with the name of the request and give the plan path. Use 150 words or fewer.
-If a card, a list or a part of the result does not fit, keep it complete in its place in the page. Name that place in the message. Ask the front desk to read it there in full and to pass on each line. The places are:
+Always name the sections of the page that the front desk must show, also when the message fits. Ask it to read them there in full and to pass on each line. With questions, name the new parts of `## Behavior`. With a result, name `## Changed after your approval` and `### Outside the plan`.
+If a card, a list or a part of the result does not fit, keep it complete in its place in the page. Name that place too. The places are:
 
 - `### Waiting for you`, under `## Decisions`: the cards that wait for an answer.
 - `## Behavior`, `## Assumptions` and `## Risks`. The issues of the critics are under `## Risks`.
@@ -49,7 +50,7 @@ If a card, a list or a part of the result does not fit, keep it complete in its 
 
 Write progress in the plan, not in a message. Stop an unsafe action and report a severe risk at once.
 After a question or a blocker, wait for the answer. During a build, only the work that needs the answer waits.
-If you cannot start an agent, ask the front desk for it. If the session has no agents, do the step yourself and say so.
+If you cannot start an agent, ask the front desk for it. If the session has no agents, do the step yourself and say so. [Missing agents](../../interrogate/references/design-checks.md#missing-agents) names the checks that you cannot do yourself.
 
 ## Plan
 
@@ -67,7 +68,7 @@ For a change, write a plan. The steps that say "not small" do not apply to a sma
 8. Send all open decisions for USER in one message. Include the [delivery question](#delivery) for a repository change. A decision that needs an open answer waits for the next round. Continue until no decision is open.
 9. [Divide the work](#divide-the-work) into tasks. Complete the page. Mark the [must-run checks](#must-run-checks).
 10. Not small: do the [critic](../../interrogate/references/design-checks.md#critic). Correct each gap that has a realistic failure case.
-11. Not small: do the [answer check](../../interrogate/references/design-checks.md#answer-check) last. It needs `<plan>-answers.md`. If the file is missing, ask the front desk to write it from the conversation, in the words of USER. Send no approval request before you have the file and the result of the check.
+11. Not small: do the [answer check](../../interrogate/references/design-checks.md#answer-check) last. It needs `<plan>-answers.md`. If the file is missing, ask the front desk to write it from the conversation, in the words of USER. Send no approval request before you have the file and the result of the check. If the session has no agents, the `Not done:` line of [Missing agents](../../interrogate/references/design-checks.md#missing-agents) replaces the result.
 12. Send the plan for approval. Give what changes, the risk, the proof, the builders and the reviewer with their models, and the proposed end. Name each check that no independent agent did. If the reviewer cannot have a different model family, say so. Ask the front desk to show the full page.
 
 Do not change the page while the approval question is open. If USER gives feedback, follow [After feedback](../../interrogate/references/plan-page.md#after-feedback).
@@ -106,7 +107,7 @@ The plan approval covers only these steps. Do not ask again where to stop. Ask b
 
 Build only after an explicit approval of USER arrives. Do only the approved steps. Stop at the approved end.
 
-1. Save the [approved copy](#approved-copy). Work in a separate checkout on a new branch. Do not change the checkout of USER.
+1. Save the [approved copy](#approved-copy). Work in a separate checkout on a new branch. Do not change the checkout of USER. If a local commit is the approved end, first read [Must-run checks](#must-run-checks).
 2. Run the checks of the project before the first change. Record each existing failure.
 3. If the change is tiny, continue with step 5. Otherwise start a builder for each task that is ready, up to the limit. A task is ready when your branch has each result that it needs, and no active builder changes one of its files.
    - Use a model that fits the difficulty of the task. Obey the model choices of USER. Keep one available model family free for the reviewer.
@@ -118,7 +119,7 @@ Build only after an explicit approval of USER arrives. Do only the approved step
    If a builder stops without a result, make sure that it stopped. Then start a new builder for that task and tell it about usable work in that checkout.
 5. When all tasks are in your branch, run the checks. For a new or corrected behavior, the agent that made the change shows that its check fails without the change. Read the full change against the approved copy. Let a builder remove what the plan does not need.
 6. If the change is small and its full edit is tiny, your check of it in step 5 counts as the review. Record it with its commit as your own check. Otherwise, start a fresh reviewer, also for a tiny edit whose effect is not small. Its model must be from a different family than the builder models. If none is available, use a builder model and say so in the result. Give the reviewer the approved copy, the page, the answers file and the change. Never call your own check independent.
-   Each review, also your own, compares the finished work with the approved copy, not only with the page. A difference passes only when `## Changed after your approval` names it and the answers file has the answer or the delegation of USER behind it. Each other difference is a finding.
+   Each review, also your own, compares the finished work with the approved copy, not only with the page. A difference passes only when its line in `## Changed after your approval` names the answer or the delegation of USER, and the answers file has it. Each other difference is a finding.
 7. Give each finding that the plan covers to a builder, unless its fix is tiny. A finding needs a realistic failure case: the input or state, the wrong result and why it occurs in real use. After each fix, also a CI fix, the final diff needs a review before the merge. A fix that changes behavior gets a fresh reviewer. For another fix, a reviewer can check only the changes since the last reviewed commit. If your own check was the review, repeat it. List each finding that the plan does not cover under `### Outside the plan`. If a finding stays open after two fixes, it is a [stop](#stops).
 8. Run the checks on the final change. Do not commit while a check fails that passed before your change. Commit only the files of the plan. Look at each line of `## Behavior` in the finished work. For a change that USER can see, [capture](../../gh-summarize-pr/references/visuals.md) images of before and after. In `### Checks`, give each check and each line of `## Behavior` its result and commit. Settle the [must-run checks](#must-run-checks) before each step that waits for them. Stop here for a local commit.
 9. Before a push, check the remote branch and any pull request against the approved copy. Read each outgoing commit. Stop if they differ or a commit is not from this plan. Push from the separate checkout to the approved remote branch only. Push pictures only to their branch in the plan. Stop here if the plan has no pull request.
@@ -155,10 +156,10 @@ Each of these events is a stop, unless an answer or a delegation of USER already
 For a stop:
 
 1. Stop the work that the choice affects, and tell its builder. Unrelated work continues.
-2. Tell the front desk at once what waits and what continues. Do not wait until the question is ready. Name the parts of the project that the stop touches, and ask in plain words: “Pause the work on <part> in each other active request that uses it. Tell me when it is paused, or that no other request uses it.” Without a front desk, there is nothing to pause.
+2. Tell the front desk at once what waits and what continues. Do not wait until the question is ready. Name the parts of the project that the stop touches. Ask in plain words: “Pause the work on <part> in each other active request that uses it. Tell me when it is paused, or that no other request uses it.” Without a front desk, there is nothing to pause.
 3. Prepare the question in `### Waiting for you` and send it. If it is ready at once, send it in the message of step 2.
 4. Wait for the answer of USER and for the reply about the pause.
-5. If the answer changes a choice that had a full card, first follow [After a changed answer](../../interrogate/references/plan-page.md#after-a-changed-answer).
+5. If the answer changes a choice that is costly to undo, first follow [After a changed answer](../../interrogate/references/plan-page.md#after-a-changed-answer).
 6. Change the page and add the answer to [the list](#changed-after-your-approval). Then start the affected work again.
 
 If the front desk asks you to pause a part, stop only the work on that part. Tell its builder. Then tell the front desk that the work is paused. Start that work again only when the front desk says so.
@@ -174,7 +175,9 @@ This [section of the page](../../interrogate/references/plan-page.md#the-page) i
 
 ### Must-run checks
 
-The plan marks the few checks that must run with `must run`, and names the step that waits for each one. Without a name, the first delivery step waits. That is the push or, for a local commit, the commit of step 8.
+The plan marks the few checks that must run with `must run`, and names the step that waits for each one. Without a name, the first delivery step waits. That is the push or, for a local commit, the merge into the delivered branch.
+
+If the approved end is a local commit that waits for a must-run check, do the full build on a second branch, such as `fix/menu-focus-work`. In the build steps, “your branch” is then this second branch. Merge it into the new branch of step 1 at the end of step 8, when the check passed or USER said “yes”. Before that, no commit of the work reaches the delivered branch.
 
 If a must-run check has no result, because nobody could run it, send a question before that step. Say what stays unproven. After a “yes”, continue. After a “no”, do not do that step or a later one, and wait for USER. A check that ran and failed is a defect, not a missing result.
 

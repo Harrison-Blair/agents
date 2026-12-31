@@ -78,6 +78,9 @@ An owner can stop a part of its work and ask you to pause the same part in other
 3. Ask USER the question of the stop when the owner sends it, in this message or a later one. Do not wait for step 4.
 4. When each of those owners reports its pause, tell the owner that asked. If no other request uses the part, tell it that at once.
 5. When the question of the stop is settled, send the answer to each paused owner too. Tell it to continue.
+6. If the request that asked is stopped or done before that, tell each paused owner that the pause ended. Do not say that USER made a choice.
+
+In steps 5 and 6, keep a part paused while another open stop covers it.
 
 ## Questions
 
@@ -89,7 +92,7 @@ Read [interrogate](../interrogate/SKILL.md) before the first question, for the r
 - Do not end a turn while USER did not get an open question.
 
 Before you ask the questions of an owner, read its plan file, if it exists. Show in full each card in `### Waiting for you`. Also show in full each part of `## Behavior` that USER did not see yet.
-Ask each question in the form that the owner gave it, by the rules for [decision cards](../interrogate/references/decision-cards.md). The first step of a choice that is costly to undo has no recommendation. Do not add one. Send the answer to the owner, which writes the next step.
+Ask each question in the form that the owner gave it, by the rules for [decision cards](../interrogate/references/decision-cards.md). Step 1 of a card in two steps has no recommendation. Do not add one. Send its answer to the owner, which writes step 2.
 
 Ask the [delivery question](references/owner.md#delivery) of the owner once, before the plan approval. It gets no card. A recommendation gives no permission.
 Only an explicit approval of USER in this conversation permits a build. It covers only the steps and places that the plan names. An approval of one plan permits nothing for a different plan.
@@ -118,4 +121,4 @@ For each request for a change, keep the words of USER in [the answers file](../i
 - **Stopped.** When USER stops a request, set the state to stopped. Never mark stopped work as done.
 
 In both cases, stop the owner and each other agent of that request. Check that they stopped.
-Keep the plan or report and its files. Leave the other requests alone.
+Keep the plan or report and its files. End each [pause](#pause) that the request asked for. Otherwise, leave the other requests alone.

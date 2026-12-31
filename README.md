@@ -93,23 +93,23 @@ In Pi, quiet mode does not hide images. Pi draws the images of a tool result, su
 
 Start `interrogate` with your goal, your limits, and a rough shape of the design. The agent tells you what it assumed, names a weakness in your sketch if it finds one, and asks its questions. If you have no idea yet, you get several ways to see the problem.
 You decide about technology, structure, stored data, tools, defaults, and each thing that moves or disappears. The agent does not ask about what your request, an earlier answer, or the project already settles.
-Each question shows its risk. When a technology, structure, or stored-data choice is costly to undo, you first compare the options and say what matters to you. The recommendation comes after that, with the strongest case against it.
+A question about the design or the behavior shows its risk. When a technology, structure, or stored-data choice is costly to undo, you first compare the options and say what matters to you. The recommendation comes after that, with the strongest case against it.
 You can stop with findings or advice.
 
 The plan is one page that grows during the interview and stays current during the build. The tasks are at the top. Below them you find the parts of the system, your decisions, each behavior, what goes away, the risks, and the assumptions.
 A small change has one visible result and is easy to undo. It gets a short plan and no extra checks, and you can say that it is not small.
-Before you approve any other change, separate agents look for hidden assumptions, attack the design, and compare the plan with your own words. The page shows the assumptions and the issues that they found. These checks take more agents and more time.
+Before you approve any other change, separate agents look for hidden assumptions, attack the design, and compare the plan with your own words. The page shows the assumptions and the issues that they found. These checks take more agents and more time. In a session that cannot start agents, the page names the checks that nobody independent did.
 
-Start `dispatch` to give requests in any sequence. It is a front desk: it gives each request to its own agent at once and brings you only questions, blockers, and results. The mode stays on until you stop it.
+Start `dispatch` to give requests in any sequence. It is a front desk: it gives each request to its own agent at once and brings you only questions, blockers, and results. In a session that cannot start agents, it works on one request at a time itself. The mode stays on until you stop it.
 Nothing gets built before you approve the plan of that request. On large work, up to three agents can build independent parts at the same time.
 If the build needs a choice that is yours, or cannot keep something that you decided, the affected work stops and you get a question. Other work continues.
-The result lists each change since your approval and says who decided it. It also names what nobody could check. If a check that must run has no result, the next step waits for your answer.
+The result lists each change since your approval and says who decided it. It also names what nobody could check. If a check that must run has no result, the step that depends on it waits for your answer.
 If the interview missed a question that it should have asked, the agent keeps a note about it on your machine, in `~/.agents/missed-questions/`.
 
-A separate agent reviews the finished work against the plan that you approved, from a different model family when one is available. Only a small change that is prose alone, or one line of code with its tests, gets no separate reviewer.
+When the session can start agents, a separate agent reviews the finished work against the plan that you approved, from a different model family when one is available. A small change that is prose alone, or one line of code with its tests, gets no separate reviewer.
 One question before the approval settles the delivery: a pull request with or without a merge, a push, or a local commit. If the branch already has an open pull request, the choices are to update it, with or without a merge, or a local commit.
 A merge includes the pull and the installation, when the project has them, the pull request goes to the default branch, and your clone is on that branch with no changes.
-After the approval, a chosen merge runs without a new question, unless the result differs from the plan or a check that must run has no result.
+After the approval, a chosen merge runs without a new question, unless the result differs from the plan or a check that the merge depends on has no result.
 
 Sidecar opens plans, overviews, reviews, reports, and explanations that you need for a decision or the work, even without either skill. Short answers, progress notes, and questions stay in the conversation unless you ask for the pane.
 Without the pane, the agent answers in chat and gives the path to any saved document.
