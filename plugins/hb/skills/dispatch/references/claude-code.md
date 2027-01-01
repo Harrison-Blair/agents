@@ -11,7 +11,7 @@ Read this file only in Claude Code. If the session instructions require a differ
 - When `sidecar:tasks` is available, load it. Its rules decide each list in the band. Keep the backlog in the band, in one list file: `0-dispatch.md` in the band folder. Its first line is `# Dispatch`. The band shows its lists in the sequence of the file names, so this list comes first. Make no list file for a request.
   - Each request is one row: `- [~] <name> :: <owner> (<model>, <harness>)`. Write the model name without its provider. Write no state after a colon in the name.
   - Below the row, put the words of USER after 4 spaces and `> `. The band does not show that line.
-  - Then put the line `now: <text>`, with 4 spaces before it. When the request has a plan, add the line `plan: <plan path>` in the same form. While the row is `[~]`, the band shows the tasks in progress of that plan below the row.
+  - Then put the line `now: <text>`, with 4 spaces before it. When the request has a plan, add the line `plan: <plan path>` in the same form. Below a row `[~]` or `[!]`, the band shows the tasks of that plan that are not done, and it does not show the `now:` text.
   - `[!]`: USER must answer or act. `now:` says what.
   - `[~]`: an agent works on the request. Use it only then.
   - `[ ]`: the request waits for an event: `now: wait for <event>`.
