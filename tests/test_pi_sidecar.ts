@@ -1772,17 +1772,12 @@ test("the full window: the tab row has \"+\" before the tabs, and no task list; 
   const top = () => band.window.lines()[0] ?? "";
   // The command reads the document that it opens: C.
   assert.equal(top(), " + │•A │•B │ C ✕ ");
-  assert.equal(band.window.lines().at(-1), "←→ tab · ⇧←→ move · ↑↓ PgUp PgDn scroll · x close · c completed · Esc back");
+  assert.equal(band.window.lines().at(-1), "←→ tab · ⇧←→ move · ↑↓ PgUp PgDn scroll · x close · Esc back");
   band.window.key("shift+left");
   assert.deepEqual(band.kept()?.tabs.map((one) => one.title), ["A", "C", "B"]);
   band.window.key("x");
   assert.equal(band.kept()?.shown, "/d/b.md");
   assert.equal(top(), " + │•A │•B ✕ ");
-  // The key "c" changes no line of the window: it has no task list.
-  const before = band.window.lines();
-  band.window.key("c");
-  assert.deepEqual(band.window.lines().slice(1), before.slice(1));
-  band.window.key("c");
   // To "+": the list of the documents, with the keys of the search.
   for (let at = 0; at < 4; at++) band.window.key("left");
   assert.equal(top(), " + │ A │ B ");
@@ -3727,19 +3722,14 @@ test("Show completed: with a file of the choice that cannot be read, the band sh
   assert.match(band.notes.at(-1) ?? "", /choice/);
 });
 
-test("Show completed: the key c in the full window changes the choice; in the pane beside the chat and in regular mode there is no such key in the line of the keys", async () => {
-  piFiles = DOCS;
-  const band = await start({ files: { "a.md": FINISHED }, columns: 60 });
-  assert.equal(band.lines()[0], frameTop("A", 60));
-  await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
-  await band.command("", "sidecar");
-  band.window.key("c");
-  band.window.key("escape");
-  assert.match(band.lines()[1]!, /✓ One +done/);
+test("Show completed: regular mode has no control, and the band follows the last choice from fullscreen mode", async () => {
+  const files = { "a.md": FINISHED };
+  const band = await start({ files, fullscreen: true, columns: 60 });
+  band.press("▸ Show completed");
   await settled();
-  const pane = await start({ files: { "a.md": FINISHED }, fullscreen: true, columns: 200 });
-  await pane.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
-  assert.match(pane.frame().join("\n"), / · x close · Esc back/);
+  const regular = await start({ files, columns: 60, keepsChoice: true });
+  assert.equal(regular.lines()[0], frameTop("A", 60));
+  assert.match(regular.lines()[1]!, /✓ One +done/);
 });
 
 test("arrow: a row has the arrow while a press opens its plan, in each state; a file that comes or goes shows at the next read", async () => {

@@ -55,7 +55,7 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - With no band folder in the system prompt, make no list. Example: `pi --no-session`.
 - To write a list file with no content, use the `write` tool. Do not use a shell command.
 - The lists stand below each other, each with its name. A list with all rows done does not show.
-- In fullscreen mode, the first line has the control “Show completed”. In regular mode, the key `c` in the full window of `/sidecar` does the same. It shows or hides the done rows of all lists, and the choice stays for each session and project.
+- In fullscreen mode, the first line has the control “Show completed”. It shows or hides the done rows of all lists, and the choice stays for each session and project. Regular mode has no control and follows the last choice from fullscreen mode.
 - USER hides the band with `/band`. A new list file, or a new document that is not on the screen, shows it again.
 - A long band starts at its first row, with `↑ n more` and `↓ n more`. USER scrolls it with Shift+PageUp and Shift+PageDown. While the pane beside the chat shows, these keys scroll the pane. In fullscreen mode, the mouse wheel over the band also scrolls the band.
 - A question dialog shows the band above it. The band then takes at most a third of the terminal rows. In a short terminal, the dialog can take all rows. Then the band does not show, and its keys go to the dialog until the dialog closes.

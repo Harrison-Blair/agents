@@ -623,7 +623,6 @@ export default function (pi: ExtensionAPI) {
     } else if (matchesKey(data, "up") || matchesKey(data, "down")) band.windowScroll(matchesKey(data, "up") ? -1 : 1, false, homesOf(), rows);
     else if (typed === "x") band.closeInView();
     else if (typed === "v") band.versionBefore();
-    else if (typed === "c" && band.isInWindow) band.toggleCompleted();
     keepDocs();
     settle(wasPicking, false);
   };

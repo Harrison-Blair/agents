@@ -541,7 +541,7 @@ export class Band {
     const keys = this.isPicking
       ? "Type to search · ↑↓ choose · Enter open · ←→ tab · Esc back"
       // With the key `v`, the line is shorter, so the key Escape stays in view in the pane of a terminal of 120 columns.
-      : `←→ tab · ⇧←→ move · ${this.versionLine() ? "↑↓ scroll · v version" : "↑↓ PgUp PgDn scroll"} · x close${this.isInWindow && this.lists.length > 0 ? " · c completed" : ""} · Esc back`;
+      : `←→ tab · ⇧←→ move · ${this.versionLine() ? "↑↓ scroll · v version" : "↑↓ PgUp PgDn scroll"} · x close · Esc back`;
     const keyLine = this.notice === "" ? style.dim(cutTo(keys, width, style.widthOf)) : style.color("warning", cutTo(this.notice, width, style.widthOf));
     const head = this.headOf(width, style);
     const finished = (lines: string[]) => lines.map((line) => finishedLine(line, width, style));
