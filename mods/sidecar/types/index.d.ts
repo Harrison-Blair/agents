@@ -19,8 +19,6 @@ declare module 'claude-code' {
       picking: boolean
       choices: Shaped<Entry[]>
       hidden: HiddenPaths
-      // The keys of the shared lines of the band whose names show.
-      names: string[]
     }
   }
 }

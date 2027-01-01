@@ -1,6 +1,6 @@
 // The documents of a project for the list of the documents ("+") of Pi: one small JSON file for each document that a session
 // of the project showed, in the store folder of the project. Two sessions that show different documents write different
-// files, so a write cannot drop the entry of the other session. It imports no Pi package.
+// files, so a write cannot drop the entry of the other session. Also the choice of "Show completed". It imports no Pi package.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hashOf, isEntryShape } from "../../mods/sidecar/hooks/helpers.ts";
@@ -113,4 +113,18 @@ export class Store {
   async remove(path: string) {
     await rm(join(this.folder, entryFileOf(path)), { force: true });
   }
+}
+
+// The file of the choice of "Show completed": one for all sessions and projects of the Pi agent folder, beside the project
+// folders. The text of the file is `true` or `false`.
+const completedFileOf = (agentDir: string) => join(agentDir, "sidecar", "completed.json");
+
+// The choice of the last press. A file that is not there, cannot be read or has a different text gives false.
+export async function readCompleted(agentDir: string) {
+  return (await readFile(completedFileOf(agentDir), "utf8").catch(() => "")).trim() === "true";
+}
+
+export async function keepCompleted(agentDir: string, isCompletedShown: boolean) {
+  await mkdir(join(agentDir, "sidecar"), { recursive: true });
+  await writeFile(completedFileOf(agentDir), `${isCompletedShown}\n`);
 }

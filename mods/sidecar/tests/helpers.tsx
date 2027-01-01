@@ -57,24 +57,19 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     // A list of the first band folder waits for this promise.
     hold: undefined as Promise<void> | undefined,
     reached: () => {},
-    // The reason of a refusal of the store, or none.
+    // The reason of a refusal of a read or a write of the store, or none.
     storeDeny: undefined as string | undefined,
     // The specs of the tools that the mod registered, by name.
     tools: {} as Record<string, Record<string, unknown>>,
-    // The text of the prompt, and the agents of Hive: the state of each by its name, or none for a machine with no `hive` command.
+    // The text of the prompt.
     prompt: '',
-    agents: undefined as Record<string, string> | undefined,
-    // Each command that the mod ran. A run waits for the promise `runHold`.
+    // Each command that the mod ran.
     runs: [] as string[],
-    runHold: undefined as Promise<void> | undefined,
   }
   on('prompt.read', () => ({ value: { text: seen.prompt, cursor: seen.prompt.length } }))
-  on('process.run', async (_, e) => {
+  on('process.run', (_, e) => {
     seen.runs.push(e.argv.join(' '))
-    await seen.runHold
-    if (!seen.agents) return { deny: 'ENOENT: no such file or directory, spawn hive' }
-    const result = Object.entries(seen.agents).map(([name, status]) => ({ name, status }))
-    return { value: { exitCode: 0, stdout: JSON.stringify({ outcome: 'ok', result }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { deny: 'ENOENT: no such file or directory' }
   })
   on('session.info', () => ({
     value: { transcriptPath: seen.transcript, ...(seen.scratchpad ? { scratchpadDir: seen.scratchpad } : {}) },
@@ -147,6 +142,7 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     return e.isVersioned ? held : { value: held.value }
   })
   on('store.set', (_, e) => {
+    if (seen.storeDeny !== undefined) return { deny: seen.storeDeny }
     seen.race()
     const version = seen.store[e.key]?.version ?? 0
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }

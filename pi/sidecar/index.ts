@@ -23,13 +23,12 @@ import {
   VStack,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { type ChildProcess, execFile } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closedOf, hasDockRoom, isDocument, isOneLine, tabPathOf } from "../../mods/sidecar/hooks/helpers.ts";
-import { agentStatesOf, BAND_COMMAND, type Color, graphemesOf, isPlan, planTasks, tabTitleOf } from "../../mods/sidecar/hooks/list.ts";
+import { BAND_COMMAND, type Color, completedNotice, graphemesOf, isPlan, planTasks, tabTitleOf } from "../../mods/sidecar/hooks/list.ts";
 import {
   closedReply,
   closeReply,
@@ -72,7 +71,7 @@ import { drawDocument } from "../mermaid-render/index.ts";
 import { Band, bandFolderOf, bandRowsOf, type Kept, projectFolderOf } from "./band.ts";
 import { type Doc, type KeptDocs, SessionEnd } from "./documents.ts";
 import type { Homes } from "./picker.ts";
-import { eachLimited, isMissing, READS, Store } from "./store.ts";
+import { eachLimited, isMissing, keepCompleted, readCompleted, READS, Store } from "./store.ts";
 
 const here = realpathSync(dirname(fileURLToPath(import.meta.url)));
 // The one copy of the skill `tasks`, in the Claude Code mod.
@@ -82,9 +81,6 @@ const PANE_SKILL = join(here, "..", "..", "mods", "sidecar", "skills", "pane");
 const ENTRY = "sidecar-docs";
 // The band reads the band folder each second, also while it is hidden.
 const READ_MS = 1000;
-// Each fifth read also asks Hive for the states of the agents. An answer that takes longer than the time to the next
-// question does not count.
-const READS_FOR_AGENTS = 5;
 
 // The hide of each band folder. /reload loads the extension again in the same
 // process, so the state stays for the same session, as Claude Code keeps the values of the mod over a reload.
@@ -307,11 +303,12 @@ export default function (pi: ExtensionAPI) {
     return documentNote(isInteractive, hasPanePlace() ? PI_PANE_CLOSED : PI_OFF_SCREEN, noticeState());
   };
   // A failure of the store during a work of the person: the full window and the chat show it, and Pi stays.
-  const report = (error: unknown) => {
-    band.notice = storeNotice(messageOf(error));
-    uiContext?.ui.notify(band.notice, "error");
+  const reportText = (text: string) => {
+    band.notice = text;
+    uiContext?.ui.notify(text, "error");
     redraw();
   };
+  const report = (error: unknown) => reportText(storeNotice(messageOf(error)));
   const inUi = (work: Promise<unknown>) => {
     untilEnd(work).catch(report);
   };
@@ -323,21 +320,6 @@ export default function (pi: ExtensionAPI) {
   };
   // The state of the store fails a call: the call changes nothing.
   const saved = (work: Promise<unknown>) => wait(work.catch((error) => fail(toolError(storeError(messageOf(error))))));
-  // The states of the agents from Hive, for the band. With no Hive or with an error, the band shows the names alone.
-  let hive: ChildProcess | undefined;
-  const readAgents = async () => {
-    if (hive) return;
-    const answer = new Promise<string>((resolve) => {
-      hive = execFile("hive", ["agent", "list", "--json"], { timeout: READS_FOR_AGENTS * READ_MS, windowsHide: true }, (_error, output) => {
-        hive = undefined;
-        resolve(output);
-      });
-    });
-    const states = agentStatesOf(await wait(answer));
-    if (JSON.stringify(states) === JSON.stringify(band.states)) return;
-    band.states = states;
-    redraw();
-  };
 
   pi.on("resources_discover", () => ({ skillPaths: [TASKS_SKILL, PANE_SKILL] }));
 
@@ -641,6 +623,7 @@ export default function (pi: ExtensionAPI) {
     } else if (matchesKey(data, "up") || matchesKey(data, "down")) band.windowScroll(matchesKey(data, "up") ? -1 : 1, false, homesOf(), rows);
     else if (typed === "x") band.closeInView();
     else if (typed === "v") band.versionBefore();
+    else if (typed === "c" && band.isInWindow) band.toggleCompleted();
     keepDocs();
     settle(wasPicking, false);
   };
@@ -885,9 +868,15 @@ export default function (pi: ExtensionAPI) {
     // A request can still name a version before the document of a tab: the press opens the tab.
     band.onOpen = (doc) => inUi(openDocument({ ...doc, path: tabPathOf(band.docs.tabs, doc.path) }, false));
     band.onVersion = (path, version) => inUi(openVersion(path, version));
+    // The writes follow each other, so the file has the last choice.
+    let written = Promise.resolve();
+    band.onCompleted = (isCompletedShown) => {
+      written = written.then(() => keepCompleted(getAgentDir(), isCompletedShown)).catch((error) => reportText(completedNotice(messageOf(error))));
+    };
     uiContext = ctx;
     const kept = keptBands.get(band.folder);
     if (kept) band.restore(kept);
+    band.isCompletedShown = await wait(readCompleted(getAgentDir()));
     await wait(loadDocs(ctx));
     isInteractive = ctx.mode === "tui";
     if (!isInteractive) return;
@@ -915,10 +904,10 @@ export default function (pi: ExtensionAPI) {
           return band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog(), otherRows(width), band.isSplit()), bandStyle, hasMouse);
         },
         invalidate() {},
-        // The wheel over the band scrolls the band, and the transcript stays. A click on a request opens its plan, on a
-        // shared line shows its names, and on the line "New to read" opens the document. The wheel and a press also read
-        // the document in the pane. Pi sends these only in fullscreen mode. Pi sends the click after the release only to
-        // the component that took the press.
+        // The wheel over the band scrolls the band, and the transcript stays. A click on a row opens its plan, on
+        // "Show completed" shows or hides the finished rows, and on the line "New to read" opens the document. The wheel
+        // and a press also read the document in the pane. Pi sends these only in fullscreen mode. Pi sends the click after
+        // the release only to the component that took the press.
         handleMouse(event) {
           if (event.type === "wheel" || event.type === "press") noteSeen();
           if (event.type === "wheel" && band.scroll(event.wheelDelta ?? 0)) return { handled: true, render: true };
@@ -934,13 +923,11 @@ export default function (pi: ExtensionAPI) {
     // The first read follows the kept tabs: a plan that it finishes goes to an entry of the session.
     if (await wait(band.read())) keepDocs();
     let isReading = false;
-    let count = 0;
     const tick = async () => {
       if (isReading) return;
       isReading = true;
       try {
         await wait(readAll());
-        if (band.lists.length > 0 && count++ % READS_FOR_AGENTS === 0) void untilEnd(readAgents());
       } finally {
         isReading = false;
       }
@@ -982,7 +969,6 @@ export default function (pi: ExtensionAPI) {
     if (band.folder !== "") keptBands.set(band.folder, band.keep());
     clearInterval(timer);
     stopInput?.();
-    hive?.kill();
     stopInput = undefined;
   });
 

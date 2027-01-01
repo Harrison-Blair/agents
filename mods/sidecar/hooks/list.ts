@@ -2,29 +2,34 @@
 // of the band, and the count of the tasks of a plan. This module has no Claude Code part. It imports only the library
 // module helpers.ts (the fence rule and the heading rule), so code of another harness can use it.
 // The module of the show handler of the sidecar part imports the count.
-import { codeLinesOf, isDocument, movedIn, sectionsOf } from './helpers.ts'
+import { codeLinesOf, isDocument, movedIn, sectionsOf, tabPathOf } from './helpers.ts'
 import type { ReadTab } from './helpers.ts'
 
 // `needs` is a row that waits for the person.
 export type Mark = 'needs' | 'open' | 'doing' | 'done' | 'hold'
 // `agent`, `model` and `harness` are the parts of the note. `plan` is the path of the plan that an indented line below the row
-// names, and `now` the text of the line `now:` below the row.
+// names.
 // `isAgentLine` is a line that `agentLinesOf` adds for one more agent: it is no task.
-export type Row = { level: number; mark: Mark; text: string; agent: string; model: string; harness: string; plan?: string; now?: string; isAgentLine?: true }
-
-// The mark of each state, its text in the column Status, and its style. Only the mark and the status have the color of the
-// state. The name of a task has the text color. Only the name of a done task is struck through.
-export const MARKS: Record<Mark, { glyph: string; status: string; color?: 'success' | 'warning'; bold: boolean; strikethrough: boolean; dimColor: boolean }> = {
-  needs: { glyph: '▲', status: 'needs you', color: 'warning', bold: true, strikethrough: false, dimColor: false },
-  done: { glyph: '✔', status: 'done', color: 'success', bold: false, strikethrough: true, dimColor: false },
-  doing: { glyph: '●', status: 'in-progress', color: 'warning', bold: true, strikethrough: false, dimColor: false },
-  open: { glyph: '□', status: 'to-do', bold: false, strikethrough: false, dimColor: true },
-  hold: { glyph: '–', status: 'on-hold', bold: false, strikethrough: false, dimColor: true },
-}
+export type Row = { level: number; mark: Mark; text: string; agent: string; model: string; harness: string; plan?: string; isAgentLine?: true }
 
 type Hex = `#${string}`
 // A color of the theme, or a hex color.
 export type Color = 'success' | 'warning' | Hex
+
+// The color of the work in progress: the main purple of the theme `urple`, in each theme and in each harness.
+const PURPLE: Hex = '#ca80ff'
+
+// The mark of each state, its text in the column Status, and its style in the plan table. The mark and the status have the
+// color of the state. The name of a task has the text color, and the name of a row that waits for the person has the color of
+// its state. Only the name of a done task is struck through. No mark has an emoji form in Unicode: some fonts draw such a mark
+// wider than its cell.
+export const MARKS: Record<Mark, { glyph: string; status: string; color?: Color; bold: boolean; strikethrough: boolean; dimColor: boolean }> = {
+  needs: { glyph: '▲', status: 'needs-you', color: 'warning', bold: true, strikethrough: false, dimColor: false },
+  done: { glyph: '✓', status: 'done', color: 'success', bold: false, strikethrough: true, dimColor: false },
+  doing: { glyph: '●', status: 'in-progress', color: PURPLE, bold: true, strikethrough: false, dimColor: false },
+  open: { glyph: '□', status: 'to-do', bold: false, strikethrough: false, dimColor: true },
+  hold: { glyph: '–', status: 'on-hold', bold: false, strikethrough: false, dimColor: true },
+}
 
 // The colors of a company: one color, or the stops of a gradient.
 type Stops = [Hex, ...Hex[]]
@@ -73,8 +78,6 @@ const GROUP = /^(.*)\(([^()]*)\)$/s
 const PLAN_LINE = /^plan: (.+)$/i
 // The same line with an indent names the plan of the nearest task row above it.
 const ROW_PLAN_LINE = /^\s+plan: (.+)$/i
-// The line of a list file that says what goes on in the nearest task row above it.
-const NOW_LINE = /^\s+now: (.*\S)/is
 // The first line of the task section of a plan, and a heading of level 1 or 2 that ends the section.
 const TASKS_HEADING = '## Tasks'
 const SECTION_END = /^ {0,3}#{1,2}(?:[ \t]|$)/
@@ -186,7 +189,7 @@ export function planRows(text: string): Row[] {
 
 // The list of the file, or undefined when it has no task line. `plan` is the text of the plan that the file names:
 // then the rows come from the plan, and the task lines of the file do not count. The name comes from the file. A row
-// keeps the path of the first indented line "plan: <path>" between it and the next row, and the text of the first line "now: <text>".
+// keeps the path of the first indented line "plan: <path>" between it and the next row.
 export function parse(path: string, file: string, text: string, plan?: string): List | undefined {
   const rows: Row[] = []
   let name: string | undefined
@@ -198,8 +201,6 @@ export function parse(path: string, file: string, text: string, plan?: string): 
     const above = rows.at(-1)
     const rowPlan = planIn(line, ROW_PLAN_LINE)
     if (above && rowPlan !== undefined) above.plan ??= rowPlan
-    const now = NOW_LINE.exec(line)?.[1]
-    if (above && now !== undefined) above.now ??= clean(now)
   }
   if (plan !== undefined) rows.push(...planRows(plan))
   if (rows.length === 0) return undefined
@@ -216,11 +217,12 @@ export function planTasks(text: string) {
 export type Widths = [status: number, agent: number, model: number, harness: number]
 // The blank cells before each of these columns.
 export const COLUMN_GAP = 2
-// The status and the harness show only while the task column, with its mark, keeps this count of cells.
+// The status and the harness of the plan table, and each column of the band after the name, show only while the name, with its
+// mark, keeps this count of cells.
 const TASK_CELLS = 24
 
-// The widths in cells of the columns after the task, from each row that is not hidden, also the rows outside the part that
-// the band shows. `inner` is the width between the borders. The agent, the model and the gap between them use at most half
+// The widths in cells of the columns after the task, from each row. `inner` is the width of the
+// table. The agent, the model and the gap between them use at most half
 // of it.
 // The agent column keeps its width up to half of that cap, and also takes the cells that the model column leaves.
 // The model column gets the rest. A list with no agent, no model or no harness does not have that column.
@@ -303,13 +305,13 @@ export function graphemesOf(text: string) {
   return [...GRAPHEMES.segment(text)].map(one => one.segment)
 }
 
-// The part of long lists that the band of Pi shows: the first row, the row after the last row,
-// the line `↑ n more` (up > 0), and the line `↓ n more, m in-progress` (down > 0).
-type Part = { start: number; end: number; up: number; down: number; doing: number }
+// The part of long lists that the band of Pi shows: the first row, the row after the last row, the line `↑ n more` (up > 0),
+// and the line `↓ n more` (down > 0). `upNeeds` and `downNeeds` are the rows that wait for the person among the hidden rows.
+type Part = { start: number; end: number; up: number; down: number; upNeeds: number; downNeeds: number }
 
-// The count of the rows in progress from `from` to `to`.
-function doingIn(marks: Mark[], from: number, to: number) {
-  return marks.slice(from, to).filter(mark => mark === 'doing').length
+// The count of the rows that wait for the person.
+function needsIn(marks: Mark[]) {
+  return marks.filter(mark => mark === 'needs').length
 }
 
 // The part of the rows from the row `start` that a body of `lines` lines shows, after a scroll by the person. Each row
@@ -320,9 +322,10 @@ export function partFrom(marks: Mark[], lines: number, start: number): Part {
   // A body of less than 3 lines has no room for the lines of the hidden rows: it shows only the rows from `start`.
   if (lines < 3) {
     const first = Math.max(0, Math.min(start, count - lines))
-    return { start: first, end: Math.min(count, first + lines), up: 0, down: 0, doing: 0 }
+    return { start: first, end: Math.min(count, first + lines), up: 0, down: 0, upNeeds: 0, downNeeds: 0 }
   }
-  const part = (from: number, end: number): Part => ({ start: from, end, up: from, down: count - end, doing: doingIn(marks, end, count) })
+  const part = (from: number, end: number): Part =>
+    ({ start: from, end, up: from, down: count - end, upNeeds: needsIn(marks.slice(0, from)), downNeeds: needsIn(marks.slice(end)) })
   if (count <= lines) return part(0, count)
   // The last start: the last rows and the line `↑ n more` fill the body.
   const from = Math.max(0, Math.min(start, count - (lines - 1)))
@@ -331,11 +334,16 @@ export function partFrom(marks: Mark[], lines: number, start: number): Part {
   return part(from, from + lines - up - 1)
 }
 
-// The texts of the lines `↑ n more` and `↓ n more, m in-progress` of a part: '' for a line that the part does not have.
+// The text of a line for hidden rows, such as `↓ 4 more, 1 needs-you`.
+function moreOf(arrow: string, count: number, needs: number) {
+  return `${arrow} ${count} more${needs > 0 ? `, ${needs} ${MARKS.needs.status}` : ''}`
+}
+
+// The texts of the lines for the hidden rows of a part: '' for a line that the part does not have.
 export function moreTexts(part: Part) {
   return {
-    up: part.up > 0 ? `↑ ${part.up} more` : '',
-    down: part.down > 0 ? `↓ ${part.down} more${part.doing > 0 ? `, ${part.doing} ${MARKS.doing.status}` : ''}` : '',
+    up: part.up > 0 ? moreOf('↑', part.up, part.upNeeds) : '',
+    down: part.down > 0 ? moreOf('↓', part.down, part.downNeeds) : '',
   }
 }
 
@@ -348,12 +356,13 @@ const LINE_CELLS = 39
 // The layout of the line with the name of a list and of the plan table, as cells with style names. Each harness draws the
 // cells with its own elements.
 
-// A cell of the line with the name of a list: a piece of the frame (in the style `subtle`), the name, or the line that
-// fills the free columns.
+// A cell of the line with the name of a list: a piece of the frame (in the style `subtle`), the name, the line that
+// fills the free columns, or the control "Show completed".
 export type TopCell =
   | { kind: 'frame'; key: string; text: string }
   | { kind: 'name'; label: string }
   | { kind: 'fill' }
+  | { kind: 'control'; label: string }
 
 // A line of the plan table: the indent, the mark and the task, then the cells of the columns
 // of `Widths`. Each cell has its own style. A cell with a gradient has its text in groups, each with its color.
@@ -390,8 +399,13 @@ function companyCell(text: string, name: string, companies: [RegExp, Stops][], o
   return { text, style: {}, groups }
 }
 
+// The cell of a model: the start of the name after the last "/" gives the family.
+function modelCell(model: string, other: CellStyle) {
+  return companyCell(model, model.slice(model.lastIndexOf('/') + 1), FAMILIES, other)
+}
+
 // The mark and the status have the color of the state. The name of the task has the text color, and is dim in a
-// row to do or on hold. The model and the harness have the colors of their company. The agent, and a model or a harness
+// row to do or on hold. In a row that waits for the person, it has the color of the state. The model and the harness have the colors of their company. The agent, and a model or a harness
 // with no company color, have the text color, and are dim in each row that is not in progress. An added line of an agent
 // has no mark, no task and no status.
 export function taskLineOf(row: Row): TableLine {
@@ -402,11 +416,11 @@ export function taskLineOf(row: Row): TableLine {
   return {
     indent: '  '.repeat(row.level),
     mark: row.isAgentLine ? { text: ' ', style: {} } : { text: glyph, style: state },
-    task: row.isAgentLine ? none : { text: row.text, style: name },
+    task: row.isAgentLine ? none : { text: row.text, style: row.mark === 'needs' ? { ...name, color } : name },
     columns: [
       row.isAgentLine ? none : { text: status, style: state },
       { text: row.agent, style: other },
-      companyCell(row.model, row.model.slice(row.model.lastIndexOf('/') + 1), FAMILIES, other),
+      modelCell(row.model, other),
       companyCell(row.harness, row.harness, HARNESSES, other),
     ],
   }
@@ -418,7 +432,7 @@ function agentsOf(text: string) {
 }
 
 // The lines of a row: one line for each of its agents.
-function agentLinesOf(row: Row): Row[] {
+function agentLinesOf<T extends Row>(row: T): T[] {
   const [agent, ...others] = agentsOf(row.agent)
   return [{ ...row, agent }, ...others.map(one => ({ ...row, agent: one, isAgentLine: true }) as const)]
 }
@@ -433,8 +447,7 @@ const HEADER_LINE: TableLine = {
   columns: [headerCell(HEADER.status), headerCell(HEADER.agent), headerCell(HEADER.model), headerCell(HEADER.harness)],
 }
 
-// The plan table of `width` columns: the widths of the columns from the header and all rows, with the rules of the band
-// (`columnsOf`), the header line, and the lines of each task (`agentLinesOf`).
+// The plan table of `width` columns: the widths of the columns (`columnsOf`), the header line, and the lines of each task (`agentLinesOf`).
 export function planTableOf(rows: Row[], width: number) {
   const lines = rows.flatMap(agentLinesOf)
   return { widths: columnsOf(lines, width), header: HEADER_LINE, lines: lines.map(taskLineOf) }
@@ -449,6 +462,11 @@ export const NOTICE_BAND_LINES = {
   collapsed: 'Ctrl+X Ctrl+A collapsed the band. Press Ctrl+X Ctrl+A to expand it.',
 }
 
+// The notice after a press on "Show completed" whose choice could not be saved.
+export function completedNotice(reason: string) {
+  return `Sidecar: the choice of "Show completed" was not saved: ${reason}`
+}
+
 // The description of the command /band.
 export const BAND_COMMAND = 'Hide or show the band of Sidecar above the prompt'
 
@@ -460,36 +478,12 @@ export function hideAfterRead(hide: string[], paths: string[]) {
   return paths.some(path => !hide.includes(path)) ? null : paths
 }
 
-// The order of the states in a task list.
-const ORDER: Mark[] = ['needs', 'doing', 'open', 'done', 'hold']
-
-// The state of a row together with the rows below it, for the order.
-function stateOf(group: Row[]): Mark {
-  if (group[0]?.mark === 'hold') return 'hold'
-  if (group.every(row => row.mark === 'done')) return 'done'
-  if (group.some(row => row.mark === 'needs')) return 'needs'
-  return group.some(row => row.mark === 'doing' || row.mark === 'done') ? 'doing' : 'open'
-}
-
-// The rows in groups: a row, and the rows below it at a deeper level.
-function groupsOf<T extends Row>(rows: T[]) {
-  const groups: [T, ...T[]][] = []
-  for (const row of rows) {
-    const group = groups.at(-1)
-    if (group && row.level > group[0].level) group.push(row)
-    else groups.push([row])
-  }
-  return groups
-}
-
-// The rows in the order of their states. A row and the rows below it, at a deeper level, move together, and the rows below
-// it get the same order among themselves. Rows with the same state keep their sequence.
-function byState<T extends Row>(rows: T[]): T[] {
-  // The rows before the first row at a higher level than the first row belong to the row above them. They stay there.
-  const cut = rows.findIndex(row => row.level < rows[0]!.level)
-  if (cut > 0) return [...byState(rows.slice(0, cut)), ...byState(rows.slice(cut))]
-  const groups = groupsOf(rows)
-  return ORDER.flatMap(state => groups.filter(group => stateOf(group) === state)).flatMap(([first, ...below]) => [first, ...byState(below)])
+// Whether a row below the row `at`, at a deeper level, is not done.
+function hasOpenBelow(rows: Row[], at: number) {
+  const { level } = rows[at] as Row
+  const below = rows.slice(at + 1)
+  const end = below.findIndex(row => row.level <= level)
+  return below.slice(0, end < 0 ? below.length : end).some(row => row.mark !== 'done')
 }
 
 // An entry of a folder: its name, and whether it is a file.
@@ -557,18 +551,24 @@ export function documentParts(title: string, text: string): DocumentPart[] {
   ]
 }
 
-// The band as one to-do list with its agents. The harness reads the lists (`readBand`) and the states of the agents
-// (`agentStatesOf`), and draws the lines of `bandLinesOf`. A document does not show here.
+// The band as a table of the task lists. The harness reads the lists (`readBand`) and draws the lines of `bandLinesOf`. A
+// document does not show here.
 
-// A row of the band. `tasks` are the tasks in progress of the plan of a row in progress.
-export type BandRow = Row & { tasks: Row[] }
+// What a press on a row of the band does: it opens the plan `path`. It has the path and not the place of the row, because a
+// read can change the order. `title` is the title of a plan that has no tab and that the list of the project does not have.
+export type BandPress = { path: string; title: string }
+// A row of the band: a row of the list file, or a task of the plan of such a row, one level deeper. A press on a task opens the
+// plan that has the task. `hasFile` says whether the file of the plan is there. `isFinished` is a done row with no open row
+// below it: it shows only with "Show completed".
+export type BandRow = Row & { isFinished: boolean; press?: BandPress; hasFile?: boolean }
 export type BandList = { path: string; file: string; name: string; rows: BandRow[] }
 
 // Read each list file of the band folder. The harness gives the entries of a folder (`entriesOf`: none for a folder that it
 // cannot read) and the text of a file (`textOf`: undefined for a file that it cannot read). `separator` joins the folder and
-// a file name. A file that cannot be read is skipped. A list file that names a plan gets the rows of the plan. A done row does not show, and a
-// list with no other row does not show. A list file that names a plan for the whole list does not show when a row of
-// another list names the same plan.
+// a file name. A file that cannot be read is skipped. The rows keep the order of the file, and the tasks the order of the
+// plan. Only a row in progress and a row that waits for the person have the tasks of their plan below them.
+// A list file that names a plan for the whole list gets the rows of the plan. It does not show when a row of another list
+// names the same plan. A list in which each row is done does not show.
 // `finished` are the plans of the done rows that no other row names, and `open` the plans of the other rows, for
 // `finishedIn`. With a list file that cannot be read, no plan is finished: that file can have an open row.
 export async function readBand(folder: string, separator: string, entriesOf: (folder: string) => Promise<FolderEntry[]>, textOf: (path: string) => Promise<string | undefined>) {
@@ -584,210 +584,132 @@ export async function readBand(folder: string, separator: string, entriesOf: (fo
   const open = plansOf(named.filter(row => row.mark !== 'done'))
   const finished = read.includes(undefined) ? [] : plansOf(named).filter(plan => !open.includes(plan))
   const covering = new Set(plansOf(named))
-  const lists = await Promise.all(texts.filter(one => one.plan === undefined || !covering.has(one.plan)).map(async (one): Promise<BandList | undefined> => {
-    const planText = one.plan === undefined ? undefined : await textOf(one.plan)
-    if (one.plan !== undefined && planText === undefined) return undefined
-    const list = parse(one.path, one.file, one.text, planText)
-    if (!list) return undefined
-    const rows = await Promise.all(list.rows.map(async row => {
-      const text = row.plan !== undefined && row.mark === 'doing' ? await textOf(row.plan) : undefined
-      return { ...row, tasks: text === undefined ? [] : planRows(text).filter(task => task.mark === 'doing') }
-    }))
-    return { ...list, rows: byState(rows).filter(row => row.mark !== 'done') }
-  }))
-  const shown = lists.filter((one): one is BandList => one !== undefined && one.rows.length > 0)
+  const listed = texts.filter(one => one.plan === undefined || !covering.has(one.plan))
+  const paths = new Set([...covering, ...listed.flatMap(one => one.plan ?? [])])
+  const plans = new Map(await Promise.all([...paths].map(async path => [path, await textOf(path)] as const)))
+
+  const bandRow = (rows: Row[], at: number, level: number, press: BandPress | undefined): BandRow => ({
+    ...rows[at] as Row,
+    level,
+    isFinished: rows[at]!.mark === 'done' && !hasOpenBelow(rows, at),
+    ...(press ? { press, hasFile: plans.get(press.path) !== undefined } : {}),
+  })
+  const lists = listed.map(({ path, file, text, plan }): BandList | undefined => {
+    const planText = plan === undefined ? undefined : plans.get(plan)
+    if (plan !== undefined && planText === undefined) return undefined
+    const list = parse(path, file, text, planText)
+    if (!list || list.rows.every(row => row.mark === 'done')) return undefined
+    const rows = list.rows.flatMap((row, at) => {
+      const own = plan === undefined ? row.plan : plan
+      const press = own === undefined ? undefined : { path: own, title: `${PLAN_TITLE}${plan === undefined ? row.text : list.name}` }
+      const hasTasks = row.plan !== undefined && (row.mark === 'doing' || row.mark === 'needs')
+      const tasks = hasTasks ? planRows(plans.get(row.plan as string) ?? '') : []
+      return [bandRow(list.rows, at, row.level, press), ...tasks.map((task, place) => bandRow(tasks, place, row.level + 1 + task.level, press))]
+    })
+    return { ...list, rows }
+  })
+  const shown = lists.filter(one => one !== undefined)
   return { lists: shown.sort((a, b) => (a.file < b.file ? -1 : 1)), finished, open }
 }
 
-// The word for the state of each agent, by its name, from the output of `hive agent list --json`. An output of another
-// form (an error, or no output) gives no word, and so does another state: then the band shows the name alone.
-const AGENT_WORDS = new Map([['working', 'working'], ['blocked', 'blocked'], ['idle', 'idle'], ['done', 'idle']])
-export function agentStatesOf(output: string): Record<string, string> {
-  let agents: unknown
-  try {
-    agents = JSON.parse(output)?.result
-  } catch {
-    return {}
-  }
-  if (!Array.isArray(agents)) return {}
-  return Object.fromEntries(agents.flatMap(one => {
-    const word = AGENT_WORDS.get(one?.status)
-    return word !== undefined && typeof one.name === 'string' ? [[one.name, word]] : []
-  }))
-}
-
-// The mark of each state in the band, and the style of its texts.
-const BAND_MARKS: Record<Mark, { glyph: string; mark: CellStyle; text: CellStyle }> = {
-  needs: { glyph: '▲', mark: { color: 'warning' }, text: { bold: true } },
-  doing: { glyph: '●', mark: { color: 'success' }, text: {} },
-  open: { glyph: '○', mark: { dimColor: true }, text: { dimColor: true } },
-  hold: { glyph: '–', mark: { dimColor: true }, text: { dimColor: true } },
-  done: { glyph: '✔', mark: { dimColor: true }, text: { dimColor: true } },
-}
-// The style of the last column: the state of an agent, or the word for a row that waits for the person.
-const WORD_STYLES: Record<string, CellStyle> = { you: { color: 'warning' }, working: { color: 'success' }, blocked: { color: 'warning' } }
-
-// What a press on a line of the band does: it opens the plan `path`, or it opens or closes the names of the shared line `key`.
-// It has the path and not the place of the row, because a read can change the order. `title` is the title of a plan that has no
-// tab and that the list of the project does not have.
-export type BandPress = { kind: 'plan'; path: string; title: string } | { kind: 'names'; key: string }
-// A line of the band: its cells fill the width. A line with no `press` does nothing. `mark` is the mark of the task that
-// starts in this line, for the count of the tasks in progress in `partFrom`.
+// A line of the band: its cells fill the width. A line with no `press` does nothing. `mark` is the mark of the row that starts
+// in this line, for the count of the rows that wait for the person in `partFrom`.
 export type BandLine = { cells: Cell[]; mark?: Mark; press?: BandPress }
 
-// The widest name with a text beside it. A wider name gets its own lines.
-const NAME_CELLS = 28
-// Below this width, the text is below the name.
-const WIDE_BAND = 72
-// The cells that the name and the text keep: with less, the agent goes, then the state.
-const LEAST_TEXT = 16
+// The arrow at the end of a row whose press opens something, with the space before it.
+const ARROW = ' ›'
 // The indent stops at 8 levels.
 const BAND_LEVELS = 8
 
-// The lines of a text of `width` cells. A line ends at a space. A longer word goes on in the next line.
-export function wrapTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
-  const lines: string[] = []
-  let line = ''
-  for (const word of text.split(/\s+/).filter(one => one !== '')) {
-    if (line !== '' && widthOf(`${line} ${word}`) <= width) {
-      line = `${line} ${word}`
-      continue
-    }
-    if (line !== '') lines.push(line)
-    line = ''
-    for (const letter of graphemesOf(word)) {
-      if (line !== '' && widthOf(line + letter) > width) {
-        lines.push(line)
-        line = ''
-      }
-      line += letter
-    }
-  }
-  return line === '' && lines.length > 0 ? lines : [...lines, line]
-}
-
-// The rows that share a line: the rows of the first level with the same mark and the same text `now`, and no row below
-// them. A row in progress and a row with no text `now` do not share. The first of the rows gives the place of the line.
-function sharedRows(rows: BandRow[]) {
-  const shared: { key: string; rows: BandRow[] }[] = []
-  for (const group of groupsOf(rows)) {
-    const [row] = group
-    const key = group.length > 1 || row.mark === 'doing' || row.now === undefined ? '' : `${row.mark} ${row.now}`
-    const same = key === '' ? undefined : shared.find(one => one.key === key)
-    if (same) same.rows.push(row)
-    else shared.push({ key, rows: [row] }, ...group.slice(1).map(one => ({ key: '', rows: [one] })))
-  }
-  return shared
-}
-
-// The lines of a list in the band, `width` cells wide between the borders. `states` is the result of `agentStatesOf`, and
-// `opened` the keys of the shared lines whose names show. Without a mouse (`hasMouse` false), no press can open the names, so
-// a shared line has the full names. `widthOf` is the measure of the harness.
-export function bandLinesOf(list: BandList, options: { width: number; states: Record<string, string>; opened?: string[]; hasMouse?: boolean; widthOf?: (text: string) => number }) {
-  return linesOfBand(list, { opened: [], widthOf: cellsOf, ...options, names: options.hasMouse === false ? 'full' : 'press' })
-}
-
-// `names` says how a shared line gives its names: the first words with a press for the names, the full names, or the
-// first words alone.
-function linesOfBand(list: BandList, { width, states, opened, names, widthOf }: { width: number; states: Record<string, string>; opened: string[]; names: 'press' | 'full' | 'first'; widthOf: (text: string) => number }) {
-  type Side = { agent: string; word: string }
-  type Item = { mark: Mark; hasMark: boolean; level: number; name: string; text: string; sides: Side[]; press?: BandPress }
-  const sidesOf = (agents: string): Side[] => agentsOf(agents).map(agent => ({ agent, word: Object.hasOwn(states, agent) ? states[agent] as string : '' }))
-  const planPress = (row: Row): { press?: BandPress } => (row.plan === undefined ? {} : { press: { kind: 'plan', path: row.plan, title: `${PLAN_TITLE}${row.text}` } })
-  const items = sharedRows(list.rows).flatMap(({ key, rows }): Item[] => {
-    const row = rows[0] as BandRow
-    const { mark, level, now = '' } = row
-    const item = { mark, hasMark: true, level }
-    if (rows.length === 1) {
-      const [first, ...others] = row.tasks.length > 0 ? row.tasks.map(task => ({ text: task.text, agent: task.agent })) : [{ text: now, agent: row.agent }]
-      const sides = mark === 'needs' ? [{ agent: '', word: 'you' }] : sidesOf(first!.agent)
-      return [
-        { ...item, name: row.text, text: first!.text, sides, ...planPress(row) },
-        ...others.map(one => ({ ...item, hasMark: false, name: '', text: one.text, sides: sidesOf(one.agent), ...planPress(row) })),
-      ]
-    }
-    if (names !== 'press') {
-      const all = rows.map(one => (names === 'full' ? one.text : one.text.trim().split(/\s+/)[0]))
-      return [{ ...item, name: all.join(names === 'full' ? ', ' : ' '), text: now, sides: [{ agent: '', word: mark === 'needs' ? 'you' : '' }] }]
-    }
-    const own = `${list.path} ${key}`
-    const isOpen = opened.includes(own)
-    return [
-      { ...item, name: rows.map(one => one.text.trim().split(/\s+/)[0]).join(' '), text: now, sides: [{ agent: '', word: isOpen ? '▾ less' : '▸ names' }], press: { kind: 'names', key: own } },
-      ...(isOpen ? rows.map(one => ({ ...item, hasMark: false, name: one.text, text: '', sides: sidesOf(one.agent), ...planPress(one) })) : []),
-    ]
-  })
-
-  // The widths of the columns. The agent and the state go when the name and the text have no room beside them.
-  const sides = items.flatMap(one => one.sides)
-  const taken = (cells: number) => (cells > 0 ? cells + COLUMN_GAP : 0)
+// The lines of a list in the band, `width` cells wide between the borders: one line for each row, and one line more for each
+// other agent of the row. `isCompletedShown` says whether the finished rows show. `tabs` are the open tabs. Without a mouse
+// (`hasMouse` false), no press works, so no row has the arrow. `widthOf` is the measure of the harness.
+export function bandLinesOf(list: BandList, { width, isCompletedShown, tabs, hasMouse = true, widthOf = cellsOf }: { width: number; isCompletedShown: boolean; tabs: ReadTab[]; hasMouse?: boolean; widthOf?: (text: string) => number }): BandLine[] {
+  const rows = list.rows.filter(row => isCompletedShown || !row.isFinished)
+  const split = rows.flatMap(agentLinesOf)
   const longest = (values: string[]) => Math.max(0, ...values.map(widthOf))
-  const words = longest(sides.map(one => one.word))
-  const word = width - 2 - taken(words) >= LEAST_TEXT ? words : 0
-  const agents = Math.min(longest(sides.map(one => one.agent)), Math.floor(width / 3))
-  const agent = width - 2 - taken(word) - taken(agents) >= LEAST_TEXT ? agents : 0
-  const isWide = width >= WIDE_BAND
-  const nameWidth = longest(items.filter(one => one.text !== '').map(one => one.name).filter(name => widthOf(name) <= NAME_CELLS))
-
-  const lines: BandLine[] = []
-  for (const item of items) {
-    const { mark: markStyle, text: style, glyph } = BAND_MARKS[item.mark]
-    const lead = Math.max(2, Math.min(2 + 2 * Math.min(item.level, BAND_LEVELS), width - LEAST_TEXT))
-    // The lines of texts beside each other, with the agent and the state of `side` in the first line. With no `side`, the
-    // texts also have the cells of these columns.
-    const put = (texts: { text: string; width: number }[], hasMark: boolean, side?: Side) => {
-      const wrapped = texts.map(one => wrapTo(one.text, one.width, widthOf))
-      for (let at = 0; at < Math.max(...wrapped.map(one => one.length)); at++) {
-        const cells: Cell[] = [{ text: at === 0 && hasMark ? padTo(`${' '.repeat(lead - 2)}${glyph}`, lead, widthOf) : ' '.repeat(lead), style: markStyle }]
-        texts.forEach((one, place) => cells.push({ text: (place > 0 ? ' '.repeat(COLUMN_GAP) : '') + padTo(wrapped[place]![at] ?? '', one.width, widthOf), style }))
-        const own = side && at === 0 ? side : { agent: '', word: '' }
-        if (side && agent > 0 && side.agent !== '') cells.push({ text: ' '.repeat(COLUMN_GAP) + padTo(cutTo(own.agent, agent, widthOf), agent, widthOf), style: item.mark === 'doing' ? {} : { dimColor: true } })
-        if (side && word > 0) cells.push({ text: ' '.repeat(COLUMN_GAP) + padTo(own.word, word, widthOf), style: WORD_STYLES[own.word] ?? { dimColor: true } })
-        lines.push({ cells, ...(at === 0 && hasMark ? { mark: item.mark } : {}), ...(item.press ? { press: item.press } : {}) })
-      }
+  const sizes = { status: widthOf(MARKS.doing.status), agent: longest(split.map(row => row.agent)), model: longest(split.map(row => row.model)) }
+  // The cells of the name, with its indent and its mark: a column with no text takes no cells.
+  const nameCells = () => Object.values(sizes).reduce((rest, size) => rest - (size > 0 ? size + COLUMN_GAP : 0), width - widthOf(ARROW))
+  // The sequence in which the columns go. A wider band never has less columns.
+  for (const column of ['model', 'status', 'agent'] as const) if (nameCells() < TASK_CELLS) sizes[column] = 0
+  const name = nameCells()
+  // With no column for the agents, a row with more than one agent has one line.
+  return (sizes.agent > 0 ? split : rows).map(row => {
+    const { glyph, status, color, strikethrough } = MARKS[row.mark]
+    const isNeeds = row.mark === 'needs'
+    const isQuiet = !isNeeds && row.mark !== 'doing'
+    const state: CellStyle = { color, bold: isNeeds, dimColor: MARKS[row.mark].dimColor }
+    const other: CellStyle = { dimColor: isQuiet }
+    const indent = ' '.repeat(Math.max(0, Math.min(2 * Math.min(row.level, BAND_LEVELS), name - 3)))
+    const cells: Cell[] = []
+    // A cell of `size` cells. The blank cells after the text have their own cell, so that they have no strikethrough.
+    const put = (cell: Cell, size: number) => {
+      const groups = cell.groups?.map(one => ({ text: one.text, style: { color: one.color } }))
+      const room = size - widthOf(cell.text)
+      cells.push(...(cell.text === '' ? [] : groups ?? [cell]), ...(room > 0 ? [{ text: ' '.repeat(room), style: {} }] : []))
     }
-    const [side, ...otherSides] = item.sides as [Side, ...Side[]]
-    // The cells for the name and the text: a line with no agent also has the cells of the agent.
-    const roomOf = (one: Side) => width - lead - (one.agent === '' ? 0 : taken(agent)) - taken(word)
-    const room = roomOf(side)
-    const beside = nameWidth - (lead - 2)
-    if (item.text === '') put([{ text: item.name, width: room }], item.hasMark, side)
-    else if (isWide && widthOf(item.name) <= beside) put([{ text: item.name, width: beside }, { text: item.text, width: room - beside - COLUMN_GAP }], item.hasMark, side)
-    else if (isWide) {
-      put([{ text: item.name, width: width - lead }], item.hasMark)
-      put([{ text: '', width: beside }, { text: item.text, width: room - beside - COLUMN_GAP }], false, side)
-    } else if (item.name === '') put([{ text: item.text, width: room }], false, side)
-    else {
-      put([{ text: item.name, width: room }], item.hasMark, side)
-      put([{ text: item.text, width: width - lead }], false)
+    const mark = `${indent}${row.isAgentLine ? ' ' : glyph} `
+    const room = Math.max(0, name - widthOf(mark))
+    put({ text: mark, style: state }, widthOf(mark))
+    put({ text: row.isAgentLine ? '' : cutTo(row.text, room, widthOf), style: { ...other, strikethrough, ...(isNeeds ? state : {}) } }, room)
+    const columns: [Cell, number][] = [
+      [{ text: row.isAgentLine ? '' : status, style: state }, sizes.status],
+      [{ text: row.agent, style: other }, sizes.agent],
+      [modelCell(row.model, other), sizes.model],
+    ]
+    for (const [cell, size] of columns) {
+      if (size === 0) continue
+      put({ text: '', style: {} }, COLUMN_GAP)
+      put(cell, size)
     }
-    for (const one of otherSides) put([{ text: '', width: roomOf(one) }], false, one)
-  }
-  return lines
+    const { press, hasFile } = row
+    const opens = press !== undefined && (hasFile === true || tabs.some(tab => tab.path === tabPathOf(tabs, press.path)))
+    put({ text: '', style: {} }, 1)
+    put({ text: hasMouse && opens ? ARROW.trim() : '', style: {} }, widthOf(ARROW) - 1)
+    return { cells, ...(row.isAgentLine ? {} : { mark: row.mark }), ...(press ? { press } : {}) }
+  })
 }
+
+// The labels of the control "Show completed", by whether the finished rows show. Below this count of columns, the control is
+// only its arrow.
+const CONTROLS = { off: '▸ Show completed', on: '▾ Hide completed' }
+const WIDE_CONTROL = 34
 
 // The line with the name of a list, `columns` wide: the top line of the band for the first list, and a line between two
-// lists for each other list.
-export function bandTitleOf(name: string, columns: number, isFirst: boolean, widthOf: (text: string) => number = cellsOf): TopCell[] {
+// lists for each other list. The top line has the control for all lists, with the state `isCompletedShown`. Undefined gives no
+// control: then no press works. A name that is too long is cut, so the control stays in the line.
+export function bandTitleOf(name: string, columns: number, isFirst: boolean, isCompletedShown: boolean | undefined, widthOf: (text: string) => number = cellsOf): TopCell[] {
+  const whole = isCompletedShown ? CONTROLS.on : CONTROLS.off
+  const control = !isFirst || isCompletedShown === undefined ? undefined : columns < WIDE_CONTROL ? graphemesOf(whole)[0] as string : whole
+  // The control has one space before it and one after it.
+  const taken = control === undefined ? 0 : widthOf(control) + 2
   return [
     { kind: 'frame', key: 'corner', text: isFirst ? '╭─ ' : '├─ ' },
-    { kind: 'name', label: cutTo(name, Math.max(1, columns - 7), widthOf) },
+    { kind: 'name', label: cutTo(name, Math.max(1, columns - 7 - taken), widthOf) },
     { kind: 'frame', key: 'fill start', text: ' ' },
     { kind: 'fill' },
+    ...(control === undefined ? [] : [{ kind: 'frame' as const, key: 'control start', text: ' ' }, { kind: 'control' as const, label: control }, { kind: 'frame' as const, key: 'control end', text: ' ' }]),
     { kind: 'frame', key: 'corner end', text: isFirst ? '─╮' : '─┤' },
   ]
 }
 
-// The box above a dialog: the name of the first list for the first line, and at most 9 lines of at most 39 cells. The name of each other list has its own line. No press works there, so a shared line has only the first words.
-export function bandDialogOf(lists: BandList[], states: Record<string, string>) {
-  const lines = lists.flatMap((list, at) => [
-    ...(at > 0 ? [{ cells: [{ text: cutTo(list.name, LINE_CELLS), style: { bold: true } }] }] : []),
-    ...linesOfBand(list, { width: LINE_CELLS, states, opened: [], names: 'first', widthOf: cellsOf }).map(({ cells }) => ({ cells })),
-  ])
-  const hidden = lines.length - (DIALOG_LINES - 1)
+// The box above a dialog: the name of the first list for the first line, and at most 9 lines of at most 39 cells. The name of
+// each other list has its own line. The box has the rows of the first level that are not finished, with their name and their
+// status. No press works there, so a row has no arrow.
+export function bandDialogOf(lists: BandList[]) {
+  const lines = lists.flatMap((list, at): BandLine[] => {
+    const first = list.rows[0]?.level ?? 0
+    const rows = list.rows.filter(row => row.level <= first).map(row => ({ ...row, agent: '', model: '' }))
+    return [
+      ...(at > 0 ? [{ cells: [{ text: cutTo(list.name, LINE_CELLS), style: { bold: true } }] }] : []),
+      ...bandLinesOf({ ...list, rows }, { width: LINE_CELLS, isCompletedShown: false, tabs: [], hasMouse: false }),
+    ]
+  })
+  const hidden = lines.slice(DIALOG_LINES - 1).flatMap(line => line.mark ?? [])
   const body: { cells: Cell[] }[] = lines.length <= DIALOG_LINES
     ? lines
-    : [...lines.slice(0, DIALOG_LINES - 1), { cells: [{ text: `↓ ${hidden} more lines`, style: { dimColor: true } }] }]
+    : [...lines.slice(0, DIALOG_LINES - 1), { cells: [{ text: moreOf('↓', hidden.length, needsIn(hidden)), style: { dimColor: true } }] }]
   return { name: cutTo(lists[0]?.name ?? '', LINE_CELLS), body }
 }
 

@@ -146,6 +146,7 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `actions.ts`: the tab actions, and the move of the view to the kept target.
   It also holds the read mark of the document in view and the open of a press in the band.
   It also holds the close of the pane beside the chat (`dismiss`).
+  It also holds the work after a press in the band that opens nothing (`leaveBand`).
 - `focus.ts`: the keyboard focus of the pane.
 - `tool.ts`: the tools `show` and `tabs`: the glue between Claude Code and `replies.ts`, the check of a place, and the headings on the screen.
 - `pane.tsx`: the drawing of the pane, the plan table, one ruler for each heading section, and the posts of its `Client` elements.
@@ -166,25 +167,31 @@ An import between two modules of the library gives the file name with `.ts`, bec
 The other modules keep only the glue to Claude Code.
 The shared cases of the tools `show` and `tabs` are in `mods/sidecar/tests/cases.ts`. This module imports nothing.
 `mods/sidecar/tests/cases.test.tsx` runs them in `claude plugin test`. Change a check or a reply text and its cases together.
+`cases.ts` also holds the example list of the band and its drawing at 107 and 60 columns (`BAND_EXAMPLE`).
+The tests of the two harnesses compare their band with that drawing.
 The Pi extension `pi/sidecar` gives the features of `sidecar` in Pi. `mods/sidecar/PARITY.md` lists each feature in the two harnesses, with its test.
 `pi/sidecar/band.ts` holds the band of task lists and the window of the documents in Pi. It imports the library of `sidecar` by a relative path. It imports no Pi package, because CI installs no Pi package.
 The band draws on two surfaces: the band above the prompt, and the window. The window is the full window of `/sidecar` or the pane beside the chat. Each surface has its own press targets, because the band and the pane draw in one frame.
 `pi/sidecar/documents.ts` holds the documents of the window in Pi: the tabs, the kept target, the scroll, and the lines of the document in view. It imports the library of `sidecar` by a relative path. It imports no Pi package.
 `pi/sidecar/picker.ts` holds the "+" list of the pane and of the full window in Pi: the search text, the chosen row, and the lines. It imports the library of `sidecar` by a relative path. It imports no Pi package.
 `pi/sidecar/store.ts` holds the documents of a project for that list: one JSON file for each document. It imports no Pi package.
+It also holds the choice of "Show completed" in one file for all sessions and projects.
 `pi/sidecar/index.ts` connects `band.ts` to Pi. It gives Pi the tools `sidecar_show` and `sidecar_tabs`, the command `/sidecar`, and the skills `tasks` and `pane` from `mods/sidecar/skills`. `tests/test_pi_sidecar.ts` tests the extension.
 `pi/sidecar/index.ts` also holds the pane beside the chat in Pi fullscreen mode from 110 columns. It puts the transcript and the pane side by side in the layout tree of Pi with `setLayoutRoot`. At the close of the pane and at the end of the session, it puts back the tree of Pi.
 Only `rootOf` reads the private field `layoutRoot` of the screen of Pi. A test with the installed Pi checks that field and the shape of the tree.
 Change the two harnesses in one pull request.
 If a feature cannot have the same form in a harness, record the difference and its reason in `mods/sidecar/PARITY.md`.
 The band part of `sidecar` is in `mods/sidecar/hooks/band.tsx` and `mods/sidecar/hooks/list.ts`.
-`list.ts` contains the task-line rules of the band, also `[!]` and the `now:` line, and the count of the tasks of a plan.
+`list.ts` contains the task-line rules of the band, also `[!]`, and the count of the tasks of a plan.
 It also contains the `plan:` line of a list file, the `## Tasks` section of a plan, and the column widths of the plan table.
-An indented `plan:` line belongs to the row above it. While that row is in progress, the band shows the tasks in progress of its plan.
-A row with more than one agent has one line for each agent. The added lines are not tasks.
+An indented `plan:` line belongs to the row above it. While that row is in progress or needs the person, the band shows the tasks of its plan below it.
+A row with more than one agent has one line for each agent while the agents show. The added lines are not tasks.
 It also contains the mark, the status text, and the style of each row state.
-`readBand` sorts the rows of each level by state: needs the person, in progress, to do, on hold. It leaves out the done rows. The plan table keeps the sequence of the plan.
-It also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
+`readBand` keeps the sequence of the list file and of the plan. Do not sort the rows by state.
+A done row with no open row below it shows only after a press on "Show completed".
+Each row of the band is one line at each width. `bandLinesOf` cuts the name and leaves out the model, then the status, then the agent.
+A row has the arrow only while a press on it opens its plan.
+`list.ts` also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains these layouts, as cells with style names: the band (`bandLinesOf`), the line "New to read", the tab row, and the plan table.
 It also contains the decisions of the band: the hide and the answer of /band.
 It also contains the parts of a document (`documentParts`): the sections, and the plan table of a plan.
@@ -197,9 +204,9 @@ Only `register.tsx` imports `band.tsx`.
 So `band.tsx` imports no module of the document pane.
 The module of the show handler imports the count of the tasks of a plan from `./list`.
 The band part of `sidecar` reads the list files and the plans that they name. It does not write or delete a file.
-It also runs `hive agent list --json` for the state of each agent.
+It starts no process. The store of the mod keeps the choice of "Show completed" under one key for all sessions and projects.
 The band shows no text of a document. While an unread document is not on the screen, its last line is "New to read".
-`band.tsx` draws each row of each task list, and Claude Code scrolls the band. When the line "New to read" comes, `band.tsx` moves the band to its end with `$.ui.scroll`.
+`band.tsx` draws each row that shows, and Claude Code scrolls the band. When the line "New to read" comes, `band.tsx` moves the band to its end with `$.ui.scroll`.
 In Pi, the band shows a part of long lists, and `pi/sidecar/band.ts` moves that part.
 The skill `tasks` of `sidecar` is in `mods/sidecar/skills/tasks/SKILL.md`. It gives the agent the rules of the band.
 The skill has the name `tasks`, not `band`. Claude Code refuses a command of a mod that has the name of a skill of the same mod. The test kit does not show that refusal.

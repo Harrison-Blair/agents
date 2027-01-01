@@ -485,12 +485,35 @@ export async function openByTool($: EngineInterface, band: BandForOpen) {
   await seatPane($, false)
 }
 
+// The draws of the band with no button that go on now: two presses can overlap, and the buttons come back after the last one.
+let bares = 0
+
+// The band draws no button for a moment, so the keys of a press with the keyboard go to the prompt. `endBare` ends it.
+async function startBare($: EngineInterface) {
+  bares += 1
+  band.isBare = true
+  $.ui.invalidate('ui.render')
+  await $.clock.sleep(BARE_MS)
+}
+
+function endBare($: EngineInterface) {
+  bares -= 1
+  band.isBare = bares > 0
+  $.ui.invalidate('ui.render')
+}
+
+// The work after a press in the band that opens nothing: the document on the screen is read, and the keys go back to the prompt.
+export async function leaveBand($: EngineInterface) {
+  await see($)
+  await startBare($).finally(() => endBare($))
+}
+
 // A press in the band opens the document `path`: beside the chat when the terminal has room, else in the full window.
 // `title` is for a document that the list of the project does not have. A row can still name a version before the document of a
 // tab: the press opens the document. `columns` is the width of the chat, which has less columns beside a docked pane. The press
 // also reads the document that was on the screen (`see`).
 // Claude Code gives the full window only while the prompt has the keys and no text. So a draft stays, and nothing opens. A
-// press with the keyboard has the keys in the band: the band draws no button for a moment, and the keys go to the prompt.
+// press with the keyboard has the keys in the band: they go to the prompt first (`startBare`).
 export async function openFromBand($: EngineInterface, { path, title }: { path: string; title: string }, columns: number) {
   const own = startOpen(path)
   let hasDock = false
@@ -503,15 +526,12 @@ export async function openFromBand($: EngineInterface, { path, title }: { path: 
   }
   const bare = async () => {
     if (hasDock) return
-    isBare = band.isBare = true
-    $.ui.invalidate('ui.render')
-    await $.clock.sleep(BARE_MS)
+    isBare = true
+    await startBare($)
   }
   const steps = [() => see($), findRoom, ...viewSteps($, own, title), bare, () => keepOpen($), () => seatForPerson($, own, !hasDock)]
   await runOpen(own, steps).finally(() => {
-    if (!isBare) return
-    band.isBare = false
-    $.ui.invalidate('ui.render')
+    if (isBare) endBare($)
   })
 }
 

@@ -25,15 +25,15 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 
 - One file is one list. The file name ends with `.md`. The first line is the name of the list, for example `# Tasks`.
 - One line is one row: `- [ ] text`. Use `[~]` for a row in progress, `[x]` for a done row, `[-]` for a row on hold, and `[!]` for a row that needs USER.
-- Below a row, the line `now: <text>`, with 4 spaces before it, says what goes on. For `[!]`, it says what USER must do. For a row that waits, it says what the row waits for. Use `[ ]` for a row that waits for an event, and `[-]` for a row that is stopped for now.
-- Rows at the first level with the same mark and the same `now:` text share one line in the band. So write the same words for the same wait. A row in progress, and a row with rows below it, share no line.
-- The band does not show a done row. It sorts the rows of each level by state: needs USER, in progress, to do, on hold. Write the rows in the sequence of the work. Do not move a row when its state changes.
+- Use `[ ]` for a row that waits for an event, and `[-]` for a row that is stopped for now. When USER must act or a row waits, say what for in the text of the row, for example `- [!] Choose the date format` or `- [ ] Publish the notes after the review`.
+- The band keeps the sequence of the file. Write the rows in the sequence of the work. Do not move a row when its state changes: the band marks the change in its place. The name of a row that needs USER is yellow and bold.
+- The band shows each row in one line, and cuts a long name. So put the important words first. A done row does not show until USER presses “Show completed”. It also shows while a row below it is not done.
 - Put 2 spaces before a row for each level below the first level.
 - To show who does a row, add ` :: agent (model, harness)` at the end of its line, for example ` :: reviewer (gpt-6.3-astra, Codex)`. Write the model name without its provider. Write no other text after ` :: `. Put a note about the agent in the text of the row.
-- The band shows the agent, and no model and no harness. When the agent has the name of a Hive agent, the band also shows its state. The plan table of the pane shows the model and the harness.
-- When more than one agent does a row, divide their names with a comma and a space, for example ` :: builder-1, builder-2 (opus-5-5, Codex)`. The band and the plan table show one line for each agent. The lines after the first have no mark. They are not tasks. In the band, a row `[!]` shows “you” in place of its agents.
+- The band shows the name, the status, the agent, and the model. A narrow band leaves out the model first, then the status, then the agent. The band does not show the harness. The plan table of the pane also shows the harness.
+- When more than one agent does a row, divide their names with a comma and a space, for example ` :: builder-1, builder-2 (opus-5-5, Codex)`. The band and the plan table show one line for each agent. The lines after the first have no mark. They are not tasks. A band with no room for the agents shows one line for the row.
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan that are not done. It ignores the rows of the list file. The list does not show while a row of a different list names the same plan.
-- A row of a list file can also name a plan. Write the line `plan: <path>` below that row, with 4 spaces before it. While the row is `[~]`, the band shows only the tasks `[~]` of that plan, with their agents. They replace the `now:` text and the agent of the row. While the plan has no task `[~]`, the band shows the `now:` text, so keep that line correct. The lines `now:` and `plan:` can stand in each sequence. A press on the row opens the plan. A `plan:` line at the start of a line has priority over these lines.
+- A row of a list file can also name a plan. Write the line `plan: <path>` below that row, with 4 spaces before it. While the row is `[~]` or `[!]`, the band shows the tasks of that plan below it, in the sequence of the plan. It leaves out the done tasks. A row with the arrow `›` opens its plan when USER presses it. A `plan:` line at the start of a line has priority over these lines.
 - In a plan, a row has the same form, with the same marks and with ` :: agent (model, harness)` at the end. The plan table keeps the sequence of the plan.
 - For work from an approved plan, each agent changes its rows in the plan. Only the coordinator changes a review row. If the work needs a list, reuse the planning list for that work when one exists. Keep only the heading and the `plan:` line. If the work needs no list, clear the finished planning list.
 - A row with subrows becomes `[x]` only after its last subrow is `[x]`. Only the agent that made the list makes that change.
@@ -45,7 +45,7 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 ## Claude Code
 
 - To write a list file with no content, use the Write tool. Do not use a shell command.
-- The lists stand below each other, each with its name. A list with all rows done does not show. The band has no count and no control for done rows.
+- The lists stand below each other, each with its name. A list with all rows done does not show. The first line has the control “Show completed”. It shows or hides the done rows of all lists, and the choice stays for each session and project.
 - USER hides the band with `/band`. A new list file, or a new document that is not on the screen, shows it again.
 - The band contains each row of a long list. USER scrolls it with the mouse wheel.
 - Question dialogs and permission prompts show the lists in a box above them, with at most 9 lines. A tall question dialog cuts the box top.
@@ -55,6 +55,7 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - With no band folder in the system prompt, make no list. Example: `pi --no-session`.
 - To write a list file with no content, use the `write` tool. Do not use a shell command.
 - The lists stand below each other, each with its name. A list with all rows done does not show.
+- In fullscreen mode, the first line has the control “Show completed”. In regular mode, the key `c` in the full window of `/sidecar` does the same. It shows or hides the done rows of all lists, and the choice stays for each session and project.
 - USER hides the band with `/band`. A new list file, or a new document that is not on the screen, shows it again.
 - A long band starts at its first row, with `↑ n more` and `↓ n more`. USER scrolls it with Shift+PageUp and Shift+PageDown. While the pane beside the chat shows, these keys scroll the pane. In fullscreen mode, the mouse wheel over the band also scrolls the band.
 - A question dialog shows the band above it. The band then takes at most a third of the terminal rows. In a short terminal, the dialog can take all rows. Then the band does not show, and its keys go to the dialog until the dialog closes.
