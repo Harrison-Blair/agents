@@ -216,6 +216,8 @@ export default function (pi: ExtensionAPI) {
   let tui: TuiMainScreen | TuiAltScreen | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopInput: (() => void) | undefined;
+  // The writes of the choice of "Show completed". They follow each other, so the file has the last choice.
+  let written = Promise.resolve();
   // A person sees the session: Pi draws the band.
   let isInteractive = false;
   const redraw = () => tui?.requestRender();
@@ -867,8 +869,6 @@ export default function (pi: ExtensionAPI) {
     // A request can still name a version before the document of a tab: the press opens the tab.
     band.onOpen = (doc) => inUi(openDocument({ ...doc, path: tabPathOf(band.docs.tabs, doc.path) }, false));
     band.onVersion = (path, version) => inUi(openVersion(path, version));
-    // The writes follow each other, so the file has the last choice.
-    let written = Promise.resolve();
     band.onCompleted = (isCompletedShown) => {
       written = written.then(() => keepCompleted(getAgentDir(), isCompletedShown)).catch((error) => reportText(completedNotice(messageOf(error))));
     };
@@ -969,6 +969,8 @@ export default function (pi: ExtensionAPI) {
     clearInterval(timer);
     stopInput?.();
     stopInput = undefined;
+    // The next session starts with the last choice.
+    return written;
   });
 
   // The document folder and the band folder go to the agent in a section of the system prompt. The skills `pane` and

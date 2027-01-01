@@ -207,7 +207,7 @@ export class Band {
   hasRoom: () => boolean = () => true;
   // A press in the band opens this document. index.ts brings the window on the screen.
   onOpen: (doc: Doc) => void = () => {};
-  // A press on "Show completed", or its key: index.ts keeps the choice.
+  // A press on "Show completed": index.ts keeps the choice.
   onCompleted: (isCompletedShown: boolean) => void = () => {};
   // A press on a link of the version line: the tab in view shows this version. index.ts reads its file.
   onVersion: (path: string, version: string) => void = () => {};

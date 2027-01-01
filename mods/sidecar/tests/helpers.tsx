@@ -59,6 +59,8 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     reached: () => {},
     // The reason of a refusal of a read or a write of the store, or none.
     storeDeny: undefined as string | undefined,
+    // A write of the store waits for this.
+    duringSet: async (_key: string) => {},
     // The specs of the tools that the mod registered, by name.
     tools: {} as Record<string, Record<string, unknown>>,
     // The text of the prompt.
@@ -141,8 +143,9 @@ export function standIn(on: On, files: Record<string, Entry>, { scratchpad, isPl
     const held = seen.store[e.key] ?? { value: undefined, version: 0 }
     return e.isVersioned ? held : { value: held.value }
   })
-  on('store.set', (_, e) => {
+  on('store.set', async (_, e) => {
     if (seen.storeDeny !== undefined) return { deny: seen.storeDeny }
+    await seen.duringSet(e.key)
     seen.race()
     const version = seen.store[e.key]?.version ?? 0
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }

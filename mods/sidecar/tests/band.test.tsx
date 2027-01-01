@@ -1056,8 +1056,8 @@ test('C3: emoji, ⚠️, fullwidth and CJK characters are 2 cells; ✔ and halfw
   // The text has 22 cells: 11 wide characters, or 22 narrow characters.
   for (const one of ['✅', '⚠️', 'Ａ', '漢']) {
     expect(await boxFor($, kit, one.repeat(11))).toEqual([`□ ${one.repeat(11)}  to-do`])
-    // The cut divides ⚠️ before its selector: the 1 cell that stays is the character with no color.
-    expect(await boxFor($, kit, one.repeat(12))).toEqual([one === '⚠️' ? `□ ${one.repeat(10)}⚠…  to-do` : `□ ${one.repeat(10)}…   to-do`])
+    // The cut keeps ⚠️ whole, with its selector.
+    expect(await boxFor($, kit, one.repeat(12))).toEqual([`□ ${one.repeat(10)}…   to-do`])
   }
   for (const one of ['✔', 'ｱ']) {
     expect(await boxFor($, kit, one.repeat(22))).toEqual([`□ ${one.repeat(22)}  to-do`])
@@ -1675,6 +1675,16 @@ test('T3 C20: the lines of the section that are not task lines draw as Markdown 
   expect(drawnParts.map(child => ((child as Node).type === 'Box' ? String((child as Node).props?.key) : (child as Node).type))).toEqual([
     'Markdown', 'header', 'task 0', 'task 1', 'Markdown', 'Markdown',
   ])
+  await ui.unmount()
+})
+
+test('T3 C2: a task that needs the person has its mark, its name and its status in the color of the state and bold, and the status needs-you', async ($, on) => {
+  const { ui } = await planPane($, on, '## Tasks\n- [!] T1 Ask :: builder-1 (jev-1.16)\n- [~] T2 Build :: builder-2 (jev-1.16)\n', 70)
+  await tableOf(ui, 70)
+  const texts = await ui.findAll({ type: 'Text' })
+  const props = (text: string) => texts.find(one => one.text === text)?.props
+  for (const text of ['▲', 'T1 Ask', 'needs-you']) expect(props(text)).toMatchObject({ color: 'warning', bold: true })
+  expect(props('T2 Build')?.color).toBe(undefined)
   await ui.unmount()
 })
 
@@ -2546,6 +2556,47 @@ test('Q7 R5: the box above a dialog has one line for a row with two agents, and 
   await ui.unmount()
 })
 
+test('Q7 R5: the box above a dialog leaves out a done row, also while a row below it is not done', async ($, on) => {
+  engine(on, { [`${BAND}/b.md`]: '# B\nplan: /plans/b.md\n', '/plans/b.md': '## Tasks\n- [x] Build\n  - [!] Review\n- [ ] Test\n' })
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect(await linesOf(ui)).toEqual(['B', boxLine('□ Test')])
+    await ui.unmount()
+  }
+  // The band keeps the done row above its open row.
+  const ui = await $.ui.mount(band(15, 56))
+  expect(await rowsIn(ui, 56)).toEqual(['✓ Build', '  ▲ Review', '□ Test'].map(row => taskOf(row, 56, '›')))
+  await ui.unmount()
+})
+
+test('Cut: a name that is cut keeps an emoji whole, in the band, in the line with the name of a list and in the box above a dialog', async ($, on) => {
+  const name = 'Review the change to 👩🏽‍💻 icons'
+  const { seen, clock } = engine(on, { [`${BAND}/a.md`]: `# A\n- [!] ${name}\n`, [`${BAND}/b.md`]: '# The flag of the team 🏳️‍🌈 and more\n- [ ] Row\n' })
+  await started($)
+  const has = async (columns: number, text: string) => {
+    const ui = await $.ui.mount(band(15, columns))
+    // The layout of `frameOf` has no joined emoji, so this reads the text of each line.
+    const lines = (((await ui.drawn()) as Node).children ?? []).map(textOf)
+    expect(lines.filter(line => line.includes(text)).length).toBe(1)
+    await ui.unmount()
+  }
+  await has(31, '▲ Review the change to … ')
+  await has(32, '▲ Review the change to 👩🏽‍💻… ')
+  await has(30, '├─ The flag of the team … ─')
+  await has(31, '├─ The flag of the team 🏳️‍🌈… ─')
+  const ui = await $.ui.mount(QUESTION)
+  expect((await linesOf(ui))[1]).toBe('▲ Review the change to …  needs-you')
+  await ui.unmount()
+  // The names of the lists in the box have at most 39 cells.
+  const long = `${'x'.repeat(36)}👩🏽‍💻 team`
+  for (const file of ['a', 'b']) seen.files[`${BAND}/${file}.md`] = `# ${long}\n- [ ] Row\n`
+  await clock.advance(1000)
+  const box = await $.ui.mount(QUESTION)
+  expect((await linesOf(box)).filter(line => line.startsWith('x'))).toEqual(Array(2).fill(`${'x'.repeat(36)}👩🏽‍💻…`))
+  await box.unmount()
+})
+
 test('Q7 R8: one line for each agent in the plan table: only the first has the mark, the task and the status; in a done row and in a row to do, the agent and the harness are dim in each line', async ($, on) => {
   const plan = '## Tasks\n- [x] Did :: a-one, a-two (opus-5-5, Pi)\n  - [ ] Wait :: b-one, b-two (jev-1.16, Pi)\n'
   const { ui } = await planPane($, on, plan, 70)
@@ -2763,8 +2814,6 @@ test('Q3 R3: a list that names a plan does not show while a row of a different l
   await ui.unmount()
 })
 
-const AGENTS = '# L\n- [~] One :: a-one\n- [~] Two :: a-two\n- [ ] Three :: a-three\n'
-
 test('Status: the band runs no process, and no row has the state of an agent', async ($, on) => {
   const { seen, clock } = engine(on, { [`${BAND}/l.md`]: '# L\n- [~] One :: a-one\n- [~] Two :: a-two\n' })
   await started($)
@@ -2792,18 +2841,20 @@ for (const { columns, isCompletedShown, lines } of BAND_EXAMPLE.frames) {
   })
 }
 
-test('One line: from 30 to 200 columns, with names of 5 to 80 characters, each row has one line, and each line has the width of the band', async ($, on) => {
-  const marks = ['~', '!', ' ', '-']
-  const rows = Array.from({ length: 16 }, (_, at) => `${'  '.repeat(at % 3)}- [${marks[at % 4]}] ${'n'.repeat(5 * at + 5)} :: importer-reviewer (claude-opus-5-6)`)
-  const { clock } = engine(on, { [`${BAND}/l.md`]: ['# Names', ...rows].join('\n') })
-  await started($)
-  for (const columns of SIZES) {
-    const ui = await $.ui.mount(band(15, columns))
-    const lines = await frameOf(ui, columns)
-    expect([columns, lines.length, lines.filter(line => cells(line) !== columns)]).toEqual([columns, 18, []])
-    await ui.unmount()
-  }
-})
+for (const [from, to] of [[30, 86], [87, 143], [144, 200]] as const) {
+  test(`One line: from ${from} to ${to} columns, with names of 5 to 80 characters, each row has one line, and each line has the width of the band`, async ($, on) => {
+    const marks = ['~', '!', ' ', '-']
+    const rows = Array.from({ length: 16 }, (_, at) => `${'  '.repeat(at % 3)}- [${marks[at % 4]}] ${'n'.repeat(5 * at + 5)} :: importer-reviewer (claude-opus-5-6)`)
+    engine(on, { [`${BAND}/l.md`]: ['# Names', ...rows].join('\n') })
+    await started($)
+    for (const columns of SIZES.filter(one => from <= one && one <= to)) {
+      const ui = await $.ui.mount(band(15, columns))
+      const lines = await frameOf(ui, columns)
+      expect([columns, lines.length, lines.filter(line => cells(line) !== columns)]).toEqual([columns, 18, []])
+      await ui.unmount()
+    }
+  })
+}
 
 test('Narrow sequence: the model goes first, then the status, then the agent, and none comes back at a smaller width', async ($, on) => {
   engine(on, { [`${BAND}/l.md`]: '# L\n- [~] Import limits :: importer-reviewer (gpt-6.2-sol)\n- [ ] Next :: page-owner (sonnet-5-6)\n' })
@@ -2820,21 +2871,20 @@ test('Narrow sequence: the model goes first, then the status, then the agent, an
   expect(shown).toEqual(['200 importer-reviewer in-progress gpt-6.2-sol', ' 74 importer-reviewer in-progress', ' 61 importer-reviewer', ' 48 '])
 })
 
-test('Top line: from 30 to 200 columns, with list names of 3 to 40 characters, the line has the control or its arrow, and the full width', async ($, on) => {
-  const { seen, clock } = engine(on, {})
-  await started($)
-  for (const length of [3, 9, 10, 15, 16, 17, 27, 40]) {
-    seen.files[`${BAND}/l.md`] = `# ${'N'.repeat(length)}\n- [ ] a\n`
-    await clock.advance(1000)
+// One test for each length, because the test kit stops a test after 5 seconds.
+for (const length of [3, 9, 10, 15, 16, 17, 27, 40]) {
+  test(`Top line: from 30 to 200 columns, with a list name of ${length} characters, the line has the control or its arrow, and the full width`, async ($, on) => {
+    engine(on, { [`${BAND}/l.md`]: `# ${'N'.repeat(length)}\n- [ ] a\n` })
+    await started($)
     for (const columns of SIZES) {
       const ui = await $.ui.mount(band(15, columns))
       const line = (await frameOf(ui, columns))[0] as string
       const end = columns < 34 ? ' ▸ ─╮' : ' ▸ Show completed ─╮'
-      expect([length, columns, cells(line), line.startsWith('╭─ N'), line.endsWith(end)]).toEqual([length, columns, columns, true, true])
+      expect([columns, cells(line), line.startsWith('╭─ N'), line.endsWith(end)]).toEqual([columns, columns, true, true])
       await ui.unmount()
     }
-  }
-})
+  })
+}
 
 test('Marks: each state has a different mark of one cell with no emoji form, and the columns after it start at the same place', async ($, on) => {
   const glyphs = Object.values(MARKS).map(mark => mark.glyph)

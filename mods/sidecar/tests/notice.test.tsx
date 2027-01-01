@@ -560,6 +560,30 @@ test('Keyboard: a press on "Show completed" reads the document on the screen, an
   await docked.unmount()
 })
 
+test('Keyboard: a press on "Show completed" reads the document that was on the screen at the press, also while the store is slow', async ($, on) => {
+  const { seen, clock } = engine(on, { [LIST]: '# L\n- [x] One\n- [ ] Two\n', [PLAN]: 'The plan.', [NOTES]: 'The notes.' }, true)
+  let release = () => {}
+  seen.duringSet = async key => {
+    if (key === 'show completed') await new Promise<void>(resolve => (release = resolve))
+  }
+  await $.session.start(START)
+  await show($, PLAN, 'Plan')
+  const docked = await $.ui.mount(pane(60))
+  await docked.drawn()
+  const ui = await $.ui.mount(band(15, 115))
+  const pressed = ui.press({ key: 'completed' })
+  await clock.advance(100)
+  // A new document comes on the screen before the store has the choice.
+  await show($, NOTES, 'Notes')
+  await docked.drawn()
+  release()
+  await clock.advance(100)
+  await pressed
+  expect(await tabsNow($)).toEqual(['Plan', 'Notes (in view, unread)'])
+  await ui.unmount()
+  await docked.unmount()
+})
+
 // An open by the person belongs to one document in one delivery.
 
 for (const [name, path, title, after] of [
@@ -838,7 +862,7 @@ test('Q3 R10: the band moves to its end when the line comes, and not at a later 
   const doc = { path: NOTES, title: 'Notes', unread: 1 }
   // The moves that a draw asks for. They go out after the draw.
   const movesOf = async (unread: typeof doc | undefined, props: Record<string, unknown> = {}) => {
-    await drawBand(engine.$, band(15, 83, props) as never, (() => ({ type: 'Box' })) as never, { tabs: [doc], unread, isBare: false, see: async () => {}, open: async () => {} })
+    await drawBand(engine.$, band(15, 83, props) as never, (() => ({ type: 'Box' })) as never, { tabs: [doc], unread, isBare: false, leave: async () => {}, open: async () => {} })
     return engine.moves()
   }
   const TO_END = { to: 'end', in: 'above-prompt' }
@@ -971,7 +995,7 @@ for (const [name, act, tabs] of [
 for (const [name, open] of [
   ['/sidecar', async engine => openByPerson(engine.$, false, LINE)],
   ['a press on the line', async engine => {
-    const docs = { tabs: [], unread: { ...NOTES_DOC, unread: 2 }, isBare: false, see: async () => {}, open: (doc: typeof NOTES_DOC) => openFromBand(engine.$, doc, 120) }
+    const docs = { tabs: [], unread: { ...NOTES_DOC, unread: 2 }, isBare: false, leave: async () => {}, open: (doc: typeof NOTES_DOC) => openFromBand(engine.$, doc, 120) }
     const tree = await drawBand(engine.$, band(15, 120) as never, (() => ({ type: 'Box' })) as never, docs)
     return elementsOf(tree).find(one => one.props?.key === 'new to read')?.onPress
   }],

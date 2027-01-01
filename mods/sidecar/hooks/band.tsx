@@ -78,10 +78,11 @@ export async function refreshBand($: EngineInterface) {
 async function toggleCompleted($: EngineInterface, docs: BandDocuments) {
   isCompletedShown = !isCompletedShown
   $.ui.invalidate('ui.render')
-  await $.store.set(COMPLETED, isCompletedShown).catch(error => {
+  // A slow store does not delay `leave`: the document on the screen at the press is the one that the person read.
+  const kept = $.store.set(COMPLETED, isCompletedShown).catch(error => {
     $.ui.toast(completedNotice(error instanceof Error ? error.message : String(error)), { place: 'bar', key: 'completed', timeoutMs: 10000 })
   })
-  await docs.leave()
+  await Promise.all([docs.leave(), kept])
 }
 
 // The box above a dialog, or undefined with no list, a hidden band, or a collapsed band. Claude Code draws its round

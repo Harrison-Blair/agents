@@ -286,10 +286,11 @@ export function cellsOf(text: string) {
 }
 
 // The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits. `widthOf` measures
-// a text: a harness that draws the text itself gives its own measure.
-export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf) {
+// a text: a harness that draws the text itself gives its own measure. `piecesOf` gives the pieces that the cut keeps whole:
+// the band and the box above a dialog give `graphemesOf`, so that a cut does not change an emoji.
+export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf, piecesOf: (text: string) => string[] = one => [...one]) {
   if (widthOf(text) <= width) return text
-  const chars = [...text]
+  const chars = piecesOf(text)
   let count = 0
   while (count < chars.length && widthOf(chars.slice(0, count + 1).join('') + '…') <= width) count++
   return count === 0 && widthOf('…') > width ? '' : chars.slice(0, count).join('') + '…'
@@ -319,13 +320,16 @@ function needsIn(marks: Mark[]) {
 // moves back to it.
 export function partFrom(marks: Mark[], lines: number, start: number): Part {
   const count = marks.length
-  // A body of less than 3 lines has no room for the lines of the hidden rows: it shows only the rows from `start`.
-  if (lines < 3) {
-    const first = Math.max(0, Math.min(start, count - lines))
-    return { start: first, end: Math.min(count, first + lines), up: 0, down: 0, upNeeds: 0, downNeeds: 0 }
-  }
   const part = (from: number, end: number): Part =>
     ({ start: from, end, up: from, down: count - end, upNeeds: needsIn(marks.slice(0, from)), downNeeds: needsIn(marks.slice(end)) })
+  // A body of less than 3 lines has no room for the lines of the hidden rows: it shows only the rows from `start`. But in a
+  // body of 2 lines, a hidden row below that waits for the person gives one row and the line `↓ n more`.
+  if (lines < 3) {
+    const first = Math.max(0, Math.min(start, count - lines))
+    const end = Math.min(count, first + lines)
+    if (lines === 2 && needsIn(marks.slice(end)) > 0) return { ...part(first, first + 1), up: 0, upNeeds: 0 }
+    return { start: first, end, up: 0, down: 0, upNeeds: 0, downNeeds: 0 }
+  }
   if (count <= lines) return part(0, count)
   // The last start: the last rows and the line `↑ n more` fill the body.
   const from = Math.max(0, Math.min(start, count - (lines - 1)))
@@ -652,7 +656,7 @@ export function bandLinesOf(list: BandList, { width, isCompletedShown, tabs, has
     const mark = `${indent}${row.isAgentLine ? ' ' : glyph} `
     const room = Math.max(0, name - widthOf(mark))
     put({ text: mark, style: state }, widthOf(mark))
-    put({ text: row.isAgentLine ? '' : cutTo(row.text, room, widthOf), style: { ...other, strikethrough, ...(isNeeds ? state : {}) } }, room)
+    put({ text: row.isAgentLine ? '' : cutTo(row.text, room, widthOf, graphemesOf), style: { ...other, strikethrough, ...(isNeeds ? state : {}) } }, room)
     const columns: [Cell, number][] = [
       [{ text: row.isAgentLine ? '' : status, style: state }, sizes.status],
       [{ text: row.agent, style: other }, sizes.agent],
@@ -686,7 +690,7 @@ export function bandTitleOf(name: string, columns: number, isFirst: boolean, isC
   const taken = control === undefined ? 0 : widthOf(control) + 2
   return [
     { kind: 'frame', key: 'corner', text: isFirst ? '╭─ ' : '├─ ' },
-    { kind: 'name', label: cutTo(name, Math.max(1, columns - 7 - taken), widthOf) },
+    { kind: 'name', label: cutTo(name, Math.max(1, columns - 7 - taken), widthOf, graphemesOf) },
     { kind: 'frame', key: 'fill start', text: ' ' },
     { kind: 'fill' },
     ...(control === undefined ? [] : [{ kind: 'frame' as const, key: 'control start', text: ' ' }, { kind: 'control' as const, label: control }, { kind: 'frame' as const, key: 'control end', text: ' ' }]),
@@ -695,14 +699,14 @@ export function bandTitleOf(name: string, columns: number, isFirst: boolean, isC
 }
 
 // The box above a dialog: the name of the first list for the first line, and at most 9 lines of at most 39 cells. The name of
-// each other list has its own line. The box has the rows of the first level that are not finished, with their name and their
-// status. No press works there, so a row has no arrow.
+// each other list has its own line. The box has the rows of the first level that are not done, with their name and their
+// status. A done row does not show, also while a row below it is not done. No press works there, so a row has no arrow.
 export function bandDialogOf(lists: BandList[]) {
   const lines = lists.flatMap((list, at): BandLine[] => {
     const first = list.rows[0]?.level ?? 0
-    const rows = list.rows.filter(row => row.level <= first).map(row => ({ ...row, agent: '', model: '' }))
+    const rows = list.rows.filter(row => row.level <= first && row.mark !== 'done').map(row => ({ ...row, agent: '', model: '' }))
     return [
-      ...(at > 0 ? [{ cells: [{ text: cutTo(list.name, LINE_CELLS), style: { bold: true } }] }] : []),
+      ...(at > 0 ? [{ cells: [{ text: cutTo(list.name, LINE_CELLS, cellsOf, graphemesOf), style: { bold: true } }] }] : []),
       ...bandLinesOf({ ...list, rows }, { width: LINE_CELLS, isCompletedShown: false, tabs: [], hasMouse: false }),
     ]
   })
@@ -710,7 +714,7 @@ export function bandDialogOf(lists: BandList[]) {
   const body: { cells: Cell[] }[] = lines.length <= DIALOG_LINES
     ? lines
     : [...lines.slice(0, DIALOG_LINES - 1), { cells: [{ text: moreOf('↓', hidden.length, needsIn(hidden)), style: { dimColor: true } }] }]
-  return { name: cutTo(lists[0]?.name ?? '', LINE_CELLS), body }
+  return { name: cutTo(lists[0]?.name ?? '', LINE_CELLS, cellsOf, graphemesOf), body }
 }
 
 // The color of an unread document: a token of the theme of Claude Code. Pi has no such token, so it gets the hex color of

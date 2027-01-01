@@ -824,7 +824,11 @@ test("redesign R11, R8: a press on a request that still names round 1 has the ar
   await band.call("sidecar_show", { path: "/d/r2.md", title: "Plan: Q1", replaces: "/d/r1.md" });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
   for (const isGone of [false, true]) {
-    if (isGone) delete piFiles["/d/r1.md"];
+    if (isGone) {
+      delete piFiles["/d/r1.md"];
+      // The read of the next second finds no file.
+      await band.tick();
+    }
     await band.call("sidecar_tabs", { action: "view", path: NOTES_DOC });
     assert.match(band.lines()[1]!, /Q1 Pitch.* › │$/);
     clickBand(band, "Q1 Pitch");
@@ -3511,6 +3515,15 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   assert.deepEqual(lines.slice(at + 1, at + 7).map(cellsIn), expected);
 });
 
+test("a task that needs the person has its mark, its name and its status in the color of the state in the plan table", async () => {
+  piFiles = { "/d/n.md": "## Tasks\n- [!] Ask :: agent (jev-1.16, Pi)\n" };
+  const plan = await windowed({ columns: 108, theme: marked });
+  await plan.call("sidecar_show", { path: "/d/n.md", title: "Plan: N" });
+  const line = plan.lines().find((one) => one.includes("Ask"))!;
+  for (const text of ["▲", "Ask", "needs-you"]) assert.ok(line.includes(`<warning><b>${text}</></>`), line);
+  assert.ok(line.includes("<dim>agent</>"), line);
+});
+
 test("Q6 R7: with the installed Pi, the model colors draw in a terminal with truecolor and with 256 colors, in the full window and in the pane beside the chat", { skip: installed ? false : "no installed Pi" }, async () => {
   const url = (name: string) => pathToFileURL(join(packages, name, "dist", "index.js")).href;
   const real = registerHooks({
@@ -3710,6 +3723,15 @@ test("Show completed: a press shows the finished rows of each list and a second 
   assert.deepEqual(names(await start({ files, fullscreen: true, columns: 60, keepsChoice: true })), closed);
 });
 
+test("Show completed: the end of a session waits for the write of the choice, so the next session starts with it", async () => {
+  const files = { "a.md": FINISHED };
+  const band = await start({ files, fullscreen: true, columns: 60 });
+  band.press("▸ Show completed");
+  await band.stop("reload");
+  const next = await start({ files, fullscreen: true, columns: 60, keepsChoice: true });
+  assert.match(next.lines()[1]!, /✓ One +done/);
+});
+
 test("Show completed: with a file of the choice that cannot be read, the band shows with the finished rows hidden; a press works, and a notice says that the choice is not kept", async () => {
   // A folder in the place of the file: no read and no write works, on each system.
   rmSync(COMPLETED, { force: true });
@@ -3745,6 +3767,62 @@ test("arrow: a row has the arrow while a press opens its plan, in each state; a 
   rmSync(plan);
   await band.tick();
   assert.deepEqual(arrows(), Array(5).fill(false));
+});
+
+test("a click on a done row that shows opens its plan", async () => {
+  const plan = join(AGENT, "done-plan.md");
+  writeFileSync(plan, "# Plan\n");
+  const band = await start({ files: { "a.md": `# A\n- [x] Built\n    plan: ${plan}\n- [ ] Open\n` }, fullscreen: true, columns: 120 });
+  band.press("▸ Show completed");
+  assert.match(band.lines()[1]!, /✓ Built.* › │$/);
+  clickBand(band, "Built");
+  await settled();
+  assert.equal(band.kept()?.shown, plan);
+});
+
+test("four requests with the same mark and the same wait have four rows, and a click on each opens its own plan", async () => {
+  const names = ["One", "Two", "Three", "Four"];
+  const planOf = (name: string) => join(AGENT, `wait-${name}.md`);
+  for (const name of names) writeFileSync(planOf(name), "# Plan\n");
+  const rows = names.map((name) => `- [ ] ${name}\n    now: Waits\n    plan: ${planOf(name)}\n`).join("");
+  const band = await start({ files: { "a.md": `# A\n${rows}` }, fullscreen: true, columns: 120 });
+  assert.deepEqual(band.lines().slice(1, -1), names.map((name) => taskOf(`□ ${name}`, 120, "›")));
+  for (const name of names) {
+    clickBand(band, `□ ${name}`);
+    await settled();
+    assert.equal(band.kept()?.shown, planOf(name));
+  }
+});
+
+test("a task with two agents has one line for each agent while the agent column shows, else one line", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] Doing :: importer-reviewer, importer-b (jev-1.16, Pi)\n" }, columns: 49 });
+  assert.deepEqual([49, 48].map((columns) => band.redraw(columns).slice(1, -1)), [
+    [columnsAt("● Doing", 49, ["importer-reviewer"]), columnsAt("", 49, ["importer-b       "])],
+    [columnsAt("● Doing", 48, [])],
+  ]);
+});
+
+test("a question with a band of 2 body lines: a hidden row that needs the person gives one row and the line for the hidden rows", async () => {
+  const drawn = async (third: string) => {
+    const band = await start({ files: { "a.md": `# A\n- [~] A\n- [ ] B\n- [${third}] C\n` }, columns: 60, rows: 20 });
+    band.dialog();
+    return band.lines().slice(1, -1);
+  };
+  assert.deepEqual(await drawn("!"), [taskOf("● A", 60), sideOf("↓ 2 more, 1 needs-you", 60)]);
+  assert.deepEqual(await drawn(" "), [taskOf("● A", 60), taskOf("□ B", 60)]);
+});
+
+test("a name that is cut keeps an emoji whole, in a row and in the line with the name of a list", async () => {
+  const emojis = ["👩🏽‍💻", "🏳️‍🌈"];
+  const files = { "a.md": `# A\n- [!] Review the change to ${emojis[0]} icons\n`, "b.md": `# The flag of the team ${emojis[1]} and more\n- [ ] Row\n` };
+  const band = await start({ files, columns: 60 });
+  const whole = new Set<string>();
+  for (let columns = 28; columns <= 48; columns++) {
+    const text = band.redraw(columns).join("\n");
+    for (const emoji of emojis) if (text.includes(emoji)) whole.add(emoji);
+    assert.doesNotMatch(emojis.reduce((left, emoji) => left.replaceAll(emoji, ""), text), /[👩🏽💻🏳🌈\u200D\uFE0F]/u, `${columns}`);
+  }
+  assert.equal(whole.size, 2);
 });
 
 test("a press on a row of a list that names one plan opens that plan", async () => {

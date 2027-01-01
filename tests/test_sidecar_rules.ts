@@ -172,6 +172,21 @@ test("The lines for the hidden rows count the rows among them that need the pers
   assert.deepEqual(list.moreTexts(list.partFrom(["open", "open", "open", "open"], 3, 0)), { up: "", down: "↓ 2 more" });
 });
 
+test("A body of 2 lines shows one row and the line for the hidden rows while a hidden row below needs the person, else 2 rows", () => {
+  const drawn = (marks: list.Mark[], lines: number, start: number) => {
+    const part = list.partFrom(marks, lines, start);
+    return [part.start, part.end, list.moreTexts(part)];
+  };
+  const none = { up: "", down: "" };
+  const marks: list.Mark[] = ["doing", "open", "needs", "open"];
+  assert.deepEqual(drawn(marks, 2, 0), [0, 1, { up: "", down: "↓ 3 more, 1 needs-you" }]);
+  assert.deepEqual(drawn(marks, 2, 1), [1, 3, none]);
+  assert.deepEqual(drawn(marks, 2, 2), [2, 4, none]);
+  assert.deepEqual(drawn(["needs", "open", "open"], 2, 1), [1, 3, none]);
+  assert.deepEqual(drawn(["doing", "open", "open"], 2, 0), [0, 2, none]);
+  assert.deepEqual(drawn(marks, 1, 0), [0, 1, none]);
+});
+
 // The state of the tabs.
 
 const doc = (name: string) => ({ path: `/d/${name}.md`, title: name });
