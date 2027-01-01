@@ -6,7 +6,7 @@ import { placeIn, replacesError, showCallError, showFileError, SIDECAR_COMMAND, 
 import type { Input } from './replies'
 import { band, drawn, keys, moveView, PANE, readDismissed, readDocs, screen, SEARCH, tops, updateOpen } from './state'
 import {
-  dismiss, finishTabs, followSeat, isPaneShown, keepDismissed, openByPerson, openDocked, openFromBand, openTab, paneEntryOf, pick, readInView, readTabs, rereadAfter,
+  dismiss, finishTabs, followSeat, isPaneShown, keepDismissed, leaveBand, openByPerson, openDocked, openFromBand, openTab, paneEntryOf, pick, readInView, readTabs, rereadAfter,
   restore, see, unreadDocument,
 } from './actions'
 import { key, placeNow } from './focus'
@@ -204,6 +204,6 @@ export const register: Register = on => {
     const tabs = await readDocs($).catch(() => [])
     band.hasNotice = unread !== undefined
     const open = (doc: { path: string; title: string }) => openFromBand($, doc, e.viewport?.columns ?? e.props.bodyColumns)
-    return drawBand($, e, next, { tabs, unread, isBare: band.isBare, see: () => see($), open })
+    return drawBand($, e, next, { tabs, unread, isBare: band.isBare, leave: () => leaveBand($), open })
   })
 }

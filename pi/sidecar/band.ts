@@ -193,12 +193,10 @@ export class Band {
   life = new Life();
   // The documents of the tool `sidecar_show`: the tabs of the window.
   readonly docs = new Docs(this.life);
-  // The state of each agent by its name (`agentStatesOf`).
-  states: Record<string, string> = {};
+  // The choice of "Show completed", for all lists. index.ts reads it at the start of a session and keeps it.
+  isCompletedShown = false;
   // While the band is hidden (/band), the paths of the lists at the last read, else null.
   hidden: string[] | null = null;
-  // The keys of the shared lines whose names show.
-  private opened: string[] = [];
   // The first line of the lists in view, after a scroll by the person.
   private start = 0;
   // The full window of /sidecar is open: the band above the prompt draws nothing.
@@ -209,6 +207,8 @@ export class Band {
   hasRoom: () => boolean = () => true;
   // A press in the band opens this document. index.ts brings the window on the screen.
   onOpen: (doc: Doc) => void = () => {};
+  // A press on "Show completed": index.ts keeps the choice.
+  onCompleted: (isCompletedShown: boolean) => void = () => {};
   // A press on a link of the version line: the tab in view shows this version. index.ts reads its file.
   onVersion: (path: string, version: string) => void = () => {};
   // The person or a call put the list of the documents ("+") in view.
@@ -328,8 +328,8 @@ export class Band {
 
   // The lines of the band, at most `width` columns wide and at most `rows` rows: a frame with the lists, one below the
   // other, and the line "New to read" as the last line. The lists scroll, and that line stays. With no list, or with no
-  // row for one, that line has no frame. While the full window is open, the band draws nothing. `hasMouse`: a press can
-  // open the names of a shared line.
+  // row for one, that line has no frame. While the full window is open, the band draws nothing. Without a mouse
+  // (`hasMouse` false), no press works: the rows have no arrow, and the top line has no control.
   lines(width: number, rows: number, style: Style, hasMouse = true) {
     this.targets.band = [];
     this.lineCount = 0;
@@ -349,12 +349,12 @@ export class Band {
     this.lineCount = all.length;
     this.bodyLines = body;
     const more = moreTexts(part);
-    const out = [this.titleOf(this.lists[0]!.name, width, true, style)];
+    const out = [this.topLine(this.lists[0]!.name, width, style, hasMouse)];
     const side = (content: Piece[]) => paintOf(sideOf(content, width, style));
-    if (more.up !== "") out.push(side([[more.up, style.dim]]));
+    if (more.up !== "") out.push(side([[cutTo(more.up, inner, style.widthOf), style.dim]]));
     for (const { title, pieces, press } of all.slice(part.start, part.end)) {
-      if (press) this.targets.band.push({ y: out.length, from: 2, to: width - 2, press: () => this.pressLine(press) });
-      out.push(title === undefined ? side(pieces) : this.titleOf(title, width, false, style));
+      if (press) this.targets.band.push({ y: out.length, from: 2, to: width - 2, press: () => this.onOpen(press) });
+      out.push(title === undefined ? side(pieces) : paintOf(fit(titlePieces(title, width, false, undefined, style), width, style.widthOf)));
     }
     if (more.down !== "") out.push(side([[cutTo(more.down, inner, style.widthOf), style.dim]]));
     if (doc) out.push(side(this.noticeOf(doc, inner, out.length, 2, style)));
@@ -366,7 +366,7 @@ export class Band {
   private listLines(inner: number, style: Style, hasMouse: boolean) {
     return this.lists.flatMap((list, at): { title?: string; pieces: Piece[]; mark?: Mark; press?: BandPress }[] => [
       ...(at > 0 ? [{ title: list.name, pieces: [] }] : []),
-      ...bandLinesOf(list, { width: inner, states: this.states, opened: this.opened, hasMouse, widthOf: style.widthOf })
+      ...bandLinesOf(list, { width: inner, isCompletedShown: this.isCompletedShown, tabs: this.docs.tabs, hasMouse, widthOf: style.widthOf })
         .map(({ cells, mark, press }) => ({ pieces: cells.map((cell): Piece => [cell.text, paintIn(cell, style)]), mark, press })),
     ]);
   }
@@ -377,12 +377,16 @@ export class Band {
     return Math.min(rows, this.listLines(width - 4, style, hasMouse).length + 2);
   }
 
-  // The line with the name of a list (`bandTitleOf`).
-  private titleOf(name: string, width: number, isFirst: boolean, style: Style) {
-    const cells = bandTitleOf(name, width, isFirst, style.widthOf);
-    const textIn = (cell: (typeof cells)[number]) => (cell.kind === "name" ? cell.label : cell.kind === "frame" ? cell.text : "");
-    const room = Math.max(0, width - cells.reduce((sum, cell) => sum + style.widthOf(textIn(cell)), 0));
-    return paintOf(fit(cells.map((cell): Piece => (cell.kind === "fill" ? ["─".repeat(room), style.frame] : [textIn(cell), cell.kind === "name" ? style.bold : style.frame])), width, style.widthOf));
+  // The top line of the band: the name of the first list, and the control "Show completed" with its press target.
+  private topLine(name: string, width: number, style: Style, hasMouse: boolean) {
+    const pieces = titlePieces(name, width, true, hasMouse ? this.isCompletedShown : undefined, style, () => this.toggleCompleted());
+    return this.targetLine(pieces, 0, width, style, "band");
+  }
+
+  // The finished rows of all lists show or hide.
+  toggleCompleted() {
+    this.isCompletedShown = !this.isCompletedShown;
+    this.onCompleted(this.isCompletedShown);
   }
 
   // The line "New to read" for `doc`, `width` columns from the column `x` of the line `y`: a press opens the document. A
@@ -392,12 +396,6 @@ export class Band {
     this.targets.band.push({ y, from: x, to: x + width, press: () => { if (this.docs.has(path)) this.onOpen({ path, title }); } });
     const line = newToReadLine(this.docs.tabs, doc, width, style.widthOf);
     return [[line.text, unreadIn(style)], [line.command, style.dim]];
-  }
-
-  // A press on a line of a list: the plan of the row opens, or the names of a shared line show or hide.
-  private pressLine(press: BandPress) {
-    if (press.kind === "plan") this.onOpen({ path: press.path, title: press.title });
-    else this.opened = this.opened.includes(press.key) ? this.opened.filter((one) => one !== press.key) : [...this.opened, press.key];
   }
 
   // The list of the documents ("+") is in view: the person or a call put it in view, or the window has no document left.
@@ -590,13 +588,13 @@ export class Band {
     return [...lines, ...versions];
   }
 
-  // The line `y` of the window from its pieces. Each piece with work that the cut keeps is a press target.
-  private targetLine(pieces: Piece[], y: number, width: number, style: Style) {
+  // The line `y` of a surface from its pieces. Each piece with work that the cut keeps is a press target.
+  private targetLine(pieces: Piece[], y: number, width: number, style: Style, where: Where = "window") {
     const kept = fit(pieces, width, style.widthOf);
     let x = 0;
     for (const [text, , work] of kept) {
       const to = x + style.widthOf(text);
-      if (work) this.targets.window.push({ y, from: x, to, press: work });
+      if (work) this.targets[where].push({ y, from: x, to, press: work });
       x = to;
     }
     return paintOf(kept);
@@ -605,6 +603,18 @@ export class Band {
 
 // The style of the title of an unread document.
 const unreadIn = (style: Pick<Style, "bold" | "color">) => (text: string) => style.color(UNREAD_COLOR.pi, style.bold(text));
+
+// The pieces of the line with the name of a list (`bandTitleOf`). `onControl` is the work of a press on the control.
+function titlePieces(name: string, width: number, isFirst: boolean, isCompletedShown: boolean | undefined, style: Style, onControl?: () => void) {
+  const cells = bandTitleOf(name, width, isFirst, isCompletedShown, style.widthOf);
+  const textIn = (cell: (typeof cells)[number]) => (cell.kind === "fill" ? "" : cell.kind === "frame" ? cell.text : cell.label);
+  const room = Math.max(0, width - cells.reduce((sum, cell) => sum + style.widthOf(textIn(cell)), 0));
+  return cells.map((cell): Piece => {
+    if (cell.kind === "fill") return ["─".repeat(room), style.frame];
+    if (cell.kind === "control") return [cell.label, style.dim, onControl];
+    return [textIn(cell), cell.kind === "name" ? style.bold : style.frame];
+  });
+}
 
 // A line of the band between the side borders, `width` columns. The content is cut and padded with the measure of Pi, so the
 // right border stays in its column.

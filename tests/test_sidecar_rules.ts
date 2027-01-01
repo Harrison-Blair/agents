@@ -5,9 +5,9 @@ import { test } from "node:test";
 import * as helpers from "../mods/sidecar/hooks/helpers.ts";
 import type { ReadTab } from "../mods/sidecar/hooks/helpers.ts";
 import * as list from "../mods/sidecar/hooks/list.ts";
-import type { BandList, BandPress, TabCell } from "../mods/sidecar/hooks/list.ts";
+import type { BandList, TabCell } from "../mods/sidecar/hooks/list.ts";
 import * as replies from "../mods/sidecar/hooks/replies.ts";
-import { READ_CASES } from "../mods/sidecar/tests/cases.ts";
+import { BAND_EXAMPLE, READ_CASES } from "../mods/sidecar/tests/cases.ts";
 
 // The band.
 
@@ -22,229 +22,181 @@ const read = (files: Record<string, string | undefined>) =>
   );
 
 type Options = Partial<Parameters<typeof list.bandLinesOf>[1]>;
-const linesOf = (one: BandList, options: Options = {}) => list.bandLinesOf(one, { width: 84, states: {}, ...options });
+const linesOf = (one: BandList, options: Options = {}) => list.bandLinesOf(one, { width: 84, isCompletedShown: false, tabs: [], ...options });
 const textOf = (line: { cells: { text: string }[] }) => line.cells.map((cell) => cell.text).join("");
 // The lines as text with no spaces at the end.
 const drawn = (one: BandList, options: Options = {}) => linesOf(one, options).map((line) => textOf(line).trimEnd());
-
-const request = (mark: string, name: string, now: string, agent: string) => {
-  const id = name.split(" ")[0];
-  return `- [${mark}] ${name} :: ${agent} (opus-5-6, claude)\n    now: ${now}\n    plan: /plans/${id}.md\n`;
+// The line with the name of a list, as text.
+const titleOf = (...args: Parameters<typeof list.bandTitleOf>) => {
+  const cells = list.bandTitleOf(...args).map((cell) => (cell.kind === "fill" ? undefined : cell.kind === "frame" ? cell.text : cell.label));
+  const free = args[1] - list.cellsOf(cells.join(""));
+  return cells.map((text) => text ?? "─".repeat(free)).join("");
 };
-// The press that opens the plan of the request `name`.
-const plan = (name: string) => ({ kind: "plan", path: `/plans/${name.split(" ")[0]}.md`, title: `Plan: ${name}` });
-const Q2_PLAN = [
-  "# Plan", "", "## Tasks", "",
-  "- [x] The base is there :: q2-old (Opus 5.6, claude)",
-  "- [~] The photos display as today :: q2-server (Opus 5.6, claude)",
-  "- [~] The calendar page opens as today :: q2-page (Opus 5.6, claude)",
-  "- [ ] Banner is gone :: q2-base (Opus 5.6, claude)",
-].join("\n");
-const REQUESTS = [
-  "# Dispatch\n",
-  "- [x] Q1 Old work :: q1 (opus-5-6, claude)\n    plan: /plans/Q1.md\n",
-  request("~", "Q2 Repair the gallery", "Builds", "q2-worker"),
-  request(" ", "Q3 Calendar page", "wait for the merge of Q2", "q3-page"),
-  request(" ", "Q4 Shop cart", "wait for the merge of Q2", "q4-cart"),
-  request(" ", "Q5 Drag-to-sort", "wait for the merge of Q2", "q5-sort"),
-  request(" ", "Q6 Blog", "wait for the merge of Q2", "q6-blog"),
-  request("!", "Q7 My delivery prices", "Sign in to PrintCo to start the order", "q7-prices"),
-].join("");
-const STATES = { "q2-server": "working", "q2-page": "idle", "q4-cart": "blocked" };
-const requests = async () => (await read({ "0-dispatch.md": REQUESTS, "/plans/Q2.md": Q2_PLAN })).lists[0] as BandList;
 
-test("R1 to R3: the band of the plan: what the person must do, the running tasks with their agents, and one line for a shared wait", async () => {
-  assert.deepEqual(drawn(await requests(), { states: STATES }), [
-    "▲ Q7 My delivery prices  Sign in to PrintCo to start the order               you",
-    "● Q2 Repair the gallery  The photos display as today              q2-server  working",
-    "                         The calendar page opens as today         q2-page    idle",
-    "○ Q3 Q4 Q5 Q6            wait for the merge of Q2                            ▸ names",
-  ]);
-});
+const request = (mark: string, id: string, name = "Name") => `- [${mark}] ${id} ${name} :: ${id.toLowerCase()}-owner (opus-5-6, claude)\n    plan: /plans/${id}.md\n`;
+const TASKS = "## Tasks\n- [x] Read\n- [ ] Write :: w-one (gpt-6.2-sol)\n- [~] Draw\n- [-] Wait\n- [!] Ask\n";
 
-test("R1: a row keeps its first line now:, and a row in the old form shows complete", async () => {
-  const { lists } = await read({
-    "a.md": "- [~] Q3 Page favorites: approved, waits for the merge of Q2 and for the sign-in of the person :: q3-page (opus, claude)\n- [!] Q7 Limits\n    > words\n    now: Sign in \n    now: other\n",
+for (const { columns, isCompletedShown, lines } of BAND_EXAMPLE.frames) {
+  test(`Scene 1: the lines of the example list at ${columns} columns${isCompletedShown ? ", with the finished rows" : ""}`, async () => {
+    const plans = Object.fromEntries(Object.entries(BAND_EXAMPLE.plans).map(([name, text]) => [`/plans/${name}`, text]));
+    const one = (await read({ "0-requests.md": BAND_EXAMPLE.list, ...plans })).lists[0]!;
+    const rows = linesOf(one, { width: columns - 4, isCompletedShown }).map((line) => `│ ${textOf(line)} │`);
+    assert.deepEqual([titleOf(one.name, columns, true, isCompletedShown), ...rows], lines.slice(0, -1));
   });
-  assert.equal(lists[0]!.rows[0]!.now, "Sign in");
-  assert.deepEqual(drawn(lists[0]!, { width: 72 }), [
-    "▲ Q7 Limits  Sign in                                                 you",
-    "● Q3 Page favorites: approved, waits for the merge of Q2    q3-page",
-    "  and for the sign-in of the person",
+}
+
+test("The rows keep the order of the file, and each task of a plan shows in the order of the plan, only below a row in progress or a row that needs the person", async () => {
+  const text = ["-", " ", "~", "!", "x"].map((mark, at) => request(mark, `Q${at}`)).join("") + "- [ ] Q9 Last\n";
+  const plans = Object.fromEntries([0, 1, 2, 3, 4].map((at) => [`/plans/Q${at}.md`, TASKS]));
+  const one = (await read({ "a.md": text, ...plans })).lists[0]!;
+  const names = (options: Options) => drawn(one, options).map((line) => line.slice(0, 12).trimEnd());
+  const tasks = ["  □ Write", "  ● Draw", "  – Wait", "  ▲ Ask"];
+  assert.deepEqual(names({}), ["– Q0 Name", "□ Q1 Name", "● Q2 Name", ...tasks, "▲ Q3 Name", ...tasks, "□ Q9 Last"]);
+  assert.deepEqual(names({ isCompletedShown: true }), [
+    "– Q0 Name", "□ Q1 Name", "● Q2 Name", "  ✓ Read", ...tasks, "▲ Q3 Name", "  ✓ Read", ...tasks, "✓ Q4 Name", "□ Q9 Last",
   ]);
 });
 
-test("R2: the order is needs, in progress, to do, on hold; two waits, running rows and rows with no line now: do not share", async () => {
-  const text = [
-    "- [-] H1 Later\n    now: paused", "- [ ] A1 One\n    now: wait for X", "- [ ] B1 Two\n    now: wait for Y", "- [ ] A2 Three\n    now: wait for X",
-    "- [~] R1 Run\n    now: Builds", "- [~] R2 Run\n    now: Builds", "- [-] H2 Later\n    now: paused", "- [!] N1 Ask\n    now: Decide", "- [!] N2 Ask\n    now: Decide",
-    "- [ ] Build", "- [ ] Review",
-  ].join("\n");
-  assert.deepEqual(drawn((await read({ "a.md": text })).lists[0]!), [
-    "▲ N1 N2   Decide" + " ".repeat(61) + "▸ names",
-    "● R1 Run  Builds",
-    "● R2 Run  Builds",
-    "○ A1 A2   wait for X" + " ".repeat(57) + "▸ names",
-    "○ B1 Two  wait for Y",
-    "○ Build",
-    "○ Review",
-    "– H1 H2   paused" + " ".repeat(61) + "▸ names",
-  ]);
+test("A done row shows while a deeper row below it is open, and a list in which each row is done does not show", async () => {
+  const { lists } = await read({ "a.md": "- [x] One\n  - [x] Two\n  - [ ] Three\n- [x] Four\n", "b.md": "- [x] All done\n" });
+  assert.deepEqual(lists.map((one) => one.name), ["a"]);
+  assert.deepEqual(drawn(lists[0]!, { width: 30 }), ["✓ One", "  □ Three"]);
 });
 
-test("R2, R11: a press opens the names of a shared line, and each name opens its own plan, also after a change of the order", async () => {
-  const one = await requests();
-  const shared = linesOf(one).at(-1)!.press as BandPress & { kind: "names" };
-  assert.equal(shared.kind, "names");
-  const open = linesOf(one, { opened: [shared.key], states: STATES });
-  assert.deepEqual(open.slice(3).map(textOf).map((line) => line.trimEnd()), [
-    "○ Q3 Q4 Q5 Q6            wait for the merge of Q2                            ▾ less",
-    "  Q3 Calendar page                                                q3-page",
-    "  Q4 Shop cart                                                    q4-cart    blocked",
-    "  Q5 Drag-to-sort                                                 q5-sort",
-    "  Q6 Blog                                                         q6-blog",
+test("A line now: changes nothing: the band shows the name, the status, the agent and the model", async () => {
+  const one = (await read({ "a.md": "- [~] Q1 Name :: q1-owner (opus-5-6, claude)\n    now: Builds\n    > words\n- [ ] Q2 Other\n    now: wait\n- [ ] Q3 Third\n    now: wait\n" })).lists[0]!;
+  assert.deepEqual(drawn(one, { width: 60 }), [
+    "● Q1 Name                  in-progress  q1-owner  opus-5-6",
+    "□ Q2 Other                 to-do",
+    "□ Q3 Third                 to-do",
   ]);
-  assert.deepEqual(open.map((line) => line.press), [
-    plan("Q7 My delivery prices"), plan("Q2 Repair the gallery"), plan("Q2 Repair the gallery"), shared,
-    ...["Q3 Calendar page", "Q4 Shop cart", "Q5 Drag-to-sort", "Q6 Blog"].map(plan),
-  ]);
-  // Q3 now needs the person: its line opens the plan of Q3, and the key of the shared line is the same.
-  const changed = (await read({ "0-dispatch.md": REQUESTS.replace("- [ ] Q3", "- [!] Q3") })).lists[0]!;
-  const lines = linesOf(changed);
-  assert.deepEqual(lines.find((line) => textOf(line).includes("Q3 Calendar"))?.press, plan("Q3 Calendar page"));
-  assert.deepEqual(lines.at(-1)!.press, shared);
-  // A row with no plan does nothing.
-  assert.equal(linesOf((await read({ "a.md": "- [~] Build" })).lists[0]!)[0]!.press, undefined);
-});
-
-test("Without a mouse, a shared line has the full names and no press", async () => {
-  const lines = linesOf(await requests(), { hasMouse: false }).slice(3);
-  assert.deepEqual(lines.map((line) => textOf(line).trimEnd()), [
-    "○ Q3 Calendar page, Q4 Shop cart, Q5 Drag-to-sort, Q6 Blog",
-    "                         wait for the merge of Q2",
-  ]);
-  assert.deepEqual(lines.map((line) => line.press), [undefined, undefined]);
-});
-
-test("R3: a request with no running task shows its text and its owner; an ordinary list and a list of one plan show their open tasks", async () => {
-  const own = (await read({ "a.md": REQUESTS, "/plans/Q2.md": "## Tasks\n- [ ] Banner is gone :: q2-base" })).lists[0]!;
-  assert.equal(drawn(own)[1], "● Q2 Repair the gallery  Builds                                   q2-worker");
-  assert.equal(drawn((await read({ "a.md": REQUESTS })).lists[0]!)[1], "● Q2 Repair the gallery  Builds                                   q2-worker");
-  const { lists } = await read({
-    "a.md": "# Work\n- [x] Done\n- [~] Build :: ann, ben\n  - [ ] Test\n  - [x] Read\n- [ ] Ship",
-    "b.md": "# Whole\nplan: /plans/Q2.md", "/plans/Q2.md": Q2_PLAN, "c.md": "- [x] All done",
-  });
-  assert.deepEqual(lists.map((one) => one.name), ["Work", "Whole"]);
-  assert.deepEqual(drawn(lists[0]!, { width: 40, states: { ben: "working" } }), [
-    "● Build                     ann",
-    "                            ben  working",
-    "  ○ Test",
-    "○ Ship",
-  ]);
-  assert.deepEqual(lists[1]!.rows.map((row) => row.text), ["The photos display as today", "The calendar page opens as today", "Banner is gone"]);
 });
 
 test("R4: a list whose plan a row of another list names does not show, also when that row is done", async () => {
-  const files = { "0.md": REQUESTS, "Q1.md": "# Q1\nplan: /plans/Q1.md", "Q2.md": "# Q2\nplan: /plans/Q2.md", "Q9.md": "# Q9\nplan: /plans/Q9.md" };
-  const plans = { "/plans/Q1.md": Q2_PLAN, "/plans/Q2.md": Q2_PLAN, "/plans/Q9.md": Q2_PLAN };
-  assert.deepEqual((await read({ ...files, ...plans })).lists.map((one) => one.name), ["Dispatch", "Q9"]);
+  const files = { "0.md": `# Requests\n${request("x", "Q1")}${request("~", "Q2")}`, "Q1.md": "# Q1\nplan: /plans/Q1.md", "Q2.md": "# Q2\nplan: /plans/Q2.md", "Q9.md": "# Q9\nplan: /plans/Q9.md" };
+  const plans = { "/plans/Q1.md": TASKS, "/plans/Q2.md": TASKS, "/plans/Q9.md": TASKS };
+  assert.deepEqual((await read({ ...files, ...plans })).lists.map((one) => one.name), ["Requests", "Q9"]);
 });
 
-test("R4: the old files of a front desk give one row for each request that is not done", async () => {
-  const old = (id: string, text: string) => `- [~] ${id} ${text} :: ${id.toLowerCase()}-agent (opus-5-6, claude)\n    > the words of the person\n    plan: /plans/${id}.md\n`;
-  const { lists } = await read({
-    "0-dispatch.md": `# Dispatch\n\n- [x] Q1 Name :: q1 (opus-5-6, claude)\n${old("Q2", "Runtime: building the base")}${old("Q3", "Chat: approved, waits for the merge of Q2")}`,
-    "Q2.md": "# Q2 Runtime\nplan: /plans/Q2.md", "Q3.md": "# Q3 Chat\nplan: /plans/Q3.md",
-    "/plans/Q2.md": "## Tasks\n- [ ] T1 Build", "/plans/Q3.md": "## Tasks\n- [ ] T1 Build",
-  });
-  assert.equal(lists.length, 1);
-  assert.deepEqual(drawn(lists[0]!, { width: 72 }), [
-    "● Q2 Runtime: building the base                                 q2-agent",
-    "● Q3 Chat: approved, waits for the merge of Q2                  q3-agent",
-  ]);
-});
-
-test("R4: the band has no model, harness or fraction", async () => {
-  const text = drawn(await requests(), { states: STATES }).join("\n");
-  assert.doesNotMatch(text, /opus|claude|\d\/\d/i);
-});
-
-test("The band: each line fills its width, a long text wraps and is complete, and in a narrow band the text is below the name", async () => {
-  const one = await requests();
-  for (const width of [12, 20, 39, 60, 71, 72, 84, 120]) {
-    for (const line of linesOf(one, { width, states: STATES })) assert.equal(list.cellsOf(textOf(line)), width);
+test("Each row has one line of the full width at each width, with names of 5 to 80 characters", async () => {
+  const marks = ["~", "!", " ", "-"];
+  const rows = Array.from({ length: 76 }, (_, at) => `${"  ".repeat(at % 12)}- [${marks[at % 4]}] ${"n".repeat(at + 5)} :: importer-reviewer (claude-opus-5-6)`);
+  const one = (await read({ "a.md": rows.join("\n") })).lists[0]!;
+  for (let width = 26; width <= 196; width++) {
+    const lines = linesOf(one, { width });
+    assert.equal(lines.length, 76);
+    for (const line of lines) assert.equal(list.cellsOf(textOf(line)), width);
+    // The top line has the full width too.
+    for (const name of ["abc", "n".repeat(17), "n".repeat(200)]) assert.equal(list.cellsOf(titleOf(name, width + 4, true, false)), width + 4);
   }
-  assert.deepEqual(drawn(one, { width: 50, states: STATES }), [
-    "▲ Q7 My delivery prices                    you",
-    "  Sign in to PrintCo to start the order",
-    "● Q2 Repair the gallery         q2-server  working",
-    "  The photos display as today",
-    "  The calendar page opens as    q2-page    idle",
-    "  today",
-    "○ Q3 Q4 Q5 Q6                              ▸ names",
-    "  wait for the merge of Q2",
+});
+
+test("The model goes first, then the status, then the agent; a row with more than one agent then has one line", async () => {
+  const one = (await read({ "a.md": "- [~] Import limits :: importer-reviewer, ann (gpt-6.2-sol, codex)\n- [ ] Next\n" })).lists[0]!;
+  const at = (width: number) => drawn(one, { width });
+  assert.deepEqual(at(71), [
+    "● Import limits           in-progress  importer-reviewer  gpt-6.2-sol",
+    "                                       ann                gpt-6.2-sol",
+    "□ Next                    to-do",
   ]);
-  const long = (await read({ "a.md": `- [ ] Q1 Name\n    now: ${"word ".repeat(30)}` })).lists[0]!;
-  const lines = drawn(long);
-  assert.ok(lines.length > 1);
-  assert.equal(lines.join(" ").match(/word/g)?.length, 30);
-  // A harness gives its own measure.
-  assert.deepEqual(list.wrapTo("aa bb", 4, (text) => text.length * 2), ["aa", "bb"]);
-  assert.deepEqual(list.wrapTo("abcdef gh", 4), ["abcd", "ef", "gh"]);
+  // One cell less than the 24 cells of the name takes the next column.
+  assert.deepEqual(at(70)[0], "● Import limits                       in-progress  importer-reviewer");
+  assert.deepEqual(at(58)[0], "● Import limits           in-progress  importer-reviewer");
+  assert.deepEqual(at(57)[0], "● Import limits                       importer-reviewer");
+  assert.deepEqual(at(45), ["● Import limits           importer-reviewer", "                          ann", "□ Next"]);
+  assert.deepEqual(at(44), ["● Import limits", "□ Next"]);
 });
 
-test("The first line of each task of the band has the mark of the task", async () => {
-  const marks = linesOf(await requests(), { states: STATES, width: 60 }).map((line) => line.mark);
-  assert.deepEqual(marks.filter((mark) => mark !== undefined), ["needs", "doing", "open"]);
-  assert.ok(marks.length > 3);
+test("The arrow shows while a press opens the plan: its file is there, or a tab with the plan or its next version is open", async () => {
+  const one = (await read({ "a.md": `${request("~", "Q1")}${request(" ", "Q2")}- [ ] Q3 No plan\n`, "/plans/Q1.md": TASKS })).lists[0]!;
+  const arrows = (options: Options = {}) => drawn(one, options).filter((line) => !line.startsWith(" ")).map((line) => line.endsWith(" ›"));
+  assert.deepEqual(arrows(), [true, false, false]);
+  assert.deepEqual(arrows({ tabs: [{ path: "/plans/Q2.md", title: "Plan" }] }), [true, true, false]);
+  assert.deepEqual(arrows({ tabs: [{ path: "/plans/Q2-2.md", title: "Plan", versions: ["/plans/Q2.md"] }] }), [true, true, false]);
+  // Without a mouse no press works.
+  assert.deepEqual(arrows({ hasMouse: false }), [false, false, false]);
+  // A task below a request and a row of a list with one plan open that plan.
+  assert.deepEqual(linesOf(one).map((line) => line.press?.path), [...Array(5).fill("/plans/Q1.md"), "/plans/Q2.md", undefined]);
+  assert.equal(linesOf(one)[1]!.press?.title, "Plan: Q1 Name");
+  const whole = (await read({ "b.md": "# Whole\nplan: /plans/Q1.md", "/plans/Q1.md": TASKS })).lists[0]!;
+  assert.deepEqual(linesOf(whole).map((line) => [line.press, textOf(line).endsWith(" ›")]), Array(4).fill([{ path: "/plans/Q1.md", title: "Plan: Whole" }, true]));
 });
 
-test("The styles of the band: the mark has the color of the state, and a wait is dim", async () => {
-  const [needs, doing, , wait] = linesOf(await requests(), { states: STATES });
-  assert.deepEqual(needs!.cells.map((cell) => cell.style), [{ color: "warning" }, { bold: true }, { bold: true }, { color: "warning" }]);
-  assert.deepEqual(doing!.cells.map((cell) => cell.style), [{ color: "success" }, {}, {}, {}, { color: "success" }]);
-  assert.deepEqual(wait!.cells.map((cell) => cell.style), Array(4).fill({ dimColor: true }));
+test("The styles of the band: a row that needs the person is yellow and bold, a mark in progress is purple, and the other rows are dim", async () => {
+  const text = ["!", "~", " ", "-", "x"].map((mark) => `- [${mark}] Name :: owner`).join("\n");
+  const lines = linesOf((await read({ "a.md": text })).lists[0]!, { isCompletedShown: true });
+  const styles = lines.map((line) => line.cells.filter((cell) => cell.text.trim() !== "").map(({ style }) => [style.color, style.bold === true, style.dimColor === true, style.strikethrough === true]));
+  const [yellow, purple, green, bare, dim] = [["warning", true, false, false], ["#ca80ff", false, false, false], ["success", false, false, false], [undefined, false, false, false], [undefined, false, true, false]];
+  // The mark, the name, the status and the agent.
+  assert.deepEqual(styles, [
+    [yellow, yellow, yellow, bare],
+    [purple, bare, purple, bare],
+    [dim, dim, dim, dim],
+    [dim, dim, dim, dim],
+    [green, [undefined, false, true, true], green, dim],
+  ]);
 });
 
-test("The line with the name of a list, for the first list and for each other list", () => {
-  const texts = (cells: list.TopCell[]) => cells.map((cell) => (cell.kind === "fill" ? "*" : cell.kind === "frame" ? cell.text : "label" in cell ? cell.label : "")).join("");
-  assert.equal(texts(list.bandTitleOf("Dispatch", 40, true)), "╭─ Dispatch *─╮");
-  assert.equal(texts(list.bandTitleOf("Dispatch", 40, false)), "├─ Dispatch *─┤");
-  assert.equal(texts(list.bandTitleOf("Dispatch", 12, true)), "╭─ Disp… *─╮");
+test("The line with the name of a list: the first line has the control, which is only its arrow below 34 columns, and no control where no press works", () => {
+  assert.equal(titleOf("Requests", 40, true, false), "╭─ Requests ──────── ▸ Show completed ─╮");
+  assert.equal(titleOf("Requests", 40, true, true), "╭─ Requests ──────── ▾ Hide completed ─╮");
+  assert.equal(titleOf("Requests", 40, false, true), `├─ Requests ${"─".repeat(26)}─┤`);
+  assert.equal(titleOf("Requests", 40, true, undefined), `╭─ Requests ${"─".repeat(26)}─╮`);
+  assert.equal(titleOf("Requests of the month", 34, true, false), "╭─ Requests… ─ ▸ Show completed ─╮");
+  assert.equal(titleOf("Requests", 33, true, false), `╭─ Requests ${"─".repeat(16)} ▸ ─╮`);
 });
 
-test("The box above a dialog: at most 9 lines of at most 39 cells, the rows for the person first, and no word for a press", async () => {
-  const one = await requests();
-  const box = list.bandDialogOf([one], STATES);
-  assert.equal(box.name, "Dispatch");
+test("The box above a dialog: at most 9 lines of at most 39 cells, with the name and the status of each open row of the first level", async () => {
+  const names = ["Import limits for a large file", "Page", "Search", "Export", "Test"];
+  const text = names.map((name, at) => request(["~", "!", " ", "-", "x"][at]!, `Q${at}`, name)).join("");
+  const one = (await read({ "a.md": `# Requests\n${text}`, "/plans/Q0.md": TASKS })).lists[0]!;
+  const box = list.bandDialogOf([one]);
+  assert.equal(box.name, "Requests");
   assert.deepEqual(box.body.map((line) => textOf(line).trimEnd()), [
-    "▲ Q7 My delivery prices         you",
-    "  Sign in to PrintCo to start the order",
-    "● Q2 Repair the      q2-server  working",
-    "  gallery",
-    "  The photos display as today",
-    "  The calendar page  q2-page    idle",
-    "  opens as today",
-    "○ Q3 Q4 Q5 Q6",
-    "  wait for the merge of Q2",
+    "● Q0 Import limits for …  in-progress",
+    "▲ Q1 Page                 needs-you",
+    "□ Q2 Search               to-do",
+    "– Q3 Export               on-hold",
   ]);
-  const two = list.bandDialogOf([one, { ...one, name: "Second" }], STATES);
-  assert.equal(two.body.length, 9);
-  assert.equal(textOf(two.body[8]!), "↓ 11 more lines");
-  const small = (await read({ "a.md": "# A\n- [ ] One", "b.md": "# B\n- [ ] Two" })).lists;
-  assert.deepEqual(list.bandDialogOf(small, {}).body.map((line) => textOf(line).trimEnd()), ["○ One", "B", "○ Two"]);
-  for (const line of [...box.body, ...two.body]) assert.ok(list.cellsOf(textOf(line)) <= 39);
+  const three = list.bandDialogOf([one, { ...one, name: "Second" }, { ...one, name: "Third" }]);
+  assert.equal(three.body.length, 9);
+  assert.equal(textOf(three.body[4]!), "Second");
+  assert.equal(textOf(three.body[8]!), "↓ 5 more, 1 needs-you");
+  for (const line of three.body) assert.ok(list.cellsOf(textOf(line)) <= 39);
 });
 
-test("R5: the word of each agent from Hive, and no word for an error, no output or another state", async () => {
-  const agent = (name: string, status: string) => ({ name, pane: "w1", harness: "claude", status });
-  const output = JSON.stringify({ outcome: "ok", error: null, result: [agent("a", "working"), agent("b", "blocked"), agent("c", "idle"), agent("d", "done"), agent("e", "unknown"), null] });
-  assert.deepEqual(list.agentStatesOf(output), { a: "working", b: "blocked", c: "idle", d: "idle" });
-  for (const wrong of ["", "hive: not found", "null", "[]", '{"outcome":"failed","error":"x","result":null}']) assert.deepEqual(list.agentStatesOf(wrong), {});
-  const one = (await read({ "a.md": "- [~] Build :: a\n- [~] Test :: constructor" })).lists[0]!;
-  assert.deepEqual(drawn(one, { width: 40, states: { a: "working" } }), ["● Build             a            working", "● Test              constructor"]);
-  assert.deepEqual(drawn(one, { width: 40, states: { a: "idle" } }), ["● Build                a            idle", "● Test                 constructor"]);
-  assert.deepEqual(drawn(one, { width: 40 }), ["● Build                      a", "● Test                       constructor"]);
+test("The box above a dialog: when only names of lists are hidden, the last line counts these lists", async () => {
+  const backlog = Array.from({ length: 8 }, (_, at) => `- [ ] Row ${at + 1}\n`).join("");
+  const waits = "- [x] Build\n  - [!] Review\n";
+  const { lists } = await read({ "a.md": `# Alpha\n${backlog}`, "b.md": `# Beta\n${waits}`, "c.md": `# Gamma\n${waits}` });
+  const textsOf = (all: list.BandList[]) => list.bandDialogOf(all).body.map((line) => textOf(line).trimEnd());
+  assert.equal(textsOf(lists).length, 9);
+  assert.equal(textsOf(lists)[7], "□ Row 8                   to-do");
+  assert.equal(textsOf(lists)[8], "↓ 2 more lists");
+  // One name fits.
+  assert.equal(textsOf(lists.slice(0, 2))[8], "Beta");
+});
+
+test("The lines for the hidden rows count the rows among them that need the person", () => {
+  const marks: list.Mark[] = ["needs", "open", "doing", "open", "open", "needs", "needs", "open"];
+  assert.deepEqual(list.moreTexts(list.partFrom(marks, 5, 0)), { up: "", down: "↓ 4 more, 2 needs-you" });
+  assert.deepEqual(list.moreTexts(list.partFrom(marks, 5, 2)), { up: "↑ 2 more, 1 needs-you", down: "↓ 3 more, 2 needs-you" });
+  assert.deepEqual(list.moreTexts(list.partFrom(["open", "open", "open", "open"], 3, 0)), { up: "", down: "↓ 2 more" });
+});
+
+test("A body of 2 lines shows one row and the line for the hidden rows while a hidden row below needs the person, else 2 rows", () => {
+  const drawn = (marks: list.Mark[], lines: number, start: number) => {
+    const part = list.partFrom(marks, lines, start);
+    return [part.start, part.end, list.moreTexts(part)];
+  };
+  const none = { up: "", down: "" };
+  const marks: list.Mark[] = ["doing", "open", "needs", "open"];
+  assert.deepEqual(drawn(marks, 2, 0), [0, 1, { up: "", down: "↓ 3 more, 1 needs-you" }]);
+  assert.deepEqual(drawn(marks, 2, 1), [1, 3, none]);
+  assert.deepEqual(drawn(marks, 2, 2), [2, 4, none]);
+  assert.deepEqual(drawn(["needs", "open", "open"], 2, 1), [1, 3, none]);
+  assert.deepEqual(drawn(["doing", "open", "open"], 2, 0), [0, 2, none]);
+  assert.deepEqual(drawn(marks, 1, 0), [0, 1, none]);
 });
 
 // The state of the tabs.
@@ -387,6 +339,13 @@ test("R10: the text of the line, with the count of the other unread documents, c
   assert.deepEqual(lineOf(40), { path: blog.path, text: "• New to read: Q6 Blog on th… and 1 more", command: "" });
   assert.equal(lineOf(60, shows(blog)).text.trimEnd(), "• New to read: Q6 Blog on the computer");
   for (const width of [8, 20, 30, 45, 80]) assert.equal(list.cellsOf(lineOf(width).text + lineOf(width).command), width);
+});
+
+test('The line "New to read" keeps an emoji of a cut title whole', () => {
+  const doc = { path: "/d/r.md", title: "Review 👩🏽‍💻 icons", unread: 1 };
+  const lineOf = (width: number) => list.newToReadLine([doc], doc, width);
+  assert.deepEqual(lineOf(35), { path: doc.path, text: "• New to read: Review 👩🏽‍💻…", command: "  /sidecar" });
+  assert.deepEqual(lineOf(34), { path: doc.path, text: "• New to read: Review 👩🏽‍💻 icons    ", command: "" });
 });
 
 // The tab row.

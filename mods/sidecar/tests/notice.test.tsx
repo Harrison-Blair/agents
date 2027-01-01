@@ -70,7 +70,7 @@ async function lineOf(ui: Band) {
 async function keysOf(ui: Band) {
   return (await ui.findAll({ type: 'Button' })).map(one => one.props.key)
 }
-const hasTasks = async (ui: Band) => (await ui.findAll({ type: 'Text' })).some(one => one.text.trim() === '○ Draw the band' || one.text.trim() === 'Draw the band')
+const hasTasks = async (ui: Band) => (await ui.findAll({ type: 'Text' })).some(one => one.text.trim() === '□ Draw the band' || one.text.trim() === 'Draw the band')
 // The text of a document in the band: the band never has one.
 const textsOf = async (ui: Band) => (await ui.findAll({ type: 'Markdown' })).map(one => one.text)
 // The open tabs, and which of them are unread.
@@ -236,7 +236,7 @@ test('R8: the box above a question dialog has the task lists and not the line "N
   await $.session.start(START)
   await show($, PLAN, 'Plan')
   const dialog = await $.ui.mount(QUESTION)
-  expect(await boxOf(dialog)).toEqual(['Alpha', '○ a', 'Beta', '○ b'])
+  expect(await boxOf(dialog)).toEqual(['Alpha', `${'□ a'.padEnd(24)}  to-do`, 'Beta', `${'□ b'.padEnd(24)}  to-do`])
   await dialog.unmount()
   delete seen.files[`${BAND}/a.md`]
   delete seen.files[`${BAND}/b.md`]
@@ -465,6 +465,53 @@ test('Q3 R8, R11: after `replaces`, a press on a row that still names the versio
   await ui.unmount()
 })
 
+test('Arrow and click: a row that names the version before keeps its arrow while the tab of the new version is open, also with the file of the version before gone', async ($, on) => {
+  const { seen, clock } = engine(on, { [LIST]: '# L\n- [!] Q3 Band\n    plan: /plans/q3.md\n', '/plans/q3.md': Q3, '/plans/q3-2.md': 'The second round.' }, true)
+  await $.session.start(START)
+  await show($, '/plans/q3.md', 'Plan: Band')
+  await $.tool.run({ tool: 'mcp__sidecar__show', tool_use_id: 'call', path: '/plans/q3-2.md', title: 'Plan: Band 2', replaces: '/plans/q3.md' } as never)
+  delete seen.files['/plans/q3.md']
+  await clock.advance(1000)
+  const ui = await $.ui.mount(band(15, 115))
+  const arrow = async () => (await ui.findAll({ type: 'Button' })).find(one => one.props.key === 'plan /plans/q3.md')?.text.endsWith(' ›')
+  expect(await arrow()).toBe(true)
+  const pressed = ui.press({ key: 'plan /plans/q3.md' })
+  await clock.advance(200)
+  await pressed
+  expect(await tabsNow($)).toEqual(['Plan: Band 2 (in view)'])
+  // With no tab of a version, the press opens nothing: no arrow.
+  await tabsCall($, { action: 'close', path: '/plans/q3-2.md' })
+  expect(await arrow()).toBe(false)
+  await ui.unmount()
+})
+
+for (const [mark, state] of [['~', 'in progress'], ['!', 'that needs the person'], [' ', 'to do'], ['-', 'on hold'], ['x', 'that is done']] as const) {
+  test(`Arrow and click: a press on a row ${state} opens its plan, and a press on a row of a list that names one plan opens that plan`, async ($, on) => {
+    const { clock } = engine(on, {
+      [LIST]: `# L\n- [${mark}] Q3 Band\n    plan: /plans/q3.md\n- [ ] Q4 Next\n`, '/plans/q3.md': '# Plan\n',
+      [`${BAND}/one.md`]: '# One\nplan: /plans/one.md\n', '/plans/one.md': `## Tasks\n- [${mark}] T1\n- [ ] T2\n`,
+    }, true)
+    await $.session.start(START)
+    const ui = await $.ui.mount(band(15, 115))
+    const press = async (key: string) => {
+      const pressed = ui.press({ key })
+      await clock.advance(200)
+      await pressed
+    }
+    await press('completed')
+    const rows = (await ui.findAll({ type: 'Button' })).slice(1).map(one => [one.props.key, one.text.trim().split(/ {2,}/)[0], one.text.endsWith(' ›')])
+    const glyph = { '~': '●', '!': '▲', ' ': '□', '-': '–', x: '✓' }[mark]
+    // Two rows of one plan have two keys.
+    expect(rows).toEqual([
+      ['plan /plans/one.md', `${glyph} T1`, true], ['plan /plans/one.md 1', '□ T2', true], ['plan /plans/q3.md', `${glyph} Q3 Band`, true],
+    ])
+    await press('plan /plans/q3.md')
+    await press('plan /plans/one.md 1')
+    expect((await tabsNow($)).map(tab => tab.replace(/ \(.*/, ''))).toEqual(['Plan: Q3 Band', 'Plan: One'])
+    await ui.unmount()
+  })
+}
+
 test('Q3 R10: /sidecar opens the document that the line names, and the action open_pane opens it and leaves it unread', async ($, on) => {
   const { seen, clock } = engine(on, { [PLAN]: 'The plan.', [NOTES]: 'The notes.' }, true)
   await $.session.start(START)
@@ -492,17 +539,47 @@ test('Q3 R10: /sidecar opens the document that the line names, and the action op
   await ui.unmount()
 })
 
-test('Q3 R6: a press on the names of a shared line in the band reads the document on the screen', async ($, on) => {
-  const wait = '    now: wait for Q3\n'
-  const { clock } = engine(on, { [LIST]: `# L\n- [ ] Q4 One\n${wait}- [ ] Q5 Two\n${wait}`, [NOTES]: 'The notes.' }, true)
+test('Keyboard: a press on "Show completed" reads the document on the screen, and gives the keys back to the prompt: for 100 ms the band has no button', async ($, on) => {
+  const { clock } = engine(on, { [LIST]: '# L\n- [x] Q4 One\n- [ ] Q5 Two\n    plan: /plans/q3.md\n', '/plans/q3.md': Q3, [NOTES]: 'The notes.' }, true)
   await $.session.start(START)
   await show($, NOTES, 'Notes')
   const docked = await $.ui.mount(pane(60))
   await docked.drawn()
   const ui = await $.ui.mount(band(15, 115))
-  await ui.press({ key: (await keysOf(ui)).find(one => String(one).startsWith('names ')) as string })
-  await clock.advance(0)
-  expect(await tabsNow($)).toEqual(['Notes (in view)'])
+  const keys = ['completed', 'plan /plans/q3.md']
+  expect([await tabsNow($), await keysOf(ui)]).toEqual([['Notes (in view, unread)'], keys])
+  const pressed = ui.press({ key: 'completed' })
+  await clock.advance(99)
+  // The control and the rows stay, as text.
+  const label = async () => (await ui.findAll({ type: 'Text' })).some(one => one.text === '▾ Hide completed')
+  expect([await keysOf(ui), await label()]).toEqual([[], true])
+  await clock.advance(1)
+  await pressed
+  expect([await tabsNow($), await keysOf(ui), await label()]).toEqual([['Notes (in view)'], keys, true])
+  await ui.unmount()
+  await docked.unmount()
+})
+
+test('Keyboard: a press on "Show completed" reads the document that was on the screen at the press, also while the store is slow', async ($, on) => {
+  const { seen, clock } = engine(on, { [LIST]: '# L\n- [x] One\n- [ ] Two\n', [PLAN]: 'The plan.', [NOTES]: 'The notes.' }, true)
+  let release = () => {}
+  seen.duringSet = async key => {
+    if (key === 'show completed') await new Promise<void>(resolve => (release = resolve))
+  }
+  await $.session.start(START)
+  await show($, PLAN, 'Plan')
+  const docked = await $.ui.mount(pane(60))
+  await docked.drawn()
+  const ui = await $.ui.mount(band(15, 115))
+  const pressed = ui.press({ key: 'completed' })
+  await clock.advance(100)
+  // A new document comes on the screen before the store has the choice.
+  await show($, NOTES, 'Notes')
+  await docked.drawn()
+  release()
+  await clock.advance(100)
+  await pressed
+  expect(await tabsNow($)).toEqual(['Plan', 'Notes (in view, unread)'])
   await ui.unmount()
   await docked.unmount()
 })
@@ -764,7 +841,7 @@ test('review 9: a press on a row opens the plan that the band drew, also after a
   const engine = standInEngine(files)
   await refreshBand(engine.$)
   const opened: string[] = []
-  const tree = await drawBand(engine.$, band(15, 83) as never, (() => ({ type: 'Box' })) as never, { tabs: [], isBare: false, see: async () => {}, open: async doc => void opened.push(doc.path) })
+  const tree = await drawBand(engine.$, band(15, 83) as never, (() => ({ type: 'Box' })) as never, { tabs: [], isBare: false, leave: async () => {}, open: async doc => void opened.push(doc.path) })
   files[`${BAND}/a.md`] = '# a\n- [ ] row\n'
   await refreshBand(engine.$)
   await elementsOf(tree).find(one => one.props?.key === 'plan /plans/c.md')?.onPress?.()
@@ -785,7 +862,7 @@ test('Q3 R10: the band moves to its end when the line comes, and not at a later 
   const doc = { path: NOTES, title: 'Notes', unread: 1 }
   // The moves that a draw asks for. They go out after the draw.
   const movesOf = async (unread: typeof doc | undefined, props: Record<string, unknown> = {}) => {
-    await drawBand(engine.$, band(15, 83, props) as never, (() => ({ type: 'Box' })) as never, { tabs: [doc], unread, isBare: false, see: async () => {}, open: async () => {} })
+    await drawBand(engine.$, band(15, 83, props) as never, (() => ({ type: 'Box' })) as never, { tabs: [doc], unread, isBare: false, leave: async () => {}, open: async () => {} })
     return engine.moves()
   }
   const TO_END = { to: 'end', in: 'above-prompt' }
@@ -918,7 +995,7 @@ for (const [name, act, tabs] of [
 for (const [name, open] of [
   ['/sidecar', async engine => openByPerson(engine.$, false, LINE)],
   ['a press on the line', async engine => {
-    const docs = { tabs: [], unread: { ...NOTES_DOC, unread: 2 }, isBare: false, see: async () => {}, open: (doc: typeof NOTES_DOC) => openFromBand(engine.$, doc, 120) }
+    const docs = { tabs: [], unread: { ...NOTES_DOC, unread: 2 }, isBare: false, leave: async () => {}, open: (doc: typeof NOTES_DOC) => openFromBand(engine.$, doc, 120) }
     const tree = await drawBand(engine.$, band(15, 120) as never, (() => ({ type: 'Box' })) as never, docs)
     return elementsOf(tree).find(one => one.props?.key === 'new to read')?.onPress
   }],

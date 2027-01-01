@@ -137,7 +137,7 @@ export function changeTarget(event: TargetEvent) {
 }
 
 // The band above the prompt. `hasNotice`: its last draw had the line "New to read". `isBare`: it draws its lines with no
-// button, so that a press with the keyboard gives the keys back to the prompt before the full window opens.
+// button, so that a press with the keyboard gives the keys back to the prompt.
 export const band = { hasNotice: false, isBare: false }
 
 // Whether the terminal has the fullscreen layout, from the last draw of the band. Undefined before that draw. Whether a

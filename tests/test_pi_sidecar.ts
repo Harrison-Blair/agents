@@ -8,7 +8,7 @@ import { registerHooks } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { READ_CASES } from "../mods/sidecar/tests/cases.ts";
+import { BAND_EXAMPLE, READ_CASES } from "../mods/sidecar/tests/cases.ts";
 import { CLAUDE_TOOL_FACTS } from "../mods/sidecar/hooks/replies.ts";
 import { test } from "node:test";
 
@@ -61,14 +61,10 @@ const FS = (name: string, sync: boolean) => `
     return names;
   }`}
 `;
-// The command `hive` of a test: globalThis.piHive(file, args) gives its output or a promise of it, or undefined for a
-// missing command. The answer comes after the call, as from a process.
-const CHILD = `
-  export function execFile(file, args, options, done) {
-    Promise.resolve(globalThis.piHive?.(file, args)).then((output) => output === undefined ? done(new Error("spawn hive ENOENT"), "", "") : done(null, output, ""));
-    return { kill() { globalThis.piKilled = true; } };
-  }
-`;
+// The processes that the extension starts: the band needs none.
+let processes = 0;
+Object.defineProperty(globalThis, "piProcesses", { get: () => processes, set: (count: number) => { processes = count; } });
+const CHILD = "const start = () => { globalThis.piProcesses++; return { on() {}, kill() {} }; }; export { start as execFile, start as exec, start as spawn };";
 const modules = new Map([
   ["@earendil-works/pi-coding-agent", "export const getAgentDir = () => globalThis.piAgentDir; export const getMarkdownTheme = () => ({});"],
   ["@earendil-works/pi-tui", `
@@ -174,6 +170,8 @@ const AGENT = mkdtempSync(join(tmpdir(), "pi-sidecar-"));
 // The installed Pi gets its agent folder from this variable. With no value, it writes to the real folder of the person.
 process.env.PI_CODING_AGENT_DIR = AGENT;
 process.on("exit", () => rmSync(AGENT, { recursive: true, force: true }));
+// The choice of "Show completed" is one file for all sessions of the Pi agent folder.
+const COMPLETED = join(AGENT, "sidecar", "completed.json");
 const CWD = "/home/u/app";
 let sessions = 0;
 
@@ -215,8 +213,19 @@ const frameTop = (name: string, columns: number) => `╭─ ${name} ${"─".repe
 const nextTop = (name: string, columns: number) => `├─ ${name} ${"─".repeat(columns - 5 - name.length)}┤`;
 const sideOf = (text: string, columns: number) => `│ ${text}${" ".repeat(columns - 4 - text.length)} │`;
 const bottomOf = (columns: number) => `╰${"─".repeat(columns - 2)}╯`;
-// A line of the band with an agent at its right end.
-const agentOf = (text: string, agent: string, columns: number) => sideOf(`${text.padEnd(columns - 4 - agent.length)}${agent}`, columns);
+// The line of a row whose columns after the name have the texts `values`, each as wide as its column: 2 cells are before each
+// column, and the arrow is at the right border after a space.
+const columnsAt = (text: string, columns: number, values: string[], arrow = " ") => {
+  const end = `${values.map((value) => `  ${value}`).join("")} ${arrow}`;
+  return sideOf(`${text.padEnd(columns - 4 - end.length)}${end}`, columns);
+};
+// The status of a row by its mark, as wide as its column. A line with no mark has no status.
+const WORDS: Record<string, string> = { "▲": "needs-you", "●": "in-progress", "□": "to-do", "–": "on-hold", "✓": "done" };
+const wordOf = (text: string) => (WORDS[text.trimStart()[0] ?? ""] ?? "").padEnd(11);
+// The line of a row in a list with no agent and no model: the status shows from 43 columns.
+const taskOf = (text: string, columns: number, arrow = " ") => columnsAt(text, columns, columns < 43 ? [] : [wordOf(text)], arrow);
+// The line of a row with its status and its agent, in a band with no room for the model. The agent column has `width` cells.
+const agentOf = (text: string, agent: string, columns: number, width = agent.length, arrow = " ") => columnsAt(text, columns, [wordOf(text), agent.padEnd(width)], arrow);
 
 // As the theme of Pi, `fg` refuses a hex color.
 const named = (color: string) => {
@@ -245,6 +254,8 @@ type Options = {
   others?: number[];
   // The extension, by default with the stubs of the Pi packages.
   extension?: typeof register;
+  // The session starts with the choice of "Show completed" of a session before it. By default, no session made a choice.
+  keepsChoice?: boolean;
   // The entries of the session before the start: a resume.
   entries?: unknown[];
   // Pi in fullscreen mode: the screen draws the layout tree of Pi, with the rows of the footer.
@@ -267,7 +278,8 @@ type Widget = { render(width: number): string[]; handleMouse(event: object): unk
 // A Pi session with the extension. The test gets the band folder from the system prompt, as the agent does, and writes
 // `files` there. The test runs the read of each second itself: it awaits the callback of the interval.
 async function start(options: Options = {}) {
-  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub } = options;
+  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub, keepsChoice = false } = options;
+  if (!keepsChoice) rmSync(COMPLETED, { recursive: true, force: true });
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { description: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
   const tools = new Map<string, Tool>();
@@ -447,35 +459,39 @@ async function start(options: Options = {}) {
   };
 }
 
-test("the band draws the lists below each other, each with its name, and no fraction, done task, model or control, at 88 and 60 columns", async () => {
+test("the band draws the lists below each other, each with its name; in regular mode no press works, so there is no control and no arrow, at 88 and 60 columns", async () => {
   for (const columns of [88, 60]) {
+    // At 60 columns there is no room for the model.
+    const row = (text: string, agent: string, model: string) => columnsAt(text, columns, [wordOf(text), agent, ...(columns === 88 ? [model] : [])]);
+    const builder = (text: string) => row(text, "builder-1", "sonnet-5-5");
+    const none = (text: string) => row(text, " ".repeat(9), " ".repeat(10));
     const two = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, columns });
     assert.deepEqual(two.lines(), [
       frameTop("Tasks", columns),
-      agentOf("● Draw the task list", "builder-1", columns),
-      agentOf("  ● Indented rows", "builder-1", columns),
-      sideOf("○ Review the mod", columns),
+      builder("● Draw the task list"),
+      builder("  ● Indented rows"),
+      none("□ Review the mod"),
       nextTop("Review notes", columns),
-      sideOf("○ Check the names", columns),
-      sideOf("○ Check the colors", columns),
+      taskOf("□ Check the names", columns),
+      taskOf("□ Check the colors", columns),
       bottomOf(columns),
     ]);
     const three = await start({ files: THREE, columns });
     assert.deepEqual(three.lines(), [
       frameTop("Review notes for PR 1234", columns),
-      agentOf("○ Check the names", "review-1", columns),
+      row("□ Check the names", "review-1", "gpt-6.2-astra"),
       nextTop("Questions to the builder", columns),
-      sideOf("○ Two", columns),
-      sideOf("○ Three", columns),
+      taskOf("□ Two", columns),
+      taskOf("□ Three", columns),
       nextTop("Answers from the builder", columns),
-      sideOf("○ Wait", columns),
+      taskOf("□ Wait", columns),
       bottomOf(columns),
     ]);
     const long = await start({ files: { "tasks.md": thirty(9, { 10: "builder-1 (sonnet-5-5)" }) }, rows: 14, columns });
     assert.deepEqual(long.lines(), [
       frameTop("Tasks", columns),
-      agentOf("○ Task 10", "builder-1", columns),
-      ...["○ Task 11", "○ Task 12", "○ Task 13", "↓ 17 more"].map((text) => sideOf(text, columns)),
+      builder("□ Task 10"),
+      ...["□ Task 11", "□ Task 12", "□ Task 13", "↓ 17 more"].map(none),
       bottomOf(columns),
     ]);
   }
@@ -484,23 +500,23 @@ test("the band draws the lists below each other, each with its name, and no frac
 test("the name of each list is bold; a press on a name, on the frame or on a row with no plan goes on to Pi", async () => {
   const styled = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, columns: 57, theme: marked });
   assert.match(styled.lines()[0]!, /<b>Tasks<\/>/);
-  assert.match(styled.lines()[1]!, /<success>● <\/>Draw the task list/);
+  assert.match(styled.lines()[1]!, /<#ca80ff>● <\/>Draw the task list/);
   assert.match(styled.lines()[4]!, /<b>Review notes<\/>/);
   const band = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, fullscreen: true });
-  for (const [x, y] of [[4, 0], [1, 0], [4, 1], [4, 4]] as const) assert.equal(band.mouse({ type: "press", button: "left", x, y }), undefined);
+  for (const [x, y] of [[3, 0], [1, 0], [4, 1], [4, 4]] as const) assert.equal(band.mouse({ type: "press", button: "left", x, y }), undefined);
 });
 
 test("a list file that names a plan draws the open rows of the plan section; a change of the plan shows at the next read", async () => {
   const plan = join(AGENT, "plan-demo.md");
   writeFileSync(plan, PLAN_TEXT);
   const band = await start({ files: { "tasks-demo.md": `# Band demo\nplan: ${plan}\n- [ ] Own row of the list file\n` }, columns: 60 });
-  assert.deepEqual(band.lines(), [frameTop("Band demo", 60), agentOf("● T2 Pane", "builder-pane", 60), agentOf("○ T3 Table", "builder-pane", 60), bottomOf(60)]);
+  assert.deepEqual(band.lines(), [frameTop("Band demo", 60), agentOf("● T2 Pane", "builder-pane", 60), agentOf("□ T3 Table", "builder-pane", 60), bottomOf(60)]);
   writeFileSync(plan, PLAN_TEXT.replace("- [~] T2 Pane", "- [x] T2 Pane"));
   const renders = band.tui.renders;
   // The read runs each second.
   assert.equal(band.interval, 1000);
   await band.tick();
-  assert.deepEqual(band.lines(), [frameTop("Band demo", 60), agentOf("○ T3 Table", "builder-pane", 60), bottomOf(60)]);
+  assert.deepEqual(band.lines(), [frameTop("Band demo", 60), agentOf("□ T3 Table", "builder-pane", 60), bottomOf(60)]);
   assert.equal(band.tui.renders, renders + 1);
 });
 
@@ -534,7 +550,7 @@ test("hidden, and a new list file appears: the band shows each list", async () =
   assert.deepEqual(band.lines(), []);
   band.write("b.md", "# B\n- [ ] b\n");
   await band.tick();
-  assert.deepEqual(band.lines(), [frameTop("A", 60), sideOf("○ a", 60), nextTop("B", 60), sideOf("○ b", 60), bottomOf(60)]);
+  assert.deepEqual(band.lines(), [frameTop("A", 60), taskOf("□ a", 60), nextTop("B", 60), taskOf("□ b", 60), bottomOf(60)]);
 });
 
 test("hidden, and a file with only its title gets its first task line: the band shows", async () => {
@@ -544,14 +560,14 @@ test("hidden, and a file with only its title gets its first task line: the band 
   assert.deepEqual(band.lines(), []);
   band.write("b.md", "# B\n- [ ] b\n");
   await band.tick();
-  assert.deepEqual(band.lines(), [frameTop("A", 60), sideOf("○ a", 60), nextTop("B", 60), sideOf("○ b", 60), bottomOf(60)]);
+  assert.deepEqual(band.lines(), [frameTop("A", 60), taskOf("□ a", 60), nextTop("B", 60), taskOf("□ b", 60), bottomOf(60)]);
 });
 
 test("a list leaves the band when its last task is done, and the next list shows", async () => {
   const band = await start({ files: { "a.md": "# A\n- [x] a1\n- [ ] a2\n", "b.md": "# B\n- [ ] b1\n" }, columns: 40 });
   band.write("a.md", "# A\n- [x] a1\n- [x] a2\n");
   await band.tick();
-  assert.deepEqual(band.lines(), [frameTop("B", 40), sideOf("○ b1", 40), bottomOf(40)]);
+  assert.deepEqual(band.lines(), [frameTop("B", 40), taskOf("□ b1", 40), bottomOf(40)]);
 });
 
 test("with the only list finished there is no band and no list for /band; an added open task shows the list again", async () => {
@@ -560,35 +576,35 @@ test("with the only list finished there is no band and no list for /band; an add
   assert.equal(await band.command(), "sidecar: there is no task list and nothing new to read.");
   band.write("a.md", "# A\n- [x] a1\n- [ ] a2\n");
   await band.tick();
-  assert.deepEqual(band.lines(), [frameTop("A", 40), sideOf("○ a2", 40), bottomOf(40)]);
+  assert.deepEqual(band.lines(), [frameTop("A", 40), taskOf("□ a2", 40), bottomOf(40)]);
 });
 
 test("a removed list file leaves the band at the next read, and the list after it comes into view", async () => {
   const band = await start({ files: { "a.md": "# A\n- [ ] a1\n", "b.md": "# B\n- [ ] b1\n" }, columns: 40 });
   band.remove("a.md");
   await band.tick();
-  assert.deepEqual(band.lines(), [frameTop("B", 40), sideOf("○ b1", 40), bottomOf(40)]);
+  assert.deepEqual(band.lines(), [frameTop("B", 40), taskOf("□ b1", 40), bottomOf(40)]);
 });
 
 // 21 open tasks in a body of 5 lines (band of 7 rows): Task 10 to Task 30.
 const OPEN_21 = { "tasks.md": thirty(9) };
-const PART_START = ["○ Task 10", "○ Task 11", "○ Task 12", "○ Task 13", "↓ 17 more"];
-const body = (texts: string[]) => texts.map((text) => sideOf(text, 60));
+const PART_START = ["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "↓ 17 more"];
+const body = (texts: string[]) => texts.map((text) => taskOf(text, 60));
 
 test("the wheel over the band scrolls the band by its lines; the top line stays; the wheel stops at each end", async () => {
   const band = await start({ files: OPEN_21, rows: 14, columns: 60 });
   const top = band.lines()[0];
   assert.deepEqual(band.lines().slice(1, -1), body(PART_START));
   assert.deepEqual(band.wheel(3), { handled: true, render: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 3 more", "○ Task 13", "○ Task 14", "○ Task 15", "↓ 15 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 3 more", "□ Task 13", "□ Task 14", "□ Task 15", "↓ 15 more"]));
   assert.equal(band.lines()[0], top);
   band.wheel(100);
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 17 more", "○ Task 27", "○ Task 28", "○ Task 29", "○ Task 30"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 17 more", "□ Task 27", "□ Task 28", "□ Task 29", "□ Task 30"]));
   // The scroll stopped at the last start: one wheel step up moves at once.
   band.wheel(-1);
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 16 more", "○ Task 26", "○ Task 27", "○ Task 28", "↓ 2 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 16 more", "□ Task 26", "□ Task 27", "□ Task 28", "↓ 2 more"]));
   band.wheel(-100);
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 10", "○ Task 11", "○ Task 12", "○ Task 13", "↓ 17 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "↓ 17 more"]));
   // With no band, the wheel goes on to the transcript.
   const empty = await start({ rows: 14, columns: 60 });
   assert.equal(empty.wheel(3), undefined);
@@ -598,18 +614,18 @@ test("shift+pageDown and shift+pageUp page the band, at the prompt and in a dial
   // 24 rows: in a dialog the band has 8 rows (a body of 6 lines), at the prompt 12 rows (a body of 10 lines).
   const band = await start({ files: OPEN_21, rows: 24, columns: 60 });
   band.dialog();
-  const first = body(["○ Task 10", "○ Task 11", "○ Task 12", "○ Task 13", "○ Task 14", "↓ 16 more"]);
+  const first = body(["□ Task 10", "□ Task 11", "□ Task 12", "□ Task 13", "□ Task 14", "↓ 16 more"]);
   assert.deepEqual(band.lines().slice(1, -1), first);
   assert.equal(band.key("x"), undefined);
   // One page keeps two rows of the page before it.
   assert.deepEqual(band.key("shift+pageDown"), { consume: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 4 more", "○ Task 14", "○ Task 15", "○ Task 16", "○ Task 17", "↓ 13 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 4 more", "□ Task 14", "□ Task 15", "□ Task 16", "□ Task 17", "↓ 13 more"]));
   assert.deepEqual(band.key("shift+pageUp"), { consume: true });
   assert.deepEqual(band.lines().slice(1, -1), first);
   band.prompt_();
   assert.equal(band.lines().length, 12);
   assert.deepEqual(band.key("shift+pageDown"), { consume: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 8 more", ...[18, 19, 20, 21, 22, 23, 24, 25].map((n) => `○ Task ${n}`), "↓ 5 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 8 more", ...[18, 19, 20, 21, 22, 23, 24, 25].map((n) => `□ Task ${n}`), "↓ 5 more"]));
 });
 
 test("a key release does nothing, and a repeat of a held key moves again", async () => {
@@ -626,13 +642,13 @@ test("a page down and a page up before the next draw: the scroll stops at the en
   const band = await start({ files: OPEN_21, rows: 14, columns: 60 });
   band.lines();
   band.wheel(100);
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 17 more", "○ Task 27", "○ Task 28", "○ Task 29", "○ Task 30"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 17 more", "□ Task 27", "□ Task 28", "□ Task 29", "□ Task 30"]));
   band.key("shift+pageDown");
   band.key("shift+pageUp");
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 14 more", "○ Task 24", "○ Task 25", "○ Task 26", "↓ 4 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 14 more", "□ Task 24", "□ Task 25", "□ Task 26", "↓ 4 more"]));
   band.wheel(-100);
   band.wheel(2);
-  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 2 more", "○ Task 12", "○ Task 13", "○ Task 14", "↓ 16 more"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["↑ 2 more", "□ Task 12", "□ Task 13", "□ Task 14", "↓ 16 more"]));
 });
 test("alt+] and alt+[ go on while no document is on the screen, and the band keeps its scroll", async () => {
   piFiles = DOCS;
@@ -741,10 +757,10 @@ const inProgress = (doing: number[]) => ["# Tasks", ...Array.from({ length: 30 }
 const cells = (line: string) => [...line].length;
 
 test("in a band of 24 and of 18 columns each line keeps its borders (C30)", async () => {
-  const wide = await start({ files: { "list.md": inProgress([1, 2, 30]) }, rows: 10, columns: 24 });
-  assert.deepEqual(wide.lines(), [frameTop("Tasks", 24), sideOf("● Task 1", 24), sideOf("● Task 2", 24), sideOf("↓ 28 more, 1 in-pro…", 24), bottomOf(24)]);
+  const wide = await start({ files: { "list.md": inProgress([1, 2, 30]).replace("[ ] Task 9", "[!] Task 9") }, rows: 10, columns: 24 });
+  assert.deepEqual(wide.lines(), [frameTop("Tasks", 24), taskOf("● Task 1", 24), taskOf("● Task 2", 24), sideOf("↓ 28 more, 1 needs-…", 24), bottomOf(24)]);
   const narrow = await start({ files: { "list.md": inProgress([30]) }, rows: 10, columns: 18 });
-  assert.deepEqual(narrow.lines(), [frameTop("Tasks", 18), sideOf("● Task 30", 18), sideOf("○ Task 1", 18), sideOf("↓ 28 more", 18), bottomOf(18)]);
+  assert.deepEqual(narrow.lines(), [frameTop("Tasks", 18), taskOf("□ Task 1", 18), taskOf("□ Task 2", 18), taskOf("↓ 28 more", 18), bottomOf(18)]);
 });
 
 test("at 18 columns a second list and a deep row keep each line in the terminal width, also at a redraw", async () => {
@@ -754,23 +770,26 @@ test("at 18 columns a second list and a deep row keep each line in the terminal 
   await band.tick();
   for (const line of band.lines()) assert.ok(cells(line) <= 18, line);
   assert.match(band.lines()[0]!, /^╭─ .*─╮$/);
-  assert.ok(band.lines().some((line) => /● Deep row/.test(line)));
-  for (const width of [1, 3, 5]) {
-    const tiny = await start({ files: { "a.md": "# A\n- [ ] Alpha\n" }, columns: width });
+  assert.ok(band.lines().some((line) => line.includes("●")));
+  for (const width of [1, 3, 5, 6, 7, 9]) {
+    const tiny = await start({ files: { "a.md": "# A\n- [ ] Alpha\n", "b.md": "# B\n- [ ] Beta\n" }, columns: width, fullscreen: true });
     for (const line of tiny.lines()) assert.ok(cells(line) <= width, `${width}: ${line}`);
   }
+  // The cut of a line keeps its styles.
+  const styled = await start({ files: { "a.md": "# A\n- [ ] Alpha\n", "b.md": "# B\n- [ ] Beta\n" }, columns: 6, theme: marked });
+  assert.match(styled.lines()[2]!, /<b>B<\/>/);
 });
 
 test("redesign R11: a press on a request opens its plan, in the pane or in the full window; a list that changes its order before the click changes nothing", async () => {
   piFiles = { "/d/a.md": "# Plan A", "/d/b.md": "# Plan B", "/d/c.md": "# Plan C" };
-  const row = (name: string, mark = " ") => `- [${mark}] Q${name} Request ${name}\n    now: state ${name}\n    plan: /d/${name.toLowerCase()}.md\n`;
+  const row = (name: string, mark = " ") => `- [${mark}] Q${name} Request ${name}\n    plan: /d/${name.toLowerCase()}.md\n`;
   const files = { "0.md": `# Dispatch\n${row("A")}${row("B")}${row("C")}- [ ] Q9 With no plan\n` };
   const band = await start({ files, fullscreen: true, columns: 120 });
   const y = band.lines().findIndex((line) => line.includes("QC Request C"));
   assert.equal(y, 3);
   assert.deepEqual(band.mouse({ type: "press", button: "left", x: 9, y }), { handled: true, render: false });
-  // C needs the person now: it is the first row at the click.
-  band.write("0.md", `# Dispatch\n${row("A")}${row("B")}${row("C", "!")}`);
+  // A row moves between the draw and the click: the press opens the plan of the row that was drawn.
+  band.write("0.md", `# Dispatch\n${row("C", "!")}${row("A")}${row("B")}`);
   await band.tick();
   assert.match(band.lines()[1]!, /QC Request C/);
   assert.deepEqual(band.mouse({ type: "click", button: "left", x: 9, y }), { handled: true, render: true });
@@ -797,16 +816,21 @@ test("redesign R11: a press on a request opens its plan, in the pane or in the f
   assert.ok(narrow.window.lines().some((line) => line.includes("Plan B")));
 });
 
-test("redesign R11, R8: a press on a request that still names round 1 opens the tab of round 2, also when the file of round 1 is gone, and adds no tab", async () => {
+test("redesign R11, R8: a press on a request that still names round 1 has the arrow and opens the tab of round 2, also when the file of round 1 is gone, and adds no tab", async () => {
   piFiles = { ...DOCS, "/d/r1.md": "# Round one", "/d/r2.md": "# Round two" };
-  const files = { "0.md": "# Dispatch\n- [~] Q1 Pitch\n    now: round 2\n    plan: /d/r1.md\n" };
+  const files = { "0.md": "# Dispatch\n- [~] Q1 Pitch\n    plan: /d/r1.md\n" };
   const band = await start({ files, fullscreen: true, columns: 120 });
   await band.call("sidecar_show", { path: "/d/r1.md", title: "Plan: Q1" });
   await band.call("sidecar_show", { path: "/d/r2.md", title: "Plan: Q1", replaces: "/d/r1.md" });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
   for (const isGone of [false, true]) {
-    if (isGone) delete piFiles["/d/r1.md"];
+    if (isGone) {
+      delete piFiles["/d/r1.md"];
+      // The read of the next second finds no file.
+      await band.tick();
+    }
     await band.call("sidecar_tabs", { action: "view", path: NOTES_DOC });
+    assert.match(band.lines()[1]!, /Q1 Pitch.* › │$/);
     clickBand(band, "Q1 Pitch");
     await settled();
     assert.equal(band.kept()?.shown, "/d/r2.md");
@@ -815,9 +839,10 @@ test("redesign R11, R8: a press on a request that still names round 1 opens the 
   }
 });
 
-test("redesign R11: a press on a request whose plan is gone opens nothing and gives a notice", async () => {
+test("redesign R11: a press on a request whose plan is gone has no arrow, opens nothing and gives a notice", async () => {
   piFiles = {};
   const band = await start({ files: { "0.md": "# Dispatch\n- [ ] Q1 Gone\n    plan: /d/gone.md\n" }, fullscreen: true, columns: 90 });
+  assert.match(band.lines()[1]!, /Q1 Gone.* {3}│$/);
   clickBand(band, "Q1 Gone");
   await settled();
   assert.equal(band.window.isOpen(), false);
@@ -835,7 +860,7 @@ test("/reload keeps the hide of the same session", async () => {
   assert.equal(await second.command(), "sidecar: the band is shown.");
   // Another session starts with the band.
   const other = await start({ files, columns: 40 });
-  assert.deepEqual(other.lines(), [frameTop("A", 40), sideOf("○ a2", 40), bottomOf(40)]);
+  assert.deepEqual(other.lines(), [frameTop("A", 40), taskOf("□ a2", 40), bottomOf(40)]);
 });
 
 
@@ -849,7 +874,7 @@ const LONG = [
 
 // The lines with the agent, and the column where the agent of each starts, with the measure `widthOf`.
 function agentColumns(lines: string[], widthOf: (text: string) => number) {
-  return lines.filter((line) => line.includes(" builder │")).map((line) => widthOf(line.slice(0, line.lastIndexOf("builder"))));
+  return lines.filter((line) => line.includes("builder")).map((line) => widthOf(line.slice(0, line.lastIndexOf("builder"))));
 }
 
 const BURMESE = "# မြန်မာ စာရင်း\n- [ ] မြန်မာ\n- [~] မြန်မာ စာ :: agent (model)\n";
@@ -861,18 +886,20 @@ test("a Burmese name and task keep each line at the terminal width of Pi, also a
   const lines = band.lines();
   assert.equal(lines.length, 4);
   for (const line of lines) assert.equal(cells(line), 88, line);
-  assert.match(lines[2]!, /^│ ○ မြန်မာ +│$/);
+  assert.match(lines[1]!, /^│ □ မြန်မာ +to-do +│$/);
 });
 
-test("a long Burmese task goes on in the next line: each word shows, and the agent keeps its column", async () => {
+test("a long Burmese task is cut in one line with the measure of Pi, and the agent keeps its column", async () => {
   for (const columns of [88, 60, 40, 30]) {
     const band = await start({ files: { "a.md": LONG }, columns, rows: 60 });
     const lines = band.lines();
-    // At 30 columns the band leaves out the agents.
-    assert.deepEqual(agentColumns(lines, cells), columns === 30 ? [] : [columns - 9, columns - 9]);
+    assert.equal(lines.length, 4);
     for (const line of lines) assert.equal(cells(line), columns, line);
-    const text = lines.slice(1, -1).map((line) => line.slice(2, -2).replace(/builder$/, "").trim()).join(" ");
-    assert.equal(text, "○ မြန်မာ language support and testing for labels in the plan table and dialog ○ English language support and testing for labels in the plan table and dialog");
+    for (const line of lines.slice(1, -1)) assert.match(line, /^│ □ .*… /);
+    // The columns of 88 cells: the status, the agent of 7 cells, the model of 8 cells and the arrow. The model goes at 60
+    // columns, the status at 40, and the agent at 30.
+    const at = { 88: 88 - 2 - 2 - 10 - 7, 60: 60 - 2 - 2 - 7, 40: 40 - 2 - 2 - 7 }[columns];
+    assert.deepEqual(agentColumns(lines, cells), at === undefined ? [] : [at, at]);
   }
 });
 
@@ -903,7 +930,7 @@ test("with the visibleWidth of the installed Pi, each line of a Burmese list is 
   }
   for (const columns of [88, 60, 40]) {
     const band = await start({ files: { "a.md": LONG }, columns, extension: withPi });
-    assert.deepEqual(agentColumns(band.lines(), visibleWidth), [columns - 9, columns - 9]);
+    assert.deepEqual(agentColumns(band.lines(), visibleWidth), columns === 88 ? [67, 67] : [columns - 11, columns - 11]);
   }
 });
 
@@ -917,7 +944,7 @@ test("at 18 columns a click on the frame where a cut name or control was does no
       assert.equal(band.mouse({ type: "click", button: "left", x, y: 0 }), undefined);
     }
     assert.equal(band.lines()[0], top);
-    assert.match(band.lines()[1]!, /Alpha/);
+    assert.match(band.lines()[1]!, /□ A/);
   }
 });
 
@@ -925,19 +952,19 @@ test("a band of 2 body lines in a dialog still pages and scrolls; with no rows i
   // 20 rows: in a dialog the band has 4 rows, a body of 2 lines.
   const band = await start({ files: OPEN_21, rows: 20, columns: 60 });
   band.dialog();
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 10", "○ Task 11"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 10", "□ Task 11"]));
   assert.deepEqual(band.key("shift+pageDown"), { consume: true });
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 11", "○ Task 12"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 11", "□ Task 12"]));
   band.wheel(3);
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 14", "○ Task 15"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 14", "□ Task 15"]));
   band.wheel(100);
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 29", "○ Task 30"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 29", "□ Task 30"]));
   band.wheel(-1);
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 28", "○ Task 29"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 28", "□ Task 29"]));
   // Down past the end and up 1 before a draw: the end of a compact body is the last 2 rows.
   band.wheel(5);
   band.wheel(-1);
-  assert.deepEqual(band.lines().slice(1, -1), body(["○ Task 28", "○ Task 29"]));
+  assert.deepEqual(band.lines().slice(1, -1), body(["□ Task 28", "□ Task 29"]));
   // 18 rows: the dialog takes all rows of the band.
   const small = await start({ files: { ...OPEN_21, "x-review.md": REVIEW }, rows: 18, columns: 60 });
   small.dialog();
@@ -945,7 +972,7 @@ test("a band of 2 body lines in a dialog still pages and scrolls; with no rows i
   assert.equal(small.key("alt+]"), undefined);
   assert.equal(small.key("shift+pageDown"), undefined);
   small.prompt_();
-  assert.deepEqual(small.lines().slice(1, 3), body(["○ Task 10", "○ Task 11"]));
+  assert.deepEqual(small.lines().slice(1, 3), body(["□ Task 10", "□ Task 11"]));
 });
 
 // A press and its release on the first `text` of the band.
@@ -1074,7 +1101,7 @@ test("a plan draws its task section as the plan table of the mod, with the text 
   assert.deepEqual(body, [
     " Plan", "", " Intro.", "", " Tasks", "",
     "   Task                                                    Status       Agent     Model",
-    " ✔ T1 Build                                                done         builder   opus",
+    " ✓ T1 Build                                                done         builder   opus",
     " ● T2 Review                                               in-progress  reviewer  gpt",
     "   □ T2a Fix                                               to-do",
     " □ T3 Ship                                                 to-do",
@@ -1755,10 +1782,6 @@ test("the full window: the tab row has \"+\" before the tabs, and no task list; 
   band.window.key("x");
   assert.equal(band.kept()?.shown, "/d/b.md");
   assert.equal(top(), " + │•A │•B ✕ ");
-  // "c" does nothing: the window has no task list.
-  const before = band.window.lines();
-  band.window.key("c");
-  assert.deepEqual(band.window.lines().slice(1), before.slice(1));
   // To "+": the list of the documents, with the keys of the search.
   for (let at = 0; at < 4; at++) band.window.key("left");
   assert.equal(top(), " + │ A │ B ");
@@ -2861,7 +2884,7 @@ test("R4: while the pane shows the documents, the band shows only the task lists
 
 // The band shows the task list of TASKS and the line "New to read" for "Notes", and no text of the document.
 function assertUnread(lines: string[]) {
-  assert.match(lines[0] ?? "", /^╭─ Tasks ─+╮$/);
+  assert.match(lines[0] ?? "", /^╭─ Tasks ─+ ▸ Show completed ─╮$/);
   assert.match(lines[1] ?? "", /● Draw the task list/);
   assert.match(lines.at(-2) ?? "", /^│ • New to read: Notes +\/sidecar │$/);
   assert.doesNotMatch(lines.join("\n"), /Notes line|✕/);
@@ -3108,9 +3131,9 @@ test("R6: a press in the pane gives it the keys: Left, PageDown and x act in the
   assert.equal(band.focused(), band.editor);
 });
 
-test("R6: in one frame of the pane and the band, a click on a tab of the pane opens it, and a press on the names of the band keeps the document of the pane", async () => {
+test("R6: in one frame of the pane and the band, a click on a tab of the pane opens it, and a press on \"Show completed\" keeps the document of the pane", async () => {
   piFiles = DOCS;
-  const waits = "# Dispatch\n- [ ] Q3 Calendar page\n    now: wait for Q2\n- [ ] Q4 Shop cart\n    now: wait for Q2\n";
+  const waits = "# Dispatch\n- [x] Q3 Calendar page\n- [ ] Q4 Shop cart\n";
   const band = await start({ fullscreen: true, columns: 120, files: { "0.md": waits } });
   await band.call("sidecar_show", { path: NOTES_DOC, title: "Notes" });
   await band.call("sidecar_show", { path: PLAN_DOC, title: "Plan" });
@@ -3122,7 +3145,7 @@ test("R6: in one frame of the pane and the band, a click on a tab of the pane op
   assert.deepEqual(pane.handleMouse({ type: "click", button: "left", x, y: 0 }), { handled: true, render: true });
   assert.equal(band.kept()?.shown, NOTES_DOC);
   pane.render(60);
-  clickBand(band, "▸ names");
+  clickBand(band, "Show completed");
   assert.match(band.lines().join("\n"), /Q3 Calendar page/);
   const lines = pane.render(60);
   assert.match(lines[0] ?? "", /Notes ✕/);
@@ -3415,30 +3438,30 @@ const Q4_FRAMES: Record<number, string[]> = {
     "│ ● T1 The new rules in int…  q4-builder-pl…  claude-opus… │",
     "│   □ Review                  q4-reviewer     gpt-6.3-ast… │",
     "│ □ T3 Trials of the new ru…  q4-trial        deepseek-v4… │",
-    "│ ✔ T2 The new pull request…  q4-builder-pr   claude-opus… │",
+    "│ ✓ T2 The new pull request…  q4-builder-pr   claude-opus… │",
   ],
   80: [
     "│ ● T1 The new rules in interr…  in-progress  q4-builder-plan  claude-opus-5-6 │",
     "│   □ Review                     to-do        q4-reviewer      gpt-6.3-astra   │",
     "│ □ T3 Trials of the new rules…  to-do        q4-trial         deepseek-v4-pro │",
-    "│ ✔ T2 The new pull request bo…  done         q4-builder-pr    claude-opus-5-6 │",
+    "│ ✓ T2 The new pull request bo…  done         q4-builder-pr    claude-opus-5-6 │",
   ],
   88: [
     "│ ● T1 The new rules in i…  in-progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
     "│   □ Review                to-do        q4-reviewer      gpt-6.3-astra    Codex       │",
     "│ □ T3 Trials of the new …  to-do        q4-trial         deepseek-v4-pro  Pi          │",
-    "│ ✔ T2 The new pull reque…  done         q4-builder-pr    claude-opus-5-6  Claude Code │",
+    "│ ✓ T2 The new pull reque…  done         q4-builder-pr    claude-opus-5-6  Claude Code │",
   ],
   100: [
     "│ ● T1 The new rules in interrogate a…  in-progress  q4-builder-plan  claude-opus-5-6  Claude Code │",
     "│   □ Review                            to-do        q4-reviewer      gpt-6.3-astra    Codex       │",
     "│ □ T3 Trials of the new rules on rea…  to-do        q4-trial         deepseek-v4-pro  Pi          │",
-    "│ ✔ T2 The new pull request body and …  done         q4-builder-pr    claude-opus-5-6  Claude Code │",
+    "│ ✓ T2 The new pull request body and …  done         q4-builder-pr    claude-opus-5-6  Claude Code │",
   ],
 };
 const Q4_PLAN = Q4.replace("# Q4", "## Tasks");
 
-test("Q6 R3, R4: the plan table draws the rows of Q4 at 60, 80, 88 and 100 columns as Claude Code does; the header is whole; the band draws the open rows with their agents", async () => {
+test("Q6 R3, R4: the plan table draws the rows of Q4 at 60, 80, 88 and 100 columns as Claude Code does; the header is whole; the band draws each open row in one line with its agent", async () => {
   piFiles = { "/d/q4.md": Q4_PLAN, "/d/pi.md": "## Tasks\n- [ ] One :: a (gpt, Pi)\n- [ ] Two :: b (opus, Pi)\n" };
   for (const columns of [60, 80, 88, 100]) {
     // A document has 1 empty column on each side: the table has the width of the rows of a frame of 2 columns more. The
@@ -3456,11 +3479,9 @@ test("Q6 R3, R4: the plan table draws the rows of Q4 at 60, 80, 88 and 100 colum
   const band = await start({ files: { "q4.md": Q4 }, columns: 60 });
   assert.deepEqual(band.lines(), [
     frameTop("Q4", 60),
-    "│ ● T1 The new rules in interrogate and    q4-builder-plan │",
-    "│   dispatch                                               │",
-    "│   ○ Review                               q4-reviewer     │",
-    "│ ○ T3 Trials of the new rules on real     q4-trial        │",
-    "│   cases                                                  │",
+    agentOf("● T1 The new rules in i…", "q4-builder-plan", 60),
+    agentOf("  □ Review", "q4-reviewer", 60, 15),
+    agentOf("□ T3 Trials of the new …", "q4-trial", 60, 15),
     bottomOf(60),
   ]);
 });
@@ -3469,27 +3490,38 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   const text = "# S\n- [~] Doing :: agent (opus-5-5, Pi)\n- [x] Did :: agent (jev-1.16, Pi)\n- [x] Did too :: agent (deepseek-v4, Pi)\n- [ ] Open :: agent (openai-codex/gpt-6.3-astra, Codex)\n- [ ] Open too :: agent (jev-1.16, Pi)\n- [~] Doing too :: agent (kimi, claude code)\n";
   piFiles = { "/d/s.md": text.replace("# S", "## Tasks") };
   const expected = [
-    ["<warning><b>●</></>", "<b>Doing</>", "<warning><b>in-progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
-    ["<success>✔</>", "<s>Did</>", "<success>done</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
-    ["<success>✔</>", "<s>Did too</>", "<success>done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
+    ["<#ca80ff><b>●</></>", "<b>Doing</>", "<#ca80ff><b>in-progress</></>", "agent", "<#d97757>opus-5-5</>", "Pi"],
+    ["<success>✓</>", "<s>Did</>", "<success>done</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
+    ["<success>✓</>", "<s>Did too</>", "<success>done</>", "<dim>agent</>", "<#5c9dff>deepseek-v4</>", "<dim>Pi</>"],
     ["<dim>□</>", "<dim>Open</>", "<dim>to-do</>", "<dim>agent</>", "<#7ad67a>openai-codex/gpt-6.3-astra</>", "<#7ad67a>Codex</>"],
     ["<dim>□</>", "<dim>Open too</>", "<dim>to-do</>", "<dim>agent</>", "<dim>jev-1.16</>", "<dim>Pi</>"],
-    ["<warning><b>●</></>", "<b>Doing too</>", "<warning><b>in-progress</></>", "agent", "<#3d97ff>kimi</>", "<#d97757>claude code</>"],
+    ["<#ca80ff><b>●</></>", "<b>Doing too</>", "<#ca80ff><b>in-progress</></>", "agent", "<#3d97ff>kimi</>", "<#d97757>claude code</>"],
   ];
   // The mark and the task have 1 cell between them, the columns 2 or more.
   const cellsIn = (line: string) => line.trim().split(/ {2,}/).flatMap((cell, at) => (at === 0 ? [cell.slice(0, cell.indexOf(" ")), cell.slice(cell.indexOf(" ") + 1)] : [cell]));
-  // The band has a green mark for a row in progress, and dim open rows. It has no done row and no model.
+  // The band keeps the sequence of the list. A row in progress has a purple mark and status, and an open row is dim except its model.
   const band = await start({ files: { "s.md": text }, columns: 120, theme: marked });
   const drawn = band.lines().slice(1, -1);
-  assert.deepEqual(drawn.map((line) => line.replaceAll(/<[^>]*>|│/g, "").trim().split(/ {2,}/)), [["● Doing", "agent"], ["● Doing too", "agent"], ["○ Open", "agent"], ["○ Open too", "agent"]]);
-  for (const line of drawn.slice(0, 2)) assert.match(line, /<success>● <\/>Doing/);
-  for (const line of drawn.slice(2)) assert.match(line, /<dim>○ <\/><dim>Open.*<dim> +agent<\/>/);
+  assert.deepEqual(drawn.map((line) => line.replaceAll(/<[^>]*>|│/g, "").trim().split(/ {2,}/)), [
+    ["● Doing", "in-progress", "agent", "opus-5-5"], ["□ Open", "to-do", "agent", "openai-codex/gpt-6.3-astra"], ["□ Open too", "to-do", "agent", "jev-1.16"], ["● Doing too", "in-progress", "agent", "kimi"],
+  ]);
+  for (const line of [drawn[0]!, drawn[3]!]) assert.match(line, /<#ca80ff>● <\/>Doing.*<#ca80ff>in-progress<\/> +agent +<#(d97757|3d97ff)>/);
+  for (const line of drawn.slice(1, 3)) assert.match(line, /<dim>□ <\/><dim>Open.*<dim>to-do<\/> +<dim>agent<\/> +<(#7ad67a|dim)>/);
   const plan = await windowed({ columns: 108, theme: marked });
   await plan.call("sidecar_show", { path: "/d/s.md", title: "Plan: S" });
   const lines = plan.lines();
   const at = lines.findIndex((line) => line.includes("Agent"));
   assert.deepEqual(lines[at]!.trim().split(/ {2,}/), ["Task", "Status", "Agent", "Model", "Harness"].map((word) => `<dim>${word}</>`));
   assert.deepEqual(lines.slice(at + 1, at + 7).map(cellsIn), expected);
+});
+
+test("a task that needs the person has its mark, its name and its status in the color of the state in the plan table", async () => {
+  piFiles = { "/d/n.md": "## Tasks\n- [!] Ask :: agent (jev-1.16, Pi)\n" };
+  const plan = await windowed({ columns: 108, theme: marked });
+  await plan.call("sidecar_show", { path: "/d/n.md", title: "Plan: N" });
+  const line = plan.lines().find((one) => one.includes("Ask"))!;
+  for (const text of ["▲", "Ask", "needs-you"]) assert.ok(line.includes(`<warning><b>${text}</></>`), line);
+  assert.ok(line.includes("<dim>agent</>"), line);
 });
 
 test("Q6 R7: with the installed Pi, the model colors draw in a terminal with truecolor and with 256 colors, in the full window and in the pane beside the chat", { skip: installed ? false : "no installed Pi" }, async () => {
@@ -3580,81 +3612,258 @@ test("Q6 R3: in a plan table of 14 columns, the indent of a nested row stays in 
   assert.deepEqual(drawn.slice(at, at + 3), lines.map((line) => ` ${line}`));
 });
 
-// The plan Q7: the scene of the list "Dispatch" at 107 columns, with the fixtures of mods/sidecar/tests/band.test.tsx.
-const DISPATCH = [
-  "# Dispatch",
-  "- [x] Q1 Settled",
-  "    plan: @Q6@",
-  "- [x] Q2 Settled",
-  "- [x] Q3 Settled",
-  "- [~] Q4 More trust in agents: building :: q4-agent-trust (claude-opus-5-6, Claude Code)",
-  "    > The words of the person.",
-  "    plan: @Q4@",
-  "- [ ] Q5 Orchestration skill as the third skill",
-  "    plan: @Q6@",
-  "- [~] Q6 Task columns, status and model colors: building :: q6-task-columns (claude-opus-5-6, Claude Code)",
-  "    plan: @Q6@",
-].join("\n");
-const Q4_TASKS = [
-  "# Plan: Q4", "- [ ] Not in the section", "## Tasks",
-  "- [x] T1 The new rules in interrogate, dispatch and more :: q4-builder-plan (claude-opus-5-6, Claude Code)",
-  "  - [ ] Review :: q4-reviewer (gpt-6.3-astra, Codex)",
-  "- [x] T2 The new pull request body: skill, helper and more :: q4-builder-pr (claude-opus-5-6, Claude Code)",
-  "  - [x] Review :: q4-reviewer (gpt-6.3-astra, Codex)",
-  "- [~] T3 Three trials of the new rules on real cases :: q4-trial-plan, q4-trial-pr, q4-trial-ci (claude-opus-5-6, Claude Code)",
-  "## Delivery", "- [ ] Not in the section",
-].join("\n");
-const Q6_TASKS = "## Tasks\n- [ ] T1 The new columns and colors in the band :: q6-builder (claude-opus-5-6, Claude Code)\n";
-// The rows of the band: the step of the plan of Q4 with one line for each agent, and no done task, model or harness.
-const DISPATCH_ROWS = [
-  ["● Q4 More trust in agents: building", ""],
-  ["    T3 Three trials of the new rules on real cases", "q4-trial-plan"],
-  ["", "q4-trial-pr"],
-  ["", "q4-trial-ci"],
-  ["● Q6 Task columns, status and model colors: building", "q6-task-columns"],
-  ["○ Q5 Orchestration skill as the third skill", ""],
-].map(([task, agent]) => sideOf(`${task!.padEnd(88)}${agent!.padEnd(15)}`, 107));
+// The band as a table: one line for each row at each size. The example list with its frames is in the shared cases of the
+// mod, so the two harnesses give the same lines.
 
-// The list "Dispatch" with its plans on disk in the folder `name`.
-function dispatchFiles(name: string) {
+// The example list with its plans on disk in the folder `name`. One plan that the list names has no file.
+function exampleFiles(name: string) {
   const folder = join(AGENT, name);
   mkdirSync(folder, { recursive: true });
-  const [q4, q6] = [join(folder, "q4.md"), join(folder, "q6.md")];
-  writeFileSync(q4, Q4_TASKS);
-  writeFileSync(q6, Q6_TASKS);
-  return { q4, files: { "0-dispatch.md": DISPATCH.replaceAll("@Q4@", q4).replaceAll("@Q6@", q6) } };
+  for (const [file, text] of Object.entries(BAND_EXAMPLE.plans)) writeFileSync(join(folder, file), text);
+  return { "0-requests.md": BAND_EXAMPLE.list.replaceAll(/\/plans\/(\S+)/g, (_all, file: string) => join(folder, file)) };
+}
+const frameAt = (columns: number, isCompletedShown: boolean) =>
+  BAND_EXAMPLE.frames.find((one) => one.columns === columns && one.isCompletedShown === isCompletedShown)!.lines;
+
+for (const { columns, isCompletedShown, lines } of BAND_EXAMPLE.frames) {
+  test(`Scene 1: the whole frame of the example list at ${columns} columns${isCompletedShown ? ", with the finished rows" : ""}`, async () => {
+    const band = await start({ files: exampleFiles("scene"), fullscreen: true, rows: 60, columns });
+    if (isCompletedShown) assert.deepEqual(band.press("▸ Show completed"), { handled: true, render: true });
+    assert.deepEqual(band.lines(), lines);
+    await settled();
+  });
 }
 
-test("Q7 R1, R7, R8: at 107 columns, the band draws the step of each plan and one line for each agent; a changed mark shows at the next read", async () => {
-  const { q4, files } = dispatchFiles("q7-scene");
-  const band = await start({ files, rows: 30, columns: 107 });
-  assert.deepEqual(band.lines(), [frameTop("Dispatch", 107), ...DISPATCH_ROWS, bottomOf(107)]);
-  writeFileSync(q4, Q4_TASKS.replace("- [~] T3 Three trials of the new rules on real cases :: q4-trial-plan, q4-trial-pr, q4-trial-ci", "- [x] T3 Three trials\n- [~] T4 Delivery :: q4-delivery"));
-  await band.tick();
-  const lines = band.lines();
-  assert.match(lines.join("\n"), /T4 Delivery +q4-delivery/);
-  assert.doesNotMatch(lines.join("\n"), /Three trials|q4-trial/);
-});
-
-test("Q7 R7: the wheel scrolls the nested rows, and the band keeps them during a question", async () => {
-  const { files } = dispatchFiles("q7-scroll");
+test("the wheel scrolls the tasks of the requests, the lines of the hidden rows count the rows that need the person, and the band keeps the rows during a question", async () => {
+  const rows = frameAt(107, false).slice(1, -1);
+  const more = (arrow: string, hidden: string[]) => {
+    const needs = hidden.filter((line) => line.includes("needs-you")).length;
+    return sideOf(`${arrow} ${hidden.length} more${needs > 0 ? `, ${needs} needs-you` : ""}`, 107);
+  };
+  assert.ok(rows.slice(4).some((line) => line.includes("needs-you")));
   // 14 rows: a body of 5 lines.
-  const band = await start({ files, rows: 14, columns: 107 });
-  const more = (text: string) => sideOf(text, 107);
-  assert.deepEqual(band.lines().slice(1, -1), [...DISPATCH_ROWS.slice(0, 4), more("↓ 2 more, 1 in-progress")]);
+  const band = await start({ files: exampleFiles("scroll"), fullscreen: true, rows: 14, columns: 107 });
+  assert.deepEqual(band.lines().slice(1, -1), [...rows.slice(0, 4), more("↓", rows.slice(4))]);
   band.wheel(1);
-  assert.deepEqual(band.lines().slice(1, -1), [more("↑ 1 more"), ...DISPATCH_ROWS.slice(1, 4), more("↓ 2 more, 1 in-progress")]);
+  assert.deepEqual(band.lines().slice(1, -1), [more("↑", rows.slice(0, 1)), ...rows.slice(1, 4), more("↓", rows.slice(4))]);
   band.wheel(100);
-  assert.deepEqual(band.lines().slice(1, -1), [more("↑ 2 more"), ...DISPATCH_ROWS.slice(2)]);
-  const asked = await start({ files, rows: 36, columns: 107 });
+  assert.deepEqual(band.lines().slice(1, -1), [more("↑", rows.slice(0, -4)), ...rows.slice(-4)]);
+  const asked = await start({ files: exampleFiles("scroll"), fullscreen: true, rows: 60, columns: 107 });
   asked.dialog();
-  assert.deepEqual(asked.lines().slice(1, -1), DISPATCH_ROWS);
+  assert.deepEqual(asked.lines().slice(1, -1), rows);
 });
 
-test("Q7 R3: an open row shows also when the rows above it at a higher level are done", async () => {
-  const band = await start({ files: { "a.md": "# A\n- [x] A\n  - [x] A1\n    - [ ] A2\n  - [x] A3\n- [x] B\n- [ ] C\n" }, columns: 60 });
-  assert.deepEqual(band.lines().slice(1, -1), [sideOf("    ○ A2", 60), sideOf("○ C", 60)]);
+test("one line: from 30 to 200 columns, with names of 5 to 80 characters, each row has one line and each line has the width of the terminal", async () => {
+  const marks = ["~", "!", " ", "-"];
+  const rows = Array.from({ length: 16 }, (_, at) => `${"  ".repeat(at % 3)}- [${marks[at % 4]}] ${"n".repeat(5 * at + 5)} :: importer-reviewer (claude-opus-5-6)`);
+  const band = await start({ files: { "a.md": ["# Names", ...rows].join("\n") }, fullscreen: true, rows: 60 });
+  for (let columns = 30; columns <= 200; columns++) {
+    const lines = band.redraw(columns);
+    assert.equal(lines.length, 18, `${columns}`);
+    for (const line of lines) assert.equal(cells(line), columns, line);
+    assert.ok(lines[0]!.endsWith(columns < 34 ? " ▸ ─╮" : " ▸ Show completed ─╮"), lines[0]);
+  }
 });
+
+test("first line: with a list name of 40 characters, from 30 to 200 columns, the control shows at the full width, and a click on it works on the two sides of 34 columns", async () => {
+  const files = { "a.md": `# ${"N".repeat(40)}\n- [x] One\n- [ ] Two\n` };
+  const endOf = (columns: number) => (columns < 34 ? " ▸ ─╮" : " ▸ Show completed ─╮");
+  const swept = await start({ files, fullscreen: true });
+  for (let columns = 30; columns <= 200; columns++) {
+    const line = swept.redraw(columns)[0]!;
+    assert.equal(cells(line), columns, line);
+    assert.ok(line.startsWith("╭─ N") && line.endsWith(endOf(columns)), line);
+  }
+  for (const columns of [33, 34]) {
+    const band = await start({ files, fullscreen: true, columns });
+    assert.equal(band.lines().length, 3);
+    assert.deepEqual(band.press(columns < 34 ? "▸" : "Show completed"), { handled: true, render: true });
+    assert.equal(band.lines().length, 4);
+    assert.match(band.lines()[1]!, /✓ One/);
+    await settled();
+  }
+});
+
+test("narrow sequence: the model goes first, then the status, then the agent, and none comes back at a smaller width", async () => {
+  const band = await start({ files: { "a.md": "- [~] Import limits :: importer-reviewer (gpt-6.2-sol)\n" } });
+  const shown: [number, string][] = [];
+  for (let columns = 200; columns >= 30; columns--) {
+    const now = ["importer-reviewer", "in-progress", "gpt-6.2-sol"].filter((text) => band.redraw(columns)[1]!.includes(text)).join(" ");
+    if (now !== shown.at(-1)?.[1]) shown.push([columns, now]);
+  }
+  assert.deepEqual(shown, [[200, "importer-reviewer in-progress gpt-6.2-sol"], [74, "importer-reviewer in-progress"], [61, "importer-reviewer"], [48, ""]]);
+});
+
+test("the rows keep the order of the file: a changed mark shows at the next read and moves no row, and only a request in progress or one that needs the person has its tasks", async () => {
+  const plan = join(AGENT, "order-plan.md");
+  writeFileSync(plan, "## Tasks\n- [-] T1\n- [ ] T2\n- [x] T3\n- [~] T4\n");
+  const list = (one: string, two: string) => `# A\n- [${one}] One\n    plan: ${plan}\n- [${two}] Two\n    plan: ${plan}\n- [~] Three\n`;
+  const band = await start({ files: { "a.md": list(" ", "~") }, columns: 60 });
+  const rows = (...lines: string[]) => lines.map((line) => taskOf(line, 60));
+  const tasks = ["  – T1", "  □ T2", "  ● T4"];
+  assert.deepEqual(band.lines().slice(1, -1), rows("□ One", "● Two", ...tasks, "● Three"));
+  band.write("a.md", list("!", "-"));
+  await band.tick();
+  assert.deepEqual(band.lines().slice(1, -1), rows("▲ One", ...tasks, "– Two", "● Three"));
+});
+
+test("a done row shows while a deeper row below it is open", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [x] A\n  - [x] A1\n    - [ ] A2\n  - [x] A3\n- [x] B\n- [ ] C\n" }, columns: 60 });
+  assert.deepEqual(band.lines().slice(1, -1), ["✓ A", "  ✓ A1", "    □ A2", "□ C"].map((line) => taskOf(line, 60)));
+});
+
+test("highlight: the mark, the name and the status of a row that needs the person are yellow and bold at each width, and no other row has it", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] Doing :: a-one\n- [!] Ask :: a-two\n- [ ] Open\n- [-] Hold\n" }, theme: marked });
+  const yellow = (text: string) => `<warning><b>${text}</></>`;
+  for (const columns of [200, 60, 30]) {
+    const [doing, needs, ...others] = band.redraw(columns).slice(1, -1) as [string, string, ...string[]];
+    for (const text of ["▲ ", "Ask", ...(columns === 30 ? [] : ["needs-you"])]) assert.ok(needs.includes(yellow(text)), needs);
+    for (const line of [doing, ...others]) assert.doesNotMatch(line, /<warning>|<b>/);
+  }
+});
+
+const FINISHED = "# A\n- [x] One\n- [ ] Two\n";
+
+test("Show completed: a press shows the finished rows of each list and a second press hides them; a new session and a different project start with the last choice", async () => {
+  const files = { "a.md": FINISHED, "b.md": "# B\n- [ ] Three\n- [x] Four\n", "c.md": "# C\n- [x] Five\n" };
+  const band = await start({ files, fullscreen: true, columns: 60 });
+  const names = (one: typeof band) => one.lines().slice(1, -1).map((line) => line.slice(2).split("  ")[0]!.replace(/ ─.*$/, "").trim());
+  const [closed, open] = [["□ Two", "B", "□ Three"], ["✓ One", "□ Two", "B", "□ Three", "✓ Four"]];
+  assert.deepEqual(names(band), closed);
+  band.press("▸ Show completed");
+  // A list in which each row is done does not show.
+  assert.deepEqual(names(band), open);
+  assert.ok(band.lines()[0]!.endsWith(" ▾ Hide completed ─╮"));
+  await settled();
+  assert.deepEqual(names(await start({ files, fullscreen: true, columns: 60, cwd: "/home/u/other", keepsChoice: true })), open);
+  band.press("▾ Hide completed");
+  assert.deepEqual(names(band), closed);
+  await settled();
+  assert.deepEqual(names(await start({ files, fullscreen: true, columns: 60, keepsChoice: true })), closed);
+});
+
+test("Show completed: the end of a session waits for the write of the choice, so the next session starts with it", async () => {
+  const files = { "a.md": FINISHED };
+  const band = await start({ files, fullscreen: true, columns: 60 });
+  band.press("▸ Show completed");
+  await band.stop("reload");
+  const next = await start({ files, fullscreen: true, columns: 60, keepsChoice: true });
+  assert.match(next.lines()[1]!, /✓ One +done/);
+});
+
+test("Show completed: with a file of the choice that cannot be read, the band shows with the finished rows hidden; a press works, and a notice says that the choice is not kept", async () => {
+  // A folder in the place of the file: no read and no write works, on each system.
+  rmSync(COMPLETED, { force: true });
+  mkdirSync(COMPLETED, { recursive: true });
+  const band = await start({ files: { "a.md": FINISHED }, fullscreen: true, columns: 60, keepsChoice: true });
+  assert.equal(band.lines().length, 3);
+  band.press("▸ Show completed");
+  assert.equal(band.lines().length, 4);
+  await settled();
+  assert.match(band.notes.at(-1) ?? "", /choice/);
+});
+
+test("Show completed: regular mode has no control, and the band follows the last choice from fullscreen mode", async () => {
+  const files = { "a.md": FINISHED };
+  const band = await start({ files, fullscreen: true, columns: 60 });
+  band.press("▸ Show completed");
+  await settled();
+  const regular = await start({ files, columns: 60, keepsChoice: true });
+  assert.equal(regular.lines()[0], frameTop("A", 60));
+  assert.match(regular.lines()[1]!, /✓ One +done/);
+});
+
+test("arrow: a row has the arrow while a press opens its plan, in each state; a file that comes or goes shows at the next read", async () => {
+  const plan = join(AGENT, "arrow-plan.md");
+  const text = ["~", "!", " ", "-"].map((mark) => `- [${mark}] Row ${mark}\n    plan: ${plan}\n`).join("");
+  rmSync(plan, { force: true });
+  const band = await start({ files: { "a.md": `# A\n${text}- [ ] No plan\n` }, fullscreen: true, columns: 60 });
+  const arrows = () => band.lines().slice(1, -1).map((line) => line.endsWith(" › │"));
+  assert.deepEqual(arrows(), Array(5).fill(false));
+  writeFileSync(plan, "# Plan\n");
+  await band.tick();
+  assert.deepEqual(arrows(), [true, true, true, true, false]);
+  rmSync(plan);
+  await band.tick();
+  assert.deepEqual(arrows(), Array(5).fill(false));
+});
+
+test("a click on a done row that shows opens its plan", async () => {
+  const plan = join(AGENT, "done-plan.md");
+  writeFileSync(plan, "# Plan\n");
+  const band = await start({ files: { "a.md": `# A\n- [x] Built\n    plan: ${plan}\n- [ ] Open\n` }, fullscreen: true, columns: 120 });
+  band.press("▸ Show completed");
+  assert.match(band.lines()[1]!, /✓ Built.* › │$/);
+  clickBand(band, "Built");
+  await settled();
+  assert.equal(band.kept()?.shown, plan);
+});
+
+test("four requests with the same mark and the same wait have four rows, and a click on each opens its own plan", async () => {
+  const names = ["One", "Two", "Three", "Four"];
+  const planOf = (name: string) => join(AGENT, `wait-${name}.md`);
+  for (const name of names) writeFileSync(planOf(name), "# Plan\n");
+  const rows = names.map((name) => `- [ ] ${name}\n    now: Waits\n    plan: ${planOf(name)}\n`).join("");
+  const band = await start({ files: { "a.md": `# A\n${rows}` }, fullscreen: true, columns: 120 });
+  assert.deepEqual(band.lines().slice(1, -1), names.map((name) => taskOf(`□ ${name}`, 120, "›")));
+  for (const name of names) {
+    clickBand(band, `□ ${name}`);
+    await settled();
+    assert.equal(band.kept()?.shown, planOf(name));
+  }
+});
+
+test("a task with two agents has one line for each agent while the agent column shows, else one line", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] Doing :: importer-reviewer, importer-b (jev-1.16, Pi)\n" }, columns: 49 });
+  assert.deepEqual([49, 48].map((columns) => band.redraw(columns).slice(1, -1)), [
+    [columnsAt("● Doing", 49, ["importer-reviewer"]), columnsAt("", 49, ["importer-b       "])],
+    [columnsAt("● Doing", 48, [])],
+  ]);
+});
+
+test("a question with a band of 2 body lines: a hidden row that needs the person gives one row and the line for the hidden rows", async () => {
+  const drawn = async (third: string) => {
+    const band = await start({ files: { "a.md": `# A\n- [~] A\n- [ ] B\n- [${third}] C\n` }, columns: 60, rows: 20 });
+    band.dialog();
+    return band.lines().slice(1, -1);
+  };
+  assert.deepEqual(await drawn("!"), [taskOf("● A", 60), sideOf("↓ 2 more, 1 needs-you", 60)]);
+  assert.deepEqual(await drawn(" "), [taskOf("● A", 60), taskOf("□ B", 60)]);
+});
+
+test("a name that is cut keeps an emoji whole, in a row and in the line with the name of a list", async () => {
+  const emojis = ["👩🏽‍💻", "🏳️‍🌈"];
+  const files = { "a.md": `# A\n- [!] Review the change to ${emojis[0]} icons\n`, "b.md": `# The flag of the team ${emojis[1]} and more\n- [ ] Row\n` };
+  const band = await start({ files, columns: 60 });
+  const whole = new Set<string>();
+  for (let columns = 28; columns <= 48; columns++) {
+    const text = band.redraw(columns).join("\n");
+    for (const emoji of emojis) if (text.includes(emoji)) whole.add(emoji);
+    assert.doesNotMatch(emojis.reduce((left, emoji) => left.replaceAll(emoji, ""), text), /[👩🏽💻🏳🌈\u200D\uFE0F]/u, `${columns}`);
+  }
+  assert.equal(whole.size, 2);
+});
+
+test("a press on a row of a list that names one plan opens that plan", async () => {
+  const plan = join(AGENT, "one-plan.md");
+  writeFileSync(plan, "# Plan\n\n## Tasks\n- [ ] T1 Build\n- [ ] T2 Test\n");
+  const band = await start({ files: { "a.md": `# Whole\nplan: ${plan}\n` }, fullscreen: true, columns: 120 });
+  assert.match(band.lines()[2]!, /T2 Test.* › │$/);
+  clickBand(band, "T2 Test");
+  await settled();
+  assert.deepEqual(band.kept()?.tabs, [{ path: plan, title: "Plan: Whole" }]);
+});
+
+test("a line now: and a shared wait change nothing, and the band starts no process", async () => {
+  const waits = "# D\n- [ ] Q3 Calendar page :: one\n    now: wait for Q2\n- [ ] Q4 Shop cart :: two\n    now: wait for Q2\n";
+  const band = await start({ files: { "0.md": waits }, columns: 60 });
+  for (let at = 0; at < 6; at++) await band.tick();
+  assert.deepEqual(band.lines(), [frameTop("D", 60), agentOf("□ Q3 Calendar page", "one", 60), agentOf("□ Q4 Shop cart", "two", 60), bottomOf(60)]);
+  assert.equal(processes, 0);
+});
+
+// A task with three agents.
+const Q4_TASKS = "# Plan: Q4\n## Tasks\n- [~] T3 Three trials of the new rules on real cases :: q4-trial-plan, q4-trial-pr, q4-trial-ci (claude-opus-5-6, Claude Code)\n";
 
 test("Q7 R8: the plan table has one line for each agent, with the full names; in a done row, the agent and the harness are dim in each line", async () => {
   piFiles = { "/d/q4.md": Q4_TASKS, "/d/done.md": "## Tasks\n- [x] Did :: a-one, a-two (jev-1.16, Pi)\n" };
@@ -3700,22 +3909,14 @@ test("Q9 R7: an added line of a task in progress is not dim, and an added line o
   const styled = await start({ files: { "a.md": "# A\n- [~] Now :: a-one, a-two (jev-1.16, Pi)\n- [ ] Next :: b-one, b-two (jev-1.16, Pi)\n" }, columns: 90, theme: marked });
   const lineOf = (name: string) => styled.lines().find((line) => line.includes(name))!;
   for (const name of ["a-one", "a-two"]) assert.match(lineOf(name), new RegExp(`[^>]${name}`));
-  for (const name of ["b-one", "b-two"]) assert.match(lineOf(name), new RegExp(`<dim> +${name}</>`));
+  for (const name of ["b-one", "b-two"]) assert.match(lineOf(name), new RegExp(`<dim>${name}</>`));
 });
 
-// The plan Q10: a list with a request in each state, not in the order of the band.
-const Q10_PLAN = join(AGENT, "q10-plan.md");
-const Q10 = [
-  "# Dispatch", "- [-] Q5 Skill", `    plan: ${Q10_PLAN}`, "- [x] Q1 Icon", "- [~] Q9 Colors", `    plan: ${Q10_PLAN}`, "- [ ] Q12 Example", "- [~] Q10 Order", "",
-].join("\n");
+// A plan with a task in each open state.
 const Q10_TASKS = "## Tasks\n- [-] T1 Docs\n- [ ] T2 Harness\n- [~] T3 Gradient\n  - [ ] Review\n";
 
-test("Q10 R1 to R5, R8: the band has the rows by state, with the step of a plan and no task of a plan on hold; the plan table keeps the sequence of the plan and has the four status names", async () => {
-  writeFileSync(Q10_PLAN, Q10_TASKS);
+test("Q10 R4, R8: the plan table keeps the sequence of the plan and has the status names", async () => {
   piFiles = { "/d/q10.md": Q10_TASKS };
-  const band = await start({ files: { "0-dispatch.md": Q10 }, rows: 40, columns: 60 });
-  const rows = ["● Q9 Colors", "  T3 Gradient", "● Q10 Order", "○ Q12 Example", "– Q5 Skill"];
-  assert.deepEqual(band.lines(), [frameTop("Dispatch", 60), ...rows.map((text) => sideOf(text, 60)), bottomOf(60)]);
   const plan = await windowed({ columns: 58 });
   await plan.call("sidecar_show", { path: "/d/q10.md", title: "Plan: Q10" });
   const lines = plan.lines();
@@ -3726,123 +3927,12 @@ test("Q10 R1 to R5, R8: the band has the rows by state, with the step of a plan 
 test("Q10 R5: a row on hold and its added agent lines are dim", async () => {
   const styled = await start({ files: { "a.md": "# A\n- [-] Later :: a-one, a-two (jev-1.16, Pi)\n" }, columns: 90, theme: marked });
   const [first, second] = styled.lines().slice(1, 3) as [string, string];
-  assert.match(first, /<dim>– <\/><dim>Later +<\/><dim> +a-one<\/>/);
-  assert.match(second, /<dim> +a-two<\/>/);
-});
-
-test("Q10 R6: a changed mark moves the row and the rows below it at the next read", async () => {
-  const text = "# A\n- [~] One\n  - [ ] One a\n- [ ] Two\n";
-  const band = await start({ files: { "a.md": text }, columns: 60 });
-  const rows = (lines: string[]) => lines.map((line) => sideOf(line, 60));
-  assert.deepEqual(band.lines().slice(1, -1), rows(["● One", "  ○ One a", "○ Two"]));
-  band.write("a.md", text.replace("[~] One", "[-] One").replace("[ ] Two", "[~] Two"));
-  await band.tick();
-  assert.deepEqual(band.lines().slice(1, -1), rows(["● Two", "– One", "  ○ One a"]));
-});
-
-test("Q10 R7: with a task on hold whose review is in progress, a short band starts at the next task", async () => {
-  const text = "# A\n- [x] T1\n- [-] T2\n  - [~] Review\n- [ ] T3\n- [ ] T4\n- [ ] T5\n- [ ] T6\n";
-  const band = await start({ files: { "a.md": text }, rows: 14, columns: 60 });
-  assert.deepEqual(band.lines().slice(1, -1), [...["○ T3", "○ T4", "○ T5", "○ T6"].map((line) => sideOf(line, 60)), sideOf("↓ 2 more, 1 in-progress", 60)]);
+  assert.match(first, /<dim>– <\/><dim>Later<\/> +<dim>on-hold<\/> +<dim>a-one<\/>/);
+  assert.match(second, /│ <\/><dim> +<\/> +<dim>a-two<\/>/);
 });
 
 // The redesign of the band and the pane: the band has the requests and the line "New to read", the pane and the full window
 // have the documents.
-
-// Give `hive` to the sessions of `work`: `answer` gives the output of each call.
-async function withHive(answer: (file: string, args: string[]) => unknown, work: () => Promise<void>) {
-  const global = globalThis as Record<string, unknown>;
-  global.piHive = answer;
-  try {
-    await work();
-  } finally {
-    delete global.piHive;
-    delete global.piKilled;
-  }
-}
-const hiveOutput = (states: Record<string, string>) => JSON.stringify({ outcome: "ok", result: Object.entries(states).map(([name, status]) => ({ name, status })) });
-
-test("redesign R5: the band shows the state of each agent from `hive agent list --json`, asks again at each fifth read, and draws a new state also when no file changed", async () => {
-  const calls: string[] = [];
-  let states: Record<string, string> = { one: "working", two: "idle" };
-  await withHive((file, args) => (calls.push([file, ...args].join(" ")), hiveOutput(states)), async () => {
-    const band = await start({ files: { "0.md": "# D\n- [~] A :: one\n- [~] B :: two\n- [~] C :: three\n" }, columns: 60 });
-    await settled();
-    const row = (text: string) => band.lines().find((line) => line.includes(text));
-    assert.match(row("● A") ?? "", /one +working │$/);
-    assert.match(row("● B") ?? "", /two +idle +│$/);
-    // Hive does not know the agent "three": its name stands alone.
-    assert.match(row("● C") ?? "", / three +│$/);
-    assert.deepEqual(calls, ["hive agent list --json"]);
-    states = { one: "blocked", two: "idle" };
-    for (let at = 0; at < 4; at++) await band.tick();
-    await settled();
-    assert.equal(calls.length, 1);
-    const { renders } = band.tui;
-    await band.tick();
-    await settled();
-    assert.equal(calls.length, 2);
-    assert.equal(band.tui.renders, renders + 1);
-    assert.match(row("● A") ?? "", /one +blocked │$/);
-    // The same states draw nothing again.
-    for (let at = 0; at < 5; at++) await band.tick();
-    await settled();
-    assert.equal(calls.length, 3);
-    assert.equal(band.tui.renders, renders + 1);
-  });
-});
-
-test("redesign R5: with no hive command, or with no answer that is a list, the band shows the names alone", async () => {
-  for (const output of [undefined, "not json", '{"outcome":"failed"}']) {
-    await withHive(() => output, async () => {
-      const band = await start({ files: { "0.md": "# D\n- [~] A :: one\n" }, columns: 60 });
-      await settled();
-      assert.deepEqual(band.lines(), [frameTop("D", 60), agentOf("● A", "one", 60), bottomOf(60)]);
-    });
-  }
-});
-
-test("redesign R5: the end of the session stops the question to hive, and a late answer draws nothing; one question runs at a time", async () => {
-  let answer: (output: string) => void = () => {};
-  let calls = 0;
-  await withHive(() => (calls++, new Promise((resolve) => { answer = resolve; })), async () => {
-    const band = await start({ files: { "0.md": "# D\n- [~] A :: one\n" } });
-    for (let at = 0; at < 10; at++) await band.tick();
-    assert.equal(calls, 1);
-    await band.stop();
-    assert.equal((globalThis as Record<string, unknown>).piKilled, true);
-    const { renders } = band.tui;
-    answer(hiveOutput({ one: "working" }));
-    await settled();
-    assert.equal(band.tui.renders, renders);
-  });
-});
-
-test("redesign R5: with no task list, the band asks hive nothing", async () => {
-  let calls = 0;
-  await withHive(() => (calls++, hiveOutput({})), async () => {
-    const band = await start();
-    for (let at = 0; at < 5; at++) await band.tick();
-    assert.equal(calls, 0);
-  });
-});
-
-test("redesign R2: rows that wait for the same thing share one line: a press shows and hides their full names; with no mouse, the line has the full names", async () => {
-  const waits = "# D\n- [ ] Q3 Calendar page\n    now: wait for Q2\n- [ ] Q4 Shop cart\n    now: wait for Q2\n";
-  const band = await start({ files: { "0.md": waits }, fullscreen: true, columns: 100 });
-  const before = band.lines();
-  assert.equal(before.length, 3);
-  assert.match(before[1]!, /^│ ○ Q3 Q4 +wait for Q2 +▸ names │$/);
-  clickBand(band, "▸ names");
-  const text = band.lines().join("\n");
-  assert.match(text, /Q3 Calendar page/);
-  assert.match(text, /Q4 Shop cart/);
-  clickBand(band, "▾ less");
-  assert.deepEqual(band.lines(), before);
-  const regular = await start({ files: { "0.md": waits }, columns: 100 });
-  assert.match(regular.lines()[1]!, /^│ ○ Q3 Calendar page, Q4 Shop cart +│$/);
-  assert.doesNotMatch(regular.lines().join("\n"), /names/);
-});
 
 test("redesign R10: the band stays above a question dialog, with the line \"New to read\" and its scroll keys", async () => {
   piFiles = DOCS;
@@ -4083,7 +4173,7 @@ function holdOn(operation: string, held: string) {
 }
 const pathsOf = (band: Awaited<ReturnType<typeof start>>) => band.kept()?.tabs.map((one) => (one as { path: string }).path);
 
-test("redesign fix 3: after the end of the session, a read in progress changes no tab, writes no entry, opens no pane, and does not start hive", async () => {
+test("redesign fix 3: after the end of the session, a read in progress changes no tab, writes no entry and opens no pane", async () => {
   const plan = join(AGENT, "fix-3-plan.md");
   const list = (mark: string) => `# D\n- [${mark}] Q1 One\n    plan: ${plan}\n- [ ] Q2 Two\n    plan: ${PLAN_DOC}\n`;
   type Session = Awaited<ReturnType<typeof start>>;
@@ -4116,20 +4206,6 @@ test("redesign fix 3: after the end of the session, a read in progress changes n
     assert.equal((kept as { pane?: boolean }).pane, true, name);
     assert.equal(band.tui.layoutRoot, band.tree, name);
   }
-  // The sixth read asks hive again: not when the session ended during the read.
-  let calls = 0;
-  await withHive(() => (calls++, hiveOutput({})), async () => {
-    const band = await start({ files: { "0.md": "# D\n- [~] A :: one\n" } });
-    for (let at = 0; at < 4; at++) await band.tick();
-    await settled();
-    assert.equal(calls, 1);
-    const release = holdOn("readdir", band.folder as string);
-    const work = band.tick();
-    await band.stop();
-    await release();
-    await work;
-    assert.equal(calls, 1);
-  });
 });
 
 test("redesign fix 4: the wrap of the tab row, the height of the window and the row of a click use the width measure of Pi", async () => {
