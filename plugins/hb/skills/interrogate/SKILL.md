@@ -75,7 +75,7 @@ The cost to undo the choice and its risk set the form. Take the first row that f
 | Technology, structure or stored data, costly to undo | [Full card](references/decision-cards.md) in two steps |
 | Another choice that is costly to undo, such as a public default | [Full card](references/decision-cards.md) in one step |
 | Technology, structure or stored data, cheap to undo | Short question: two or three lines, the options and one risk bar |
-| Medium or high risk, no pick of yours, or USER must see a picture to compare the options | Short question |
+| Another choice with medium or high risk | Short question |
 | Each other choice: cheap to undo, with low risk | One line in [the list of small choices](#the-list-of-small-choices) |
 
 A risk bar is one line with the level and the reason: `▰▱▱ low`, `▰▰▱ medium` or `▰▰▰ high`.
@@ -106,7 +106,7 @@ Show each card and each short question in chat with its own numbered list of opt
 
 ### The list of small choices
 
-Put all small choices of a round in one numbered list, also when there is only one. Each line has the choice, your pick and the other way. A choice that you can settle without USER does not go in the list. The list is one question with one name, such as `Small choices`, in chat and in the dialog:
+Put all small choices of a round in one numbered list, also when there is only one. A choice that is costly to undo never has low risk. Each line has the choice, your pick and the other way. If a line needs a picture, show it above the list. Leave out a choice that you can settle without USER. The list is one question with one name, such as `Small choices`, in chat and in the dialog:
 
 > **Small choices.** Each one is cheap to undo and has low risk.
 >
@@ -114,11 +114,11 @@ Put all small choices of a round in one numbered list, also when there is only o
 > 2. **Empty cookbook:** a hint to add a recipe. Other way: an empty page.
 > 3. **Long recipe name:** two lines. Other way: cut after one line.
 >
-> Accept all, or name the numbers to change.
+> Accept all, or give the numbers of the lines to change.
 
-- Offer **Accept all** and **Change some**. For a change, USER gives the numbers and the other way in free text, such as “2: an empty page”.
-- When USER changes some numbers, USER accepts each number that USER does not name. If USER picks “Change some” without a number, nothing is accepted. Ask for the numbers in chat.
-- Silence or a dismissed dialog accepts nothing.
+- Offer **Accept all** and **Change some**. Only that selection or those words accept all.
+- A number is always a line, never an option. `2` takes the other way of line 2. `2: a sample recipe` takes the words of USER instead. USER then accepts each line without a number.
+- “Change some” without a number, silence or a dismissed dialog accepts nothing. After “Change some”, ask for the numbers in chat.
 
 ## Ask in rounds
 
@@ -132,7 +132,7 @@ In Claude Code, read [the provider rules](references/claude-code.md) first. Safe
 - [Explain the round in chat](#explain-in-chat). If a new fact changes a choice, correct the explanation and options before you ask.
 - When the harness permits a question tool, use it immediately after the explanation, also for open questions and approvals. Do not ask whether USER is ready. Do not insert another tool call or a report.
 - If the tool takes fewer questions than the round has, open the next dialog immediately after each answer. Keep the names.
-- Without a question tool, wait for an answer to the questions in chat. Do not repeat the list. Accept free text. Example: `Closed pane: 1, Small choices: accept all`.
+- Without a question tool, wait for an answer to the questions in chat. Do not repeat the list. Accept free text. Example: `Closed pane: 1, Small choices: 2`.
 - Use the same question, option labels, order and recommendation in chat and the dialog. In the dialog, do not repeat numbers or recommendation marks that the tool supplies.
 - Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane. For a card or a short question, include the risk. For the list of small choices, include each line.
 - Respect the submission rules of the tool. Never require a partial submission. Do not assume that the tool sent any draft answers.

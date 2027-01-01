@@ -13,6 +13,6 @@ For a [full card in two steps](decision-cards.md#two-steps):
 - **Step 1:** no option has a recommendation mark, and no text of the dialog recommends one. The options are the things that can matter to USER. Say in the question that a free answer is fine. The dialog adds the field for it, so do not add an option “Other”.
 - **Step 2:** the recommended option is first and has the mark. Open this dialog in a later round, after the answer of step 1.
 
-For [the list of small choices](../SKILL.md#the-list-of-small-choices), put each line in the text of the question. Tell USER to type the numbers and the changes in the free-text field of the dialog.
+For [the list of small choices](../SKILL.md#the-list-of-small-choices), put each line in the text of the question. Say there that USER can type the numbers of the lines to change in the free-text field.
 
 The dialog takes the keyboard and mouse wheel from the pane. A narrow terminal can hide the document. Check that USER can answer without the pane or earlier chat.

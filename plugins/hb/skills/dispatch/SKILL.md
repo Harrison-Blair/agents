@@ -91,9 +91,9 @@ Read [interrogate](../interrogate/SKILL.md) before the first question, for the r
 - When USER asks for the status, answer from the backlog and the agent states. Then ask the open questions.
 - Do not end a turn while USER did not get an open question.
 
-Before you ask the questions of an owner, read its plan file, if it exists. Show in full each card and each list in `### Waiting for you`. Also show in full each part of `## Behavior` that USER did not see yet.
+Before you ask the questions of an owner, read its plan file, if it exists. Show in full each card in `### Waiting for you`. Also show in full each part of `## Behavior` that USER did not see yet.
 Ask each question in the form that the owner gave it, by the rules for [decision cards](../interrogate/references/decision-cards.md). Step 1 of a card in two steps has no recommendation. Do not add one. Send its answer to the owner, which writes step 2.
-Join the [small choices](../interrogate/SKILL.md#the-list-of-small-choices) of all requests in one list. Name the request in each line. Send each owner only the answers to its own lines, with the text of each line.
+Show one list of [small choices](../interrogate/SKILL.md#the-list-of-small-choices) in place of the lists of the owners. Give it one numbering and name the request in each line. Keep the numbers in follow-up questions. Each owner and each answers file gets only the lines of its own request, with their text and result.
 
 Ask the [delivery question](references/owner.md#delivery) of the owner once, before the plan approval. It gets no card. A recommendation gives no permission.
 Only an explicit approval of USER in this conversation permits a build. It covers only the steps and places that the plan names. An approval of one plan permits nothing for a different plan.

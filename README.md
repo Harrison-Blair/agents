@@ -93,7 +93,7 @@ In Pi, quiet mode does not hide images. Pi draws the images of a tool result, su
 
 Start `interrogate` with your goal, your limits, and a rough shape of the design. The agent tells you what it assumed, names a weakness in your sketch if it finds one, and asks its questions. If you have no idea yet, you get several ways to see the problem.
 You decide about technology, structure, stored data, tools, defaults, and each thing that moves or disappears. The agent does not ask about what your request, an earlier answer, or the project already settles.
-Choices that are cheap to undo and have low risk come in one list for each round: you accept all, or you name the numbers to change.
+Choices that are cheap to undo and have low risk come in one list for each round, except technology, structure, and stored data. Each line has the pick of the agent and the other way: you accept all, or you give the numbers of the lines to change.
 Each other question about the design or the behavior shows its risk. When a technology, structure, or stored-data choice is costly to undo, you first compare the options and say what matters to you. The recommendation comes after that, with the strongest case against it.
 You can stop with findings or advice.
 

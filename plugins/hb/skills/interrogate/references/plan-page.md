@@ -92,7 +92,7 @@ A small change needs no grid. Each other change needs one if it adds, moves or r
 
 - Start with the request and the sketch. Add each reply before other agents act on it, also corrections, delegations and feedback.
 - For each answer, give the name of the question, the options that USER saw and the selection. Then quote each note and exception in full. Do not summarize or correct the words.
-- For the list of small choices, give each line with its pick and its other way. Say which one USER accepted. “Accept all” alone says nothing later.
+- For the list of small choices, give each line with its pick, its other way and its result. “Accept all” alone says nothing later.
 - Never change an older entry. A correction is a new entry below it.
 
 ```markdown
