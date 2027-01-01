@@ -34,7 +34,7 @@ Write one entry for each choice that USER made or gave to an agent. Name the cho
 > - **Cart store:** browser, then server after sign-in. Rejected: server only, because it needs an account. Hard to leave: the cart table has the data of buyers. Open again when: two buyers share one cart.
 
 Also give the approved end with each step of the [delivery](../../dispatch/references/owner.md#delivery), and what is out of scope.
-`### Waiting for you` is the last part of this section. It has each card and each question that waits for an answer.
+`### Waiting for you` is the last part of this section. It has each card, each question and the list of small choices, while they wait for an answer.
 
 ### `## Behavior`
 
@@ -92,6 +92,7 @@ A small change needs no grid. Each other change needs one if it adds, moves or r
 
 - Start with the request and the sketch. Add each reply before other agents act on it, also corrections, delegations and feedback.
 - For each answer, give the name of the question, the options that USER saw and the selection. Then quote each note and exception in full. Do not summarize or correct the words.
+- For the list of small choices, give each line with its pick and its other way. Say which one USER accepted. “Accept all” alone says nothing later.
 - Never change an older entry. A correction is a new entry below it.
 
 ```markdown

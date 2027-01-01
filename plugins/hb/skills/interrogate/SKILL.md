@@ -67,18 +67,20 @@ Require evidence for a case: the input or state and why it occurs in real use. W
 ## Explain in chat
 
 Start with the situation and why the choice matters now. For a defect, first investigate it under [Defect decisions](references/defect-decisions.md).
-The cost to undo the choice sets the form:
+The cost to undo the choice and its risk set the form. Take the first row that fits:
 
 | Choice | Form |
 |---|---|
+| The sketch, a permission, the delivery question or the plan approval | No card and no risk bar |
 | Technology, structure or stored data, costly to undo | [Full card](references/decision-cards.md) in two steps |
 | Another choice that is costly to undo, such as a public default | [Full card](references/decision-cards.md) in one step |
-| Cheap to undo | Short question: two or three lines, the options and one risk bar |
-| The sketch, a permission, the delivery question or the plan approval | No card and no risk bar |
+| Technology, structure or stored data, cheap to undo | Short question: two or three lines, the options and one risk bar |
+| Medium or high risk, no pick of yours, or USER must see a picture to compare the options | Short question |
+| Each other choice: cheap to undo, with low risk | One line in [the list of small choices](#the-list-of-small-choices) |
 
 A risk bar is one line with the level and the reason: `▰▱▱ low`, `▰▰▱ medium` or `▰▰▰ high`.
 
-For each form:
+For each card and each short question:
 
 - Show what happens today and what the user would see or do after each choice. Say what stays the same when it matters. Use plain words and visible names. Explain necessary terms where they occur. Give an example for a difficult comparison.
 - Cite each fact with a file and line, a log or a source title and link. Distinguish facts from examples, proposals, assumptions and estimates. Name uncertainties that could change the choice.
@@ -93,14 +95,30 @@ Show a picture when it helps USER compare outcomes:
 - For a risky rule, give an example with real values.
 - Make a preview that runs only for what a picture cannot show, such as feel, sound, motion or typing during a save. Inspect it first. Give USER the exact command or link.
 
-Show each question in chat with its own numbered list of options. Include any relevant condition in the question itself. Give the effect of each option. This is a short question:
+Show each card and each short question in chat with its own numbered list of options. Include any relevant condition in the question itself. Give the effect of each option. This is a short question:
 
 > **Closed pane.** You closed the document pane, and a new plan needs your review. Should a new plan reopen the pane after you close it?
 >
 > 1. **Reopen automatically.** The plan appears beside a narrower chat.
 > 2. **Leave closed.** Chat stays at full width. You open the plan yourself.
 >
-> Risk ▰▱▱ low: one line changes it later. I recommend 1 so you can see the plan before approval.
+> Risk ▰▰▱ medium: with 2, work can wait for you while you do not see it. I recommend 1 so you can see the plan before approval.
+
+### The list of small choices
+
+Put all small choices of a round in one numbered list, also when there is only one. Each line has the choice, your pick and the other way. A choice that you can settle without USER does not go in the list. The list is one question with one name, such as `Small choices`, in chat and in the dialog:
+
+> **Small choices.** Each one is cheap to undo and has low risk.
+>
+> 1. **Recipe order:** newest first. Other way: by name.
+> 2. **Empty cookbook:** a hint to add a recipe. Other way: an empty page.
+> 3. **Long recipe name:** two lines. Other way: cut after one line.
+>
+> Accept all, or name the numbers to change.
+
+- Offer **Accept all** and **Change some**. For a change, USER gives the numbers and the other way in free text, such as “2: an empty page”.
+- When USER changes some numbers, USER accepts each number that USER does not name. If USER picks “Change some” without a number, nothing is accepted. Ask for the numbers in chat.
+- Silence or a dismissed dialog accepts nothing.
 
 ## Ask in rounds
 
@@ -114,9 +132,9 @@ In Claude Code, read [the provider rules](references/claude-code.md) first. Safe
 - [Explain the round in chat](#explain-in-chat). If a new fact changes a choice, correct the explanation and options before you ask.
 - When the harness permits a question tool, use it immediately after the explanation, also for open questions and approvals. Do not ask whether USER is ready. Do not insert another tool call or a report.
 - If the tool takes fewer questions than the round has, open the next dialog immediately after each answer. Keep the names.
-- Without a question tool, wait for an answer to the questions in chat. Do not repeat the list. Accept free text. Example: `Closed pane: 1, Menu name: keep the old one`.
+- Without a question tool, wait for an answer to the questions in chat. Do not repeat the list. Accept free text. Example: `Closed pane: 1, Small choices: accept all`.
 - Use the same question, option labels, order and recommendation in chat and the dialog. In the dialog, do not repeat numbers or recommendation marks that the tool supplies.
-- Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane. For a card or a short question, include the risk.
+- Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane. For a card or a short question, include the risk. For the list of small choices, include each line.
 - Respect the submission rules of the tool. Never require a partial submission. Do not assume that the tool sent any draft answers.
 
 ## Read the answers

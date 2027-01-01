@@ -1,6 +1,6 @@
 # Decision cards
 
-A full card is for a choice that is costly to undo. It applies to advice and to each change that is not small. The table in [Explain in chat](../SKILL.md#explain-in-chat) says which form a choice gets. That section also has the short question and the risk bar.
+A full card is for a choice that is costly to undo. It applies to advice and to each change that is not small. The table in [Explain in chat](../SKILL.md#explain-in-chat) says which form a choice gets. That section also has the short question, the risk bar and the list of small choices.
 
 Before the card, do the [blind designs](design-checks.md#blind-designs). If the choice rests on a claim about safety or the order of data, also do the [safety test](design-checks.md#safety-test).
 
