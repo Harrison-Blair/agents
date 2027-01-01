@@ -287,7 +287,7 @@ export function cellsOf(text: string) {
 
 // The text cut to `width`: the first characters that fit with `…` after them, or the text when it fits. `widthOf` measures
 // a text: a harness that draws the text itself gives its own measure. `piecesOf` gives the pieces that the cut keeps whole:
-// the band and the box above a dialog give `graphemesOf`, so that a cut does not change an emoji.
+// the band, also its line "New to read", and the box above a dialog give `graphemesOf`, so a cut does not change an emoji.
 export function cutTo(text: string, width: number, widthOf: (text: string) => number = cellsOf, piecesOf: (text: string) => string[] = one => [...one]) {
   if (widthOf(text) <= width) return text
   const chars = piecesOf(text)
@@ -710,10 +710,13 @@ export function bandDialogOf(lists: BandList[]) {
       ...bandLinesOf({ ...list, rows }, { width: LINE_CELLS, isCompletedShown: false, tabs: [], hasMouse: false }),
     ]
   })
-  const hidden = lines.slice(DIALOG_LINES - 1).flatMap(line => line.mark ?? [])
+  const rest = lines.slice(DIALOG_LINES - 1)
+  const hidden = rest.flatMap(line => line.mark ?? [])
+  // With no hidden row, the hidden lines are only names of lists: 2 or more, because this line takes the place of one.
+  const more = hidden.length > 0 ? moreOf('↓', hidden.length, needsIn(hidden)) : `↓ ${rest.length} more lists`
   const body: { cells: Cell[] }[] = lines.length <= DIALOG_LINES
     ? lines
-    : [...lines.slice(0, DIALOG_LINES - 1), { cells: [{ text: moreOf('↓', hidden.length, needsIn(hidden)), style: { dimColor: true } }] }]
+    : [...lines.slice(0, DIALOG_LINES - 1), { cells: [{ text: more, style: { dimColor: true } }] }]
   return { name: cutTo(lists[0]?.name ?? '', LINE_CELLS, cellsOf, graphemesOf), body }
 }
 
@@ -749,7 +752,7 @@ export function newToReadLine(tabs: ReadTab[], doc: ReadTab, width: number, widt
   const room = width - widthOf(start + end)
   const hasCommand = room - widthOf(command) >= Math.min(LEAST_TITLE, widthOf(title))
   const left = width - (hasCommand ? widthOf(command) : 0)
-  const text = cutTo(start + cutTo(title, Math.max(1, left - widthOf(start + end)), widthOf) + end, left, widthOf)
+  const text = cutTo(start + cutTo(title, Math.max(1, left - widthOf(start + end)), widthOf, graphemesOf) + end, left, widthOf, graphemesOf)
   return { path: doc.path, text: padTo(text, left, widthOf), command: hasCommand ? command : '' }
 }
 

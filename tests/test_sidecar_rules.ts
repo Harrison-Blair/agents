@@ -165,6 +165,18 @@ test("The box above a dialog: at most 9 lines of at most 39 cells, with the name
   for (const line of three.body) assert.ok(list.cellsOf(textOf(line)) <= 39);
 });
 
+test("The box above a dialog: when only names of lists are hidden, the last line counts these lists", async () => {
+  const backlog = Array.from({ length: 8 }, (_, at) => `- [ ] Row ${at + 1}\n`).join("");
+  const waits = "- [x] Build\n  - [!] Review\n";
+  const { lists } = await read({ "a.md": `# Alpha\n${backlog}`, "b.md": `# Beta\n${waits}`, "c.md": `# Gamma\n${waits}` });
+  const textsOf = (all: list.BandList[]) => list.bandDialogOf(all).body.map((line) => textOf(line).trimEnd());
+  assert.equal(textsOf(lists).length, 9);
+  assert.equal(textsOf(lists)[7], "□ Row 8                   to-do");
+  assert.equal(textsOf(lists)[8], "↓ 2 more lists");
+  // One name fits.
+  assert.equal(textsOf(lists.slice(0, 2))[8], "Beta");
+});
+
 test("The lines for the hidden rows count the rows among them that need the person", () => {
   const marks: list.Mark[] = ["needs", "open", "doing", "open", "open", "needs", "needs", "open"];
   assert.deepEqual(list.moreTexts(list.partFrom(marks, 5, 0)), { up: "", down: "↓ 4 more, 2 needs-you" });
@@ -327,6 +339,13 @@ test("R10: the text of the line, with the count of the other unread documents, c
   assert.deepEqual(lineOf(40), { path: blog.path, text: "• New to read: Q6 Blog on th… and 1 more", command: "" });
   assert.equal(lineOf(60, shows(blog)).text.trimEnd(), "• New to read: Q6 Blog on the computer");
   for (const width of [8, 20, 30, 45, 80]) assert.equal(list.cellsOf(lineOf(width).text + lineOf(width).command), width);
+});
+
+test('The line "New to read" keeps an emoji of a cut title whole', () => {
+  const doc = { path: "/d/r.md", title: "Review 👩🏽‍💻 icons", unread: 1 };
+  const lineOf = (width: number) => list.newToReadLine([doc], doc, width);
+  assert.deepEqual(lineOf(35), { path: doc.path, text: "• New to read: Review 👩🏽‍💻…", command: "  /sidecar" });
+  assert.deepEqual(lineOf(34), { path: doc.path, text: "• New to read: Review 👩🏽‍💻 icons    ", command: "" });
 });
 
 // The tab row.

@@ -3665,6 +3665,25 @@ test("one line: from 30 to 200 columns, with names of 5 to 80 characters, each r
   }
 });
 
+test("first line: with a list name of 40 characters, from 30 to 200 columns, the control shows at the full width, and a click on it works on the two sides of 34 columns", async () => {
+  const files = { "a.md": `# ${"N".repeat(40)}\n- [x] One\n- [ ] Two\n` };
+  const endOf = (columns: number) => (columns < 34 ? " ▸ ─╮" : " ▸ Show completed ─╮");
+  const swept = await start({ files, fullscreen: true });
+  for (let columns = 30; columns <= 200; columns++) {
+    const line = swept.redraw(columns)[0]!;
+    assert.equal(cells(line), columns, line);
+    assert.ok(line.startsWith("╭─ N") && line.endsWith(endOf(columns)), line);
+  }
+  for (const columns of [33, 34]) {
+    const band = await start({ files, fullscreen: true, columns });
+    assert.equal(band.lines().length, 3);
+    assert.deepEqual(band.press(columns < 34 ? "▸" : "Show completed"), { handled: true, render: true });
+    assert.equal(band.lines().length, 4);
+    assert.match(band.lines()[1]!, /✓ One/);
+    await settled();
+  }
+});
+
 test("narrow sequence: the model goes first, then the status, then the agent, and none comes back at a smaller width", async () => {
   const band = await start({ files: { "a.md": "- [~] Import limits :: importer-reviewer (gpt-6.2-sol)\n" } });
   const shown: [number, string][] = [];
