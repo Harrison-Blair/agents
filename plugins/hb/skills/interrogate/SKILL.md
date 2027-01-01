@@ -117,8 +117,8 @@ Put all small choices of a round in one numbered list, also when there is only o
 > Accept all, or give the numbers of the lines to change.
 
 - Offer **Accept all** and **Change some**. Only that selection or those words accept all.
-- A number is always a line, never an option. `2` takes the other way of line 2. `2: a sample recipe` takes the words of USER instead. USER then accepts each line without a number.
-- “Change some” without a number, silence or a dismissed dialog accepts nothing. After “Change some”, ask for the numbers in chat.
+- A number is always a line, never an option. `2` takes the other way of line 2. `2: a sample recipe` takes the words of USER instead. A reply with a number, also in a note to “Change some”, accepts each line that it does not number.
+- “Change some” without a number, silence or a dismissed dialog accepts nothing. Ask for the numbers in chat only after “Change some” without a number.
 
 ## Ask in rounds
 
