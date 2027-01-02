@@ -208,8 +208,9 @@ Do not open a document from a post of a `Client` in the band. Claude Code does n
 In Pi, each draw of the band starts one timer for the next frame. A draw with no moving icon on the screen starts no timer.
 Pi can have no room for some rows of the band when the prompt is long. In regular mode, these rows go above the screen into the scrollback.
 When a row above the screen changes, Pi clears the scrollback and writes the whole transcript again. So the icon of a hidden row stands still in each draw.
-After each draw with a moving icon, `nextFrame` of `pi/sidecar/band.ts` finds the rows of the band in the last paint of Pi.
-It compares the complete rows with their colors, not the signs of the icons.
+After each draw with a moving icon, `nextFrame` of `pi/sidecar/band.ts` finds the place of the band in the last paint of Pi.
+A dialog or a selection of text can change a part of a row. So the place is where the most complete rows and icons of the band are.
+An icon shows when its sign, with its color, is in its row at that place. Without the colors, pasted text can look like a row of the band.
 `list.ts` also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains these layouts, as cells with style names: the band (`bandLinesOf`), the line "New to read", the tab row, and the plan table.
 It also contains the decisions of the band: the hide and the answer of /band.

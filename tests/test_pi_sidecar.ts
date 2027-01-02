@@ -416,7 +416,7 @@ async function start(options: Options = {}) {
         return lines;
       }
       const hidden = Math.max(0, lines.length - moves.rows);
-      tui.painted = { rows: [...(fullscreen ? lines.slice(0, moves.rows) : ["chat", ...lines]), ...moves.below], top: 1 + hidden };
+      tui.painted = { rows: [...Array(5).fill("chat"), ...(fullscreen ? lines.slice(0, moves.rows) : lines), ...moves.below], top: 5 + hidden };
       moves.now += moves.cost;
       held(() => { for (const callback of later.splice(0)) callback(); });
       return lines.map((line) => (isMoving ? line : line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, "●")));
@@ -5071,57 +5071,80 @@ test("Press: a press on the moving icon of a row opens the plan of that row, als
   }
 });
 
-// What Pi writes with its own screens: a terminal of 80x12, 200 rows of transcript, a footer of 2 rows, and a draft of 5 rows that
-// leaves 3 rows for the band. Pi paints the tab and the Thai letter of a task in its own form. The timers and the time of these tests are real.
+// The band on the screens of the installed Pi, with the styles as codes of a terminal: 200 rows of transcript, the prompt with
+// `draft`, and a footer of 2 rows. The timers and the time are real.
+const coded = {
+  ...plain,
+  fg: (color: string, text: string) => `\x1b[3${named(color).length % 8}m${text}\x1b[39m`,
+  bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
+  style: (text: string) => `\x1b[38;2;1;2;3m${text}\x1b[39m`,
+};
+
+async function onScreen(fullscreen: boolean, tasks: string[], rows: number, draft: string[]) {
+  const real = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
+      const source = modules.get(specifier);
+      if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+      return next(specifier, context);
+    },
+  });
+  const { default: withPi } = await import("../pi/sidecar/index.ts?installed-rest");
+  real.deregister();
+  const tuiPackage = await import(pathToFileURL(installed as string).href);
+  const { createChatViewport } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "chat-viewport.js")).href);
+  const band = await start({ files: cutTasks(fullscreen, tasks), columns: 80, rows, theme: coded, fullscreen, extension: withPi, isMoving: true });
+  band.moves.isHeld = false;
+  const sizes = { columns: 80, rows };
+  const part = (lines: () => string[]) => ({ render: lines, invalidate() {} });
+  const parts = {
+    document: part(() => Array(200).fill("transcript")), pendingMessages: part(() => []), status: part(() => []), widgetsAbove: part(() => ["", ...band.lines()]),
+    editor: part(() => ["─", ...draft, "─"]), widgetsBelow: part(() => []), footer: part(() => ["footer", "footer"]),
+  };
+  let written = "";
+  let type = (_input: string) => {};
+  const methods: Record<string, unknown> = { write: (text: string) => { written += text; }, start: (onInput: typeof type) => { type = onInput; } };
+  const terminal = new Proxy(sizes, { get: (target, name) => (name in target ? target[name as "rows"] : (methods[String(name)] ?? (() => {}))) });
+  const screen = new tuiPackage[fullscreen ? "TuiAltScreen" : "TuiMainScreen"](terminal, false, AGENT);
+  if (fullscreen) screen.setLayoutRoot(createChatViewport(parts).root);
+  else for (const one of Object.values(parts)) screen.addChild(one);
+  Object.assign(band.tui, {
+    terminal: sizes,
+    getScreenLines: () => screen.getScreenLines(),
+    captureRenderState: () => screen.captureRenderState(),
+    requestRender() { this.renders++; screen.requestRender(); },
+  });
+  // What Pi writes in `ms` milliseconds: the clears of the scrollback and the rows of the transcript, the frames that the band asks
+  // for, and whether the text of `name` is there.
+  const look = async (ms: number, work: () => void = () => {}) => {
+    written = "";
+    const before = band.tui.renders;
+    work();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return { clears: written.split("\x1b[3J").length - 1, transcript: written.split("transcript").length - 1, frames: band.tui.renders - before, isWritten: (name: string) => written.includes(name) };
+  };
+  screen.start();
+  await look(50, () => screen.renderNow());
+  return {
+    screen, sizes, look,
+    type: (input: string) => type(input),
+    async stop() {
+      await band.stop();
+      screen.stop();
+    },
+  };
+}
+
+// A draft of 5 rows leaves 3 rows of 12 for the band. In fullscreen mode, a row of the draft with each frame of the icon is in the
+// place of the hidden row of the band. Pi paints the tab and the Thai letter of a task in its own form.
 for (const fullscreen of [true, false]) {
   const mode = fullscreen ? "fullscreen" : "regular";
   test(`Rest: with the ${mode} screen of the installed Pi, an icon off the screen writes nothing, clears no scrollback and writes no transcript again, with a visible icon, with pasted text and while a person types`, { skip: installed ? false : "no installed Pi" }, async () => {
-    const real = registerHooks({
-      resolve(specifier, context, next) {
-        if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
-        const source = modules.get(specifier);
-        if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
-        return next(specifier, context);
-      },
-    });
-    const { default: withPi } = await import(`../pi/sidecar/index.ts?installed-rest-${mode}`);
-    real.deregister();
-    const tuiPackage = await import(pathToFileURL(installed as string).href);
-    const { createChatViewport } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "chat-viewport.js")).href);
     const scenes = { both: ["[~] Shown ำ\ttask", "[ ] Two", "[ ] Three", "[~] Hidden"], hidden: ["[ ] One", "[ ] Two", "[ ] Three", "[~] Hidden"] };
     for (const [scene, tasks] of Object.entries(scenes)) {
-      const band = await start({ files: cutTasks(fullscreen, tasks), columns: 80, rows: 12, fullscreen, extension: withPi, isMoving: true });
-      band.moves.isHeld = false;
-      const sizes = { columns: 80, rows: 12 };
-      const draft = ["draft", "│ ⠋ Pasted task    in-progress │", "draft", "draft", "draft"];
-      const part = (lines: () => string[]) => ({ render: lines, invalidate() {} });
-      const parts = {
-        document: part(() => Array(200).fill("transcript")), pendingMessages: part(() => []), status: part(() => []), widgetsAbove: part(() => ["", ...band.lines()]),
-        editor: part(() => ["─", ...draft, "─"]), widgetsBelow: part(() => []), footer: part(() => ["footer", "footer"]),
-      };
-      let written = "";
-      const terminal = new Proxy(sizes, { get: (target, name) => (name in target ? target[name as "rows"] : name === "write" ? (text: string) => { written += text; } : () => {}) });
-      const screen = new tuiPackage[fullscreen ? "TuiAltScreen" : "TuiMainScreen"](terminal, false, AGENT);
-      if (fullscreen) screen.setLayoutRoot(createChatViewport(parts).root);
-      else for (const one of Object.values(parts)) screen.addChild(one);
-      Object.assign(band.tui, {
-        terminal: sizes,
-        getScreenLines: () => screen.getScreenLines(),
-        captureRenderState: () => screen.captureRenderState(),
-        requestRender() { this.renders++; screen.requestRender(); },
-      });
-      // What Pi writes in `ms` milliseconds: the clears of the scrollback and the rows of the transcript, the frames that the band asks
-      // for, and whether the text of `name` is there.
-      const look = async (ms: number, work: () => void = () => {}) => {
-        written = "";
-        const before = band.tui.renders;
-        work();
-        await new Promise((resolve) => setTimeout(resolve, ms));
-        return { clears: written.split("\x1b[3J").length - 1, transcript: written.split("transcript").length - 1, frames: band.tui.renders - before, isWritten: (name: string) => written.includes(name) };
-      };
-      screen.start();
+      const draft = [...Array(4).fill("│ ⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ Pasted task │"), "draft"];
+      const { screen, sizes, look, stop } = await onScreen(fullscreen, tasks, 12, draft);
       try {
-        await look(50, () => screen.renderNow());
         const still = await look(500);
         assert.deepEqual([still.clears, still.transcript, still.isWritten("Hidden")], [0, 0, false], scene);
         assert.deepEqual([still.frames > 2, still.isWritten("Shown")], scene === "both" ? [true, true] : [false, false], scene);
@@ -5141,9 +5164,36 @@ for (const fullscreen of [true, false]) {
         const back = await look(500);
         assert.deepEqual([back.clears, back.transcript, back.frames > 2, back.isWritten("Hidden")], [0, 0, true, true], scene);
       } finally {
-        await band.stop();
-        screen.stop();
+        await stop();
       }
+    }
+  });
+}
+
+// The band has the rows 13 to 18 of 24, and its title is the first of them. The selections are [first column, row, last column, row].
+for (const [name, fullscreen, selection] of [
+  ["a dialog over a part of the title, fullscreen", true, undefined],
+  ["a dialog over a part of the title, regular", false, undefined],
+  ["a selection over the title", true, [5, 14, 12, 14]],
+  ["a selection over the name of the moving row", true, [5, 15, 10, 15]],
+  ["a selection from before the icon of the moving row", true, [2, 15, 10, 15]],
+  ["a selection over the whole band", true, [1, 14, 80, 19]],
+] as const) {
+  test(`Rest: with the screen of the installed Pi, a moving icon that shows goes on under ${name}`, { skip: installed ? false : "no installed Pi" }, async () => {
+    const { screen, look, type, stop } = await onScreen(fullscreen, ["[~] Moving", "[ ] Two", "[ ] Three", "[ ] Four"], 24, [""]);
+    try {
+      const change = await look(150, () => {
+        if (selection) {
+          const [x, y, toX, toY] = selection;
+          type(`\x1b[<0;${x};${y}M`);
+          type(`\x1b[<32;${toX};${toY}M`);
+        } else screen.showOverlay({ render: () => Array(4).fill("dialog".padEnd(20)), invalidate() {} }, { width: 20, anchor: "center" });
+      });
+      assert.ok(change.isWritten(selection ? "\x1b[7m" : "dialog"));
+      const { frames, clears, isWritten } = await look(500);
+      assert.deepEqual([frames > 2, clears, isWritten("Moving")], [true, 0, true]);
+    } finally {
+      await stop();
     }
   });
 }
