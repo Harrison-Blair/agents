@@ -27,6 +27,7 @@ The backlog is one small temporary list. Use the task list of the harness when i
 - Give each request a short name in plain English that says its result, such as `Shop cart`. Two requests never have the same name. Use the name in each message about that request. Never use an ID, a code or a number as a name.
 - Each line has the name, the request, the owner and one state: planning, question open, building, blocked, on hold, stopped or done.
 - A request is on hold when USER tells you to do it later.
+- When USER sees the backlog as rows, a row starts with the name of the request. In brackets after the name stands what USER must do, or what the request waits for, such as `Shop cart (approve the plan)`.
 - Change a state only after a message of the owner or an instruction of USER. Never infer progress from silence.
 
 ## Owners
@@ -88,6 +89,8 @@ Read [interrogate](../interrogate/SKILL.md) before the first question, for the r
 
 - Ask all open questions of all requests in one round. Name the request of each question. A question keeps its name until USER answers it.
 - Write each answer to the [answers file](#answers-file) first. Then send it to the owner in the words of USER, with the notes. Then ask the questions that the answers opened.
+- Do not join the questions `What goes away` of two requests. Name the request in each.
+- If USER asks what a question means or corrects its premise, tell its owner, also when you answered it yourself. The owner writes [the note](../interrogate/references/missed-questions.md#unclear-questions).
 - When USER asks for the status, answer from the backlog and the agent states. Then ask the open questions.
 - Do not end a turn while USER did not get an open question.
 
@@ -98,7 +101,7 @@ Show one list of [small choices](../interrogate/SKILL.md#the-list-of-small-choic
 Ask the [delivery question](references/owner.md#delivery) of the owner once, before the plan approval. It gets no card. A recommendation gives no permission.
 Only an explicit approval of USER in this conversation permits a build. It covers only the steps and places that the plan names. An approval of one plan permits nothing for a different plan.
 
-Before you ask USER to approve a plan, read its current file and show the full plan. Repeat these steps for each revised plan. The plan keeps its path. Name in the approval question each check that no independent agent did.
+Before you ask USER to approve a plan, read its current file and show the full plan. Repeat these steps for each revised plan. The plan keeps its path. Name in the approval question each check that no independent agent did. Also give each line `Not proven` under `## Risks` of the plan with its exact claim, and say that an approval accepts this risk.
 
 - If a pane shows the current plan, name the plan in chat.
 - Otherwise, show the full plan in chat with its Markdown path. Keep the sequence of [the page](../interrogate/references/plan-page.md#the-page), with the tasks first. Include also its last part, `## For agents`, with the requirements, checks, exclusions and proposed end. An older plan can have a different form. Keep its sequence. Do not replace the plan with a link or a summary.
