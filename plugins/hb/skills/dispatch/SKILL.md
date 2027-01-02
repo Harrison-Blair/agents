@@ -27,6 +27,7 @@ The backlog is one small temporary list. Use the task list of the harness when i
 - Give each request a short name in plain English that says its result, such as `Shop cart`. Two requests never have the same name. Use the name in each message about that request. Never use an ID, a code or a number as a name.
 - Each line has the name, the request, the owner and one state: planning, question open, building, blocked, on hold, stopped or done.
 - A request is on hold when USER tells you to do it later.
+- When USER sees the backlog as rows, a row starts with the name of the request. In brackets after the name stands what USER must do, or what the request waits for, such as `Shop cart (approve the plan)`.
 - Change a state only after a message of the owner or an instruction of USER. Never infer progress from silence.
 
 ## Owners

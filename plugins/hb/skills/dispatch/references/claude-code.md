@@ -17,10 +17,10 @@ Read this file only in Claude Code. If the session instructions require a differ
 - When `sidecar:tasks` is available, load it. Its rules decide each list in the band. Keep the backlog in the band, in one list file: `0-dispatch.md` in the band folder. Its first line is `# Dispatch`. The band shows its lists in the sequence of the file names, so this list comes first. Make no list file for a request.
   - Each request is one row: `- [~] <name> :: <owner> (<model>, <harness>)`. Write the model name without its provider. Write no state after a colon in the name.
   - Below the row, put the words of USER after 4 spaces and `> `. The band does not show that line.
-  - Then put the line `now: <text>`, with 4 spaces before it. When the request has a plan, add the line `plan: <plan path>` in the same form. Below a row `[~]` or `[!]`, the band shows the tasks of that plan by the rule of `sidecar:tasks` for done rows, and not the `now:` text.
-  - `[!]`: USER must answer or act. `now:` says what.
+  - When the request has a plan, then put the line `plan: <plan path>`, with 4 spaces before it. Below a row `[~]` or `[!]`, the band shows the tasks of that plan by the rule of `sidecar:tasks` for done rows.
+  - `[!]`: USER must answer or act. Say what in brackets after the name: `- [!] Shop cart (approve the plan) :: shop-cart (Opus 5.6, claude)`.
   - `[~]`: an agent works on the request. Use it only then.
-  - `[ ]`: the request waits for an event: `now: wait for <event>`.
+  - `[ ]`: the request waits for an event. Say which in brackets after the name: `- [ ] Recipe export (after the merge of Shop cart) :: recipe-export (Opus 5.6, claude)`.
   - `[-]`: the request is on hold. `[x]`: the request is done or stopped.
   - When USER ends Dispatch, write `0-dispatch.md` with no content.
 - When `mcp__sidecar__show` is available, load `sidecar:pane` before you show a plan. Show the plan one time for each approval round. The pane refreshes the same file after edits. Do not reopen it for a task change.
