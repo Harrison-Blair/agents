@@ -351,10 +351,11 @@ export function moreTexts(part: Part) {
   }
 }
 
-// The box above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells.
-// It refuses a tree of more than 12 rows: the 2 border lines of the box, the line with the name, and a body of 9 rows.
-// A line is at most 39 cells (1 row).
-const DIALOG_LINES = 9
+// The box above a dialog. Claude Code counts each Text there as 1 row and 1 more row for each 40 cells. It refuses a tree of
+// more than 12 rows: the 2 border lines of the box, the line with the name, 4 lines of at most 79 cells (2 rows each), and
+// the line for the hidden rows. A name of a list is at most 39 cells (1 row).
+const DIALOG_LINES = 4
+const DIALOG_CELLS = 79
 const LINE_CELLS = 39
 
 // The layout of the line with the name of a list and of the plan table, as cells with style names. Each harness draws the
@@ -698,26 +699,31 @@ export function bandTitleOf(name: string, columns: number, isFirst: boolean, isC
   ]
 }
 
-// The box above a dialog: the name of the first list for the first line, and at most 9 lines of at most 39 cells. The name of
-// each other list has its own line. The box has the rows of the first level that are not done, with their name and their
-// status. A done row does not show, also while a row below it is not done. No press works there, so a row has no arrow.
-export function bandDialogOf(lists: BandList[]) {
-  const lines = lists.flatMap((list, at): BandLine[] => {
-    const first = list.rows[0]?.level ?? 0
-    const rows = list.rows.filter(row => row.level <= first && row.mark !== 'done').map(row => ({ ...row, agent: '', model: '' }))
-    return [
-      ...(at > 0 ? [{ cells: [{ text: cutTo(list.name, LINE_CELLS, cellsOf, graphemesOf), style: { bold: true } }] }] : []),
-      ...bandLinesOf({ ...list, rows }, { width: LINE_CELLS, isCompletedShown: false, tabs: [], hasMouse: false }),
-    ]
-  })
-  const rest = lines.slice(DIALOG_LINES - 1)
-  const hidden = rest.flatMap(line => line.mark ?? [])
-  // With no hidden row, the hidden lines are only names of lists: 2 or more, because this line takes the place of one.
-  const more = hidden.length > 0 ? moreOf('↓', hidden.length, needsIn(hidden)) : `↓ ${rest.length} more lists`
-  const body: { cells: Cell[] }[] = lines.length <= DIALOG_LINES
-    ? lines
-    : [...lines.slice(0, DIALOG_LINES - 1), { cells: [{ text: more, style: { dimColor: true } }] }]
-  return { name: cutTo(lists[0]?.name ?? '', LINE_CELLS, cellsOf, graphemesOf), body }
+// The box above a dialog, in at most `room` cells: the name of the first list for the first line, then at most 4 lines and the
+// line for the hidden rows. The name of each other list has its own line. The box has the rows of the first level that are not
+// done, as the band draws them. A done row does not show, also while a row below it is not done. No press works there, so a row
+// has no arrow. The rows are only as wide as their texts need.
+export function bandDialogOf(lists: BandList[], room: number) {
+  const widest = Math.min(DIALOG_CELLS, room)
+  const nameOf = (list: BandList) => cutTo(list.name, Math.min(LINE_CELLS, widest), cellsOf, graphemesOf)
+  const open = lists.map(list => ({ ...list, rows: list.rows.filter(row => row.level <= (list.rows[0]?.level ?? 0) && row.mark !== 'done') }))
+  const linesAt = (width: number) => open.flatMap((list, at): (BandLine & { isName?: true })[] => [
+    ...(at > 0 ? [{ isName: true as const, cells: [{ text: nameOf(list), style: { bold: true } }] }] : []),
+    ...bandLinesOf(list, { width, isCompletedShown: false, tabs: [], hasMouse: false }),
+  ])
+  // The narrowest width that changes no text of the lines that show.
+  const textsAt = (width: number) => JSON.stringify(linesAt(width).slice(0, DIALOG_LINES).map(line => line.cells.filter(cell => cell.text.trim() !== '')))
+  const texts = textsAt(widest)
+  let width = widest
+  while (width > 1 && textsAt(width - 1) === texts) width--
+  const lines = linesAt(width)
+  const rest = lines.slice(DIALOG_LINES)
+  const hidden = rest.filter(line => !line.isName)
+  const more = hidden.length > 0
+    ? moreOf('↓', hidden.length, needsIn(hidden.flatMap(line => line.mark ?? [])))
+    : `↓ ${rest.length} more ${rest.length === 1 ? 'list' : 'lists'}`
+  const body: { cells: Cell[] }[] = rest.length === 0 ? lines : [...lines.slice(0, DIALOG_LINES), { cells: [{ text: more, style: { dimColor: true } }] }]
+  return { name: lists[0] ? nameOf(lists[0]) : '', body }
 }
 
 // The color of an unread document: a token of the theme of Claude Code. Pi has no such token, so it gets the hex color of

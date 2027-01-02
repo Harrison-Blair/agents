@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { bandState, drawBand, refreshBand, registerBand, showBand, startBand } from './band'
+import { bandState, drawBand, noteDraft, refreshBand, registerBand, showBand, startBand } from './band'
 import { isPlan, planTasks } from './list'
 import { DOCK_COLUMNS, documentFolderOf, isDocument, isOneLine, scrollStep, shownTabIn } from './helpers'
 import { placeIn, replacesError, showCallError, showFileError, SIDECAR_COMMAND, showReply, tasksNote, toolError } from './replies'
@@ -117,7 +117,9 @@ export const register: Register = on => {
   // The person types in the prompt: the document on the screen is read.
   on('prompt.edit', async ($, e, next) => {
     await see($)
-    return next(e)
+    const after = await next(e)
+    noteDraft($, e.text, after.text)
+    return after
   }).catch((_, e, next) => next(e))
 
   // Below the dock width, the person reads the document in the full window. Escape goes back to the chat. On the main

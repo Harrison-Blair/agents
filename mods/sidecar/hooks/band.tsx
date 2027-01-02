@@ -85,18 +85,30 @@ async function toggleCompleted($: EngineInterface, docs: BandDocuments) {
   await Promise.all([docs.leave(), kept])
 }
 
-// The box above a dialog, or undefined with no list, a hidden band, or a collapsed band. Claude Code draws its round
-// border and gives it the width of the dialog. In the box, a Text is one line: Claude Code counts each Text as 1 row and
-// 1 more row for each 40 cells.
+// Whether a text of the prompt is more than spaces. While it is, Claude Code keeps the prompt and the band below a dialog.
+function isDraft(text: string) {
+  return text.trim() !== ''
+}
+
+// An edit of the prompt from `before` to `after` that starts or ends a draft draws the box above a dialog again.
+export function noteDraft($: EngineInterface, before: string, after: string) {
+  if (isDraft(before) !== isDraft(after)) $.ui.invalidate('ui.render')
+}
+
+// The box above a dialog, or undefined with no list, a hidden band, a collapsed band, or a draft in the prompt: then the band
+// has the lists. Claude Code draws its round border, as wide as its lines. In the box, a Text is one line: Claude Code counts
+// each Text as 1 row and 1 more row for each 40 cells. The viewport of a dialog is the column of the chat, also beside a
+// docked pane. 4 of its columns are the borders.
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
   const hide = await read($, hidden)
-  if (hide !== null || isCollapsed || lists.length === 0) return undefined
+  const { text } = await $.prompt.read()
+  if (hide !== null || isCollapsed || lists.length === 0 || isDraft(text)) return undefined
   const { Box, Text } = $.ui.resolve(e)
-  const { name, body } = bandDialogOf(lists)
+  const { name, body } = bandDialogOf(lists, (e.viewport?.columns ?? Infinity) - 4)
   return (
-    <Box key="box" borderStyle="round" borderColor="subtle" paddingX={1} flexDirection="column">
-      <Text key="top" bold>{name}</Text>
-      {body.map(({ cells }, at) => <Text key={`line ${at}`}>{textsOf({ Text }, cells)}</Text>)}
+    <Box key="box" alignSelf="flex-start" borderStyle="round" borderColor="subtle" paddingX={1} flexDirection="column">
+      <Text key="top" bold wrap="truncate">{name}</Text>
+      {body.map(({ cells }, at) => <Text key={`line ${at}`} wrap="truncate">{textsOf({ Text }, cells)}</Text>)}
     </Box>
   )
 }
@@ -230,6 +242,12 @@ export function registerBand(on: On) {
   // The box above the question dialog and above a permission prompt.
   on('ui.render', { component: 'AskUserQuestion' }, withFrame)
   on('ui.render', { component: 'Ask' }, withFrame)
+
+  // The person cleared, stashed or sent the draft: the box above a dialog comes back.
+  on('prompt.change', async ($, e, next) => {
+    if (!isDraft(e.text)) $.ui.invalidate('ui.render')
+    return next(e)
+  })
 
   // /band hides the band and the frame above a dialog, or shows them again. With no list and no line "New to read", with an
   // argument, or while Ctrl+X Ctrl+A of Claude Code collapsed the band, it changes nothing. A mod cannot expand a
