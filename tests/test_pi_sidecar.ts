@@ -232,13 +232,18 @@ const named = (color: string) => {
   if (color.startsWith("#")) throw new Error(`Unknown theme color: ${color}`);
   return color;
 };
-const plain = { fg: (color: string, text: string) => (named(color), text), bg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
+const colors = { success: { hex: "success" }, warning: { hex: "warning" } };
+const plain = { colors, fg: (color: string, text: string) => (named(color), text), bg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
 const marked = {
+  colors,
   fg: (color: string, text: string) => `<${named(color)}>${text}</>`,
   bold: (text: string) => `<b>${text}</>`,
   strikethrough: (text: string) => `<s>${text}</>`,
   bg: (color: string, text: string) => `<bg ${color}>${text}</>`,
-  style: (text: string, { fg }: { fg?: { hex?: string } } = {}) => (fg?.hex ? `<${fg.hex}>${text}</>` : text),
+  style: (text: string, { fg, bg }: { fg?: { hex?: string }; bg?: { hex?: string } } = {}) => {
+    const out = fg?.hex ? `<${fg.hex}>${text}</>` : text;
+    return bg?.hex ? `<bg ${bg.hex}>${out}</>` : out;
+  },
 };
 
 type Options = {
@@ -256,6 +261,8 @@ type Options = {
   extension?: typeof register;
   // The session starts with the choice of "Show completed" of a session before it. By default, no session made a choice.
   keepsChoice?: boolean;
+  // The band shows the frames of its moving icons at the time `now`. By default, each moving icon shows as the sign of its state.
+  isMoving?: boolean;
   // The entries of the session before the start: a resume.
   entries?: unknown[];
   // Pi in fullscreen mode: the screen draws the layout tree of Pi, with the rows of the footer.
@@ -278,7 +285,7 @@ type Widget = { render(width: number): string[]; handleMouse(event: object): unk
 // A Pi session with the extension. The test gets the band folder from the system prompt, as the agent does, and writes
 // `files` there. The test runs the read of each second itself: it awaits the callback of the interval.
 async function start(options: Options = {}) {
-  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub, keepsChoice = false } = options;
+  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub, keepsChoice = false, isMoving = false } = options;
   if (!keepsChoice) rmSync(COMPLETED, { recursive: true, force: true });
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { description: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
@@ -366,18 +373,37 @@ async function start(options: Options = {}) {
   for (const [name, text] of Object.entries(files)) write(name, text);
   await reader?.();
   const widget = factory?.(tui, theme);
+  // The wait of the band for its next frame. The test holds it, so no frame comes at a time that the test does not choose.
+  const moves: { now: number; wait?: { callback: () => void; ms: number } } = { now: 600 };
+  const held = <T>(work: () => T): T => {
+    const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, now: Date.now };
+    globalThis.setTimeout = ((callback: () => void, ms: number) => (moves.wait = { callback, ms })) as never;
+    globalThis.clearTimeout = ((one: unknown) => { if (one !== undefined && one === moves.wait) moves.wait = undefined; }) as never;
+    Date.now = () => moves.now;
+    try {
+      return work();
+    } finally {
+      Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout });
+      Date.now = real.now;
+    }
+  };
+  if (widget) {
+    const render = widget.render.bind(widget);
+    widget.render = (width) => held(() => render(width)).map((line) => (isMoving ? line : line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, "●")));
+  }
   if (widget) above.children.push(widget, ...others.map((count) => ({ render: () => Array(count).fill("other") })));
   const stop = async (reason = "quit") => {
     const realClear = globalThis.clearInterval;
     globalThis.clearInterval = ((one: unknown) => cleared.push(one)) as never;
     try {
-      await emit("session_shutdown", { reason });
+      await held(() => emit("session_shutdown", { reason }));
     } finally {
       globalThis.clearInterval = realClear;
     }
   };
   return {
     folder, prompt, notes, tui, emit, cleared, stop, write, interval, cwd,
+    moves,
     hasWidget: () => widget !== undefined, hasInput: () => input !== undefined, hasReader: () => reader !== undefined,
     tree, transcript, editor, focused: () => focus,
     lines: () => widget?.render(columns) ?? [],
@@ -500,7 +526,7 @@ test("the band draws the lists below each other, each with its name; in regular 
 test("the name of each list is bold; a press on a name, on the frame or on a row with no plan goes on to Pi", async () => {
   const styled = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, columns: 57, theme: marked });
   assert.match(styled.lines()[0]!, /<b>Tasks<\/>/);
-  assert.match(styled.lines()[1]!, /<#ca80ff>● <\/>Draw the task list/);
+  assert.match(styled.lines()[1]!, /<#ca80ff>●<\/> Draw the task list/);
   assert.match(styled.lines()[4]!, /<b>Review notes<\/>/);
   const band = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, fullscreen: true });
   for (const [x, y] of [[3, 0], [1, 0], [4, 1], [4, 4]] as const) assert.equal(band.mouse({ type: "press", button: "left", x, y }), undefined);
@@ -3505,8 +3531,8 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   assert.deepEqual(drawn.map((line) => line.replaceAll(/<[^>]*>|│/g, "").trim().split(/ {2,}/)), [
     ["● Doing", "in-progress", "agent", "opus-5-5"], ["□ Open", "to-do", "agent", "openai-codex/gpt-6.3-astra"], ["□ Open too", "to-do", "agent", "jev-1.16"], ["● Doing too", "in-progress", "agent", "kimi"],
   ]);
-  for (const line of [drawn[0]!, drawn[3]!]) assert.match(line, /<#ca80ff>● <\/>Doing.*<#ca80ff>in-progress<\/> +agent +<#(d97757|3d97ff)>/);
-  for (const line of drawn.slice(1, 3)) assert.match(line, /<dim>□ <\/><dim>Open.*<dim>to-do<\/> +<dim>agent<\/> +<(#7ad67a|dim)>/);
+  for (const line of [drawn[0]!, drawn[3]!]) assert.match(line, /<#ca80ff>●<\/> Doing.*<#ca80ff>in-progress<\/> +agent +<#(d97757|3d97ff)>/);
+  for (const line of drawn.slice(1, 3)) assert.match(line, /<dim>□<\/> <dim>Open.*<dim>to-do<\/> +<dim>agent<\/> +<(#7ad67a|dim)>/);
   const plan = await windowed({ columns: 108, theme: marked });
   await plan.call("sidecar_show", { path: "/d/s.md", title: "Plan: S" });
   const lines = plan.lines();
@@ -3573,6 +3599,14 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
       for (const [index, group] of groups.entries()) assert.ok(line.includes(`\x1b[${gemini[mode as keyof typeof gemini][index]}m${group}\x1b[`), `${mode} ${columns} ${group}: ${JSON.stringify(line)}`);
       assert.ok(visibleWidth(line) <= columns);
     }
+    // The block of the icon of a row that needs the person: a dark text on the yellow of the theme.
+    const flash = await start({ files: { "a.md": "# A\n- [!] Ask\n" }, columns: 60, theme, extension: withPi, isMoving: true });
+    flash.moves.now = 0;
+    const yellow = tuiPackage.backgroundAnsi(theme.colors.warning, mode);
+    const dark = tuiPackage.foregroundAnsi(tuiPackage.parseColor("#1a1a1a"), mode);
+    const icon = flash.lines()[1]!.split("▲")[0]!;
+    for (const code of [yellow, dark]) assert.ok(icon.includes(code), `${mode}: ${JSON.stringify(icon)}`);
+    assert.equal(visibleWidth(flash.lines()[1]!), 60);
     // The pane beside the chat, drawn by the layout of the installed Pi.
     const split = await start({ fullscreen: true, columns: 200, theme, extension: withPi, classes: tuiPackage });
     const paneFile = join(AGENT, "pane.md");
@@ -3717,7 +3751,7 @@ test("highlight: the mark, the name and the status of a row that needs the perso
   const yellow = (text: string) => `<warning><b>${text}</></>`;
   for (const columns of [200, 60, 30]) {
     const [doing, needs, ...others] = band.redraw(columns).slice(1, -1) as [string, string, ...string[]];
-    for (const text of ["▲ ", "Ask", ...(columns === 30 ? [] : ["needs-you"])]) assert.ok(needs.includes(yellow(text)), needs);
+    for (const text of ["▲", "Ask", ...(columns === 30 ? [] : ["needs-you"])]) assert.ok(needs.includes(yellow(text)), needs);
     for (const line of [doing, ...others]) assert.doesNotMatch(line, /<warning>|<b>/);
   }
 });
@@ -3927,8 +3961,8 @@ test("Q10 R4, R8: the plan table keeps the sequence of the plan and has the stat
 test("Q10 R5: a row on hold and its added agent lines are dim", async () => {
   const styled = await start({ files: { "a.md": "# A\n- [-] Later :: a-one, a-two (jev-1.16, Pi)\n" }, columns: 90, theme: marked });
   const [first, second] = styled.lines().slice(1, 3) as [string, string];
-  assert.match(first, /<dim>– <\/><dim>Later<\/> +<dim>on-hold<\/> +<dim>a-one<\/>/);
-  assert.match(second, /│ <\/><dim> +<\/> +<dim>a-two<\/>/);
+  assert.match(first, /<dim>–<\/> <dim>Later<\/> +<dim>on-hold<\/> +<dim>a-one<\/>/);
+  assert.match(second, /│ <\/> +<dim>a-two<\/>/);
 });
 
 // The redesign of the band and the pane: the band has the requests and the line "New to read", the pane and the full window
@@ -4794,4 +4828,115 @@ test("redesign fix 2 of the third review: a link to a version and a row of + rea
   await settled();
   const three = listed.kept()?.tabs.find((one) => (one as { path: string }).path === "/d/c.md") as { unread?: number };
   assert.notEqual(three.unread, undefined);
+});
+
+// The moving icons of the band.
+
+// The icon of the row `name` with its style.
+const iconOf = (band: Awaited<ReturnType<typeof start>>, name: string) => {
+  const line = band.lines().find((one) => one.includes(name)) ?? "";
+  return line.slice(line.indexOf("│ </>") + "│ </>".length, line.indexOf(name)).replace(/<warning><b>$/, "").trim();
+};
+
+test("Frames: the icon of a row in progress has the frames of quiet mode in Pi, a new one each 80 ms, in purple, and each row is in step", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] One\n- [~] Two\n" }, columns: 60, theme: marked, isMoving: true });
+  const drawn: string[] = [];
+  for (let at = 0; at < 11; at++) {
+    band.moves.now = 8000 + 80 * at;
+    drawn.push(iconOf(band, "One"));
+    assert.equal(band.moves.wait?.ms, 80);
+    band.moves.now += 79;
+    assert.equal(iconOf(band, "One"), drawn.at(-1));
+    assert.equal(iconOf(band, "Two"), drawn.at(-1));
+    // The next draw comes with the next frame.
+    assert.equal(band.moves.wait?.ms, 1);
+  }
+  assert.deepEqual(drawn, [..."⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⠋"].map((text) => `<#ca80ff>${text}</>`));
+});
+
+test("Block: the icon of a row that needs the person is a dark ▲ on a yellow block and a yellow ▲, bold, each for 600 ms; with only such rows the band draws again each 600 ms", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [!] Ask\n- [ ] Open\n" }, columns: 60, theme: marked, isMoving: true });
+  const [block, yellow] = ["<bg warning><#1a1a1a><b>▲</></></>", "<warning><b>▲</></>"];
+  const drawn: [string, number | undefined][] = [];
+  for (const now of [0, 599, 600, 1000, 1199, 1200]) {
+    band.moves.now = now;
+    drawn.push([iconOf(band, "Ask"), band.moves.wait?.ms]);
+    // The name and the status do not flash.
+    const line = band.lines()[1]!;
+    for (const text of ["Ask", "needs-you"]) assert.ok(line.includes(`<warning><b>${text}</></>`), line);
+  }
+  assert.deepEqual(drawn, [[block, 600], [block, 1], [yellow, 600], [yellow, 200], [yellow, 1], [block, 600]]);
+});
+
+test("Same cells: each frame of the band has the same lines except the icons, also above a question, and a frame reads no file", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] One :: a-one\n- [!] Two :: a-two\n- [ ] Three\n" }, columns: 60, isMoving: true });
+  const linesAt = (now: number) => {
+    band.moves.now = now;
+    return band.lines();
+  };
+  const first = linesAt(0);
+  band.write("a.md", "# A\n- [x] One\n");
+  for (const isDialog of [false, true]) {
+    if (isDialog) band.dialog();
+    for (let now = 80; now < 1200; now += 80) {
+      const lines = linesAt(now);
+      assert.notEqual(lines[1], first[1]);
+      assert.deepEqual(lines.map((line) => line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/, "⠋")), first);
+      if (now % 800 === 720) now += 80;
+    }
+  }
+});
+
+test("Rest: a timer of the band runs only while an icon on the screen moves, and it draws one frame", async () => {
+  const files = { "a.md": "# A\n- [~] One\n- [ ] Two\n" };
+  const band = await start({ files, columns: 60, isMoving: true });
+  band.lines();
+  const { renders } = band.tui;
+  // A second draw has the timer of the first draw no more: one timer runs.
+  const before = band.moves.wait;
+  band.lines();
+  assert.notEqual(band.moves.wait, before);
+  band.moves.wait?.callback();
+  assert.equal(band.tui.renders, renders + 1);
+  // No moving row.
+  band.write("a.md", "# A\n- [ ] One\n- [-] Two\n- [x] Three\n");
+  await band.tick();
+  band.lines();
+  assert.equal(band.moves.wait, undefined);
+  // Back, then a hidden band, then a shown band.
+  band.write("a.md", files["a.md"]);
+  await band.tick();
+  band.lines();
+  assert.equal(band.moves.wait?.ms, 40);
+  await band.command();
+  assert.deepEqual([band.lines(), band.moves.wait], [[], undefined]);
+  await band.command();
+  band.lines();
+  assert.equal(band.moves.wait?.ms, 40);
+  // The full window is open.
+  const closed = band.command("", "sidecar");
+  await settled();
+  assert.equal(band.window.isOpen(), true);
+  assert.deepEqual([band.lines(), band.moves.wait], [[], undefined]);
+  band.window.key("escape");
+  await closed;
+  band.lines();
+  assert.equal(band.moves.wait?.ms, 40);
+  // The end of the session ends the timer, and a late draw starts none.
+  await band.stop();
+  assert.equal(band.moves.wait, undefined);
+  band.lines();
+  assert.equal(band.moves.wait, undefined);
+});
+
+test("Rest: a moving row that is not in the visible part of the band runs no timer; the wheel brings it into view and starts the timer", async () => {
+  const band = await start({ files: { "a.md": inProgress([30]) }, rows: 14, columns: 60, fullscreen: true, isMoving: true });
+  assert.ok(!band.lines().some((line) => line.includes("Task 30")));
+  assert.equal(band.moves.wait, undefined);
+  for (let at = 0; at < 30; at++) {
+    band.wheel(3);
+    band.lines();
+  }
+  assert.ok(band.lines().some((line) => line.includes("Task 30")));
+  assert.equal(band.moves.wait?.ms, 40);
 });

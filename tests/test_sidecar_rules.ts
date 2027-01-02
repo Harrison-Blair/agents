@@ -8,6 +8,7 @@ import * as list from "../mods/sidecar/hooks/list.ts";
 import type { BandList, TabCell } from "../mods/sidecar/hooks/list.ts";
 import * as replies from "../mods/sidecar/hooks/replies.ts";
 import { BAND_EXAMPLE, READ_CASES } from "../mods/sidecar/tests/cases.ts";
+import { SPINNER } from "../mods/quiet/hooks/rules.ts";
 
 // The band.
 
@@ -146,6 +147,23 @@ test("The line with the name of a list: the first line has the control, which is
   assert.equal(titleOf("Requests", 33, true, false), `╭─ Requests ${"─".repeat(16)} ▸ ─╮`);
 });
 
+test("Frames: the working icon of the band has the frames, the times and the still icon of quiet mode in each harness", () => {
+  assert.deepEqual(list.WORK_ICON, { claude: { ...SPINNER.claude, frames: [...SPINNER.claude.frames] }, pi: { ...SPINNER.pi, frames: [...SPINNER.pi.frames] } });
+});
+
+test("Same cells: a row in progress and a row that needs the person have one moving cell, its icon, and each of its frames has the width of the still icon", async () => {
+  const { lists } = await read({ "a.md": "# A\n- [~] One :: a-one, a-two (opus)\n  - [!] Two\n- [ ] Open\n- [-] Hold\n- [x] Done\n", "/plans/none.md": "" });
+  const lines = linesOf(lists[0]!, { isCompletedShown: true });
+  // The second line has the second agent of the first row, with no icon.
+  assert.deepEqual(lines.map((line) => line.cells.flatMap((cell) => (cell.motion ? [cell.motion, cell.text] : []))), [["work", "●"], [], ["flash", "▲"], [], [], []]);
+  for (const cell of lines.flatMap((line) => line.cells).filter((one) => one.motion)) {
+    for (const harness of ["claude", "pi"] as const) {
+      const { frames } = list.framesOf(cell, harness)!;
+      assert.deepEqual(frames.map((frame) => list.cellsOf(frame.text)), frames.map(() => 1));
+    }
+  }
+});
+
 test("The box above a dialog: at most 9 lines of at most 39 cells, with the name and the status of each open row of the first level", async () => {
   const names = ["Import limits for a large file", "Page", "Search", "Export", "Test"];
   const text = names.map((name, at) => request(["~", "!", " ", "-", "x"][at]!, `Q${at}`, name)).join("");
@@ -153,11 +171,13 @@ test("The box above a dialog: at most 9 lines of at most 39 cells, with the name
   const box = list.bandDialogOf([one]);
   assert.equal(box.name, "Requests");
   assert.deepEqual(box.body.map((line) => textOf(line).trimEnd()), [
-    "● Q0 Import limits for …  in-progress",
+    "✻ Q0 Import limits for …  in-progress",
     "▲ Q1 Page                 needs-you",
     "□ Q2 Search               to-do",
     "– Q3 Export               on-hold",
   ]);
+  // The icons stand still: no cell has a motion.
+  assert.ok(box.body.flatMap((line) => line.cells).every((cell) => cell.motion === undefined));
   const three = list.bandDialogOf([one, { ...one, name: "Second" }, { ...one, name: "Third" }]);
   assert.equal(three.body.length, 9);
   assert.equal(textOf(three.body[4]!), "Second");

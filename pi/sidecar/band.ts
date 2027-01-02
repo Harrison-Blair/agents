@@ -19,6 +19,8 @@ import {
   type Color,
   COLUMN_GAP,
   cutTo,
+  frameAt,
+  framesOf,
   GRAPHEMES,
   hideAfterRead,
   hideLineOf,
@@ -51,6 +53,8 @@ export type Style = {
   strikethrough(text: string): string;
   // A color of the theme, or the hex color of a company.
   color(color: Color, text: string): string;
+  // A text in the color `color` on a block of the color `background`.
+  block(color: Color, background: Color, text: string): string;
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
   // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
   widthOf(text: string): number;
@@ -263,6 +267,10 @@ export class Band {
   // Whether the terminal had no row for the line "New to read" at the last draw of the band.
   isTooShort = false;
 
+  // The time in milliseconds from the last draw of the band to the next frame of an icon in it, or undefined while no icon on
+  // the screen moves. index.ts then draws the band again.
+  nextFrame: number | undefined;
+
   // Read the lists and the documents. It gives whether the band or a tab changed. While the band is hidden, a new list shows
   // it.
   async read() {
@@ -335,6 +343,7 @@ export class Band {
     this.lineCount = 0;
     this.bodyLines = 0;
     this.isTooShort = rows < 1;
+    this.nextFrame = undefined;
     if (this.isInWindow || this.hidden !== null || rows < 1) return [];
     const doc = this.newDocument();
     const body = rows - 2 - (doc ? 1 : 0);
@@ -343,7 +352,8 @@ export class Band {
 
     // 4 columns are the borders.
     const inner = width - 4;
-    const all = this.listLines(inner, style, hasMouse);
+    const now = Date.now();
+    const all = this.listLines(inner, style, hasMouse, now);
     const part = partFrom(all.map((one) => one.mark ?? "open"), body, this.start);
     this.start = part.start;
     this.lineCount = all.length;
@@ -352,7 +362,10 @@ export class Band {
     const out = [this.topLine(this.lists[0]!.name, width, style, hasMouse)];
     const side = (content: Piece[]) => paintOf(sideOf(content, width, style));
     if (more.up !== "") out.push(side([[cutTo(more.up, inner, style.widthOf), style.dim]]));
-    for (const { title, pieces, press } of all.slice(part.start, part.end)) {
+    const shown = all.slice(part.start, part.end);
+    const waits = shown.flatMap(({ ms }) => (ms === undefined ? [] : [ms - (now % ms)]));
+    if (waits.length > 0) this.nextFrame = Math.min(...waits);
+    for (const { title, pieces, press } of shown) {
       if (press) this.targets.band.push({ y: out.length, from: 2, to: width - 2, press: () => this.onOpen(press) });
       out.push(title === undefined ? side(pieces) : paintOf(fit(titlePieces(title, width, false, undefined, style), width, style.widthOf)));
     }
@@ -362,19 +375,29 @@ export class Band {
     return finished(out);
   }
 
-  // The lines of all lists, `inner` columns.
-  private listLines(inner: number, style: Style, hasMouse: boolean) {
-    return this.lists.flatMap((list, at): { title?: string; pieces: Piece[]; mark?: Mark; press?: BandPress }[] => [
+  // The lines of all lists, `inner` columns, with the frame of each icon at the time `now`. `ms` is the time of one frame of the
+  // icon of a line that moves.
+  private listLines(inner: number, style: Style, hasMouse: boolean, now: number) {
+    return this.lists.flatMap((list, at): { title?: string; pieces: Piece[]; mark?: Mark; press?: BandPress; ms?: number }[] => [
       ...(at > 0 ? [{ title: list.name, pieces: [] }] : []),
       ...bandLinesOf(list, { width: inner, isCompletedShown: this.isCompletedShown, tabs: this.docs.tabs, hasMouse, widthOf: style.widthOf })
-        .map(({ cells, mark, press }) => ({ pieces: cells.map((cell): Piece => [cell.text, paintIn(cell, style)]), mark, press })),
+        .map(({ cells, mark, press }) => {
+          let ms: number | undefined;
+          const pieces = cells.map((cell): Piece => {
+            const moving = framesOf(cell, "pi");
+            if (moving) ms = moving.ms;
+            const one = moving ? frameAt(moving, now) : cell;
+            return [one.text, paintIn(one, style)];
+          });
+          return { pieces, mark, press, ms };
+        }),
     ]);
   }
 
   // The count of the lines of the band with no line "New to read", for the rows that the pane can have.
   countWithoutNotice(width: number, rows: number, style: Style, hasMouse: boolean) {
     if (this.hidden !== null || this.lists.length === 0 || rows < 3) return 0;
-    return Math.min(rows, this.listLines(width - 4, style, hasMouse).length + 2);
+    return Math.min(rows, this.listLines(width - 4, style, hasMouse, 0).length + 2);
   }
 
   // The top line of the band: the name of the first list, and the control "Show completed" with its press target.
@@ -626,11 +649,12 @@ function sideOf(content: Piece[], width: number, { widthOf, frame }: Style) {
 }
 
 // The style of a cell of the library.
-function paintIn({ style: { color, bold, strikethrough, dimColor } }: Cell, style: Style) {
+function paintIn({ style: { color, backgroundColor, bold, strikethrough, dimColor } }: Cell, style: Style) {
   return (one: string) => {
     let out = dimColor ? style.dim(one) : one;
     if (strikethrough) out = style.strikethrough(out);
     if (bold) out = style.bold(out);
+    if (color && backgroundColor) return style.block(color, backgroundColor, out);
     return color ? style.color(color, out) : out;
   };
 }

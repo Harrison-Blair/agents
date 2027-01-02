@@ -37,7 +37,7 @@ const columnsAt = (text: string, columns: number, values: string[], arrow = ' ')
   return sideOf(`${text}${' '.repeat(columns - 4 - cells(text) - cells(end))}${end}`, columns)
 }
 // The status of a row by its mark, as wide as its column. A line with no mark has no status.
-const WORDS: Record<string, string> = { '▲': 'needs-you', '●': 'in-progress', '□': 'to-do', '–': 'on-hold', '✓': 'done' }
+const WORDS: Record<string, string> = { '▲': 'needs-you', '●': 'in-progress', '✻': 'in-progress', '□': 'to-do', '–': 'on-hold', '✓': 'done' }
 const wordOf = (text: string) => (WORDS[text.trimStart()[0] ?? ''] ?? '').padEnd(11)
 // The line of a row in a list with no agent and no model: the status shows from 43 columns.
 const taskOf = (text: string, columns: number, arrow = ' ') => columnsAt(text, columns, columns < 43 ? [] : [wordOf(text)], arrow)
@@ -93,13 +93,35 @@ function cells(text: string) {
   for (const one of text) count += WIDE.test(one) ? 2 : 1
   return count
 }
+// A moving icon of the band, as the sign of its state: the frame in view changes with the time. The tests of the motion read it.
+function iconOf(props: Record<string, unknown>) {
+  if (props.width !== 1 || props.height !== 1) throw new Error(`an icon has ${String(props.width)} columns and ${String(props.height)} lines`)
+  return String(props.key).startsWith('icon work ') ? '●' : '▲'
+}
+// A cell that a tree does not paint: it shows what is below it. An empty Box has these cells, and the terminal keeps one before
+// a Button that holds a Box.
+const CLEAR = '\0'
+const startOf = ({ type, children = [] }: Node) => (type === 'Button' && children.some(child => (child as Node)?.type === 'Box') ? CLEAR : '')
+// The line `below` with the text `above` over it, from the column `left`.
+function layOver(below: string, above: string, left: number) {
+  const out = [...below]
+  for (const [at, one] of [...above].entries()) {
+    if (one === CLEAR) continue
+    if (at + left < 0) throw new Error(`the text "${above}" starts before its line`)
+    if ((out[at + left] ?? ' ') !== ' ') throw new Error(`the text "${above}" hides "${below}"`)
+    out[at + left] = one
+  }
+  return Array.from(out, one => one ?? ' ').join('')
+}
 function textOf(node: unknown): string {
   if (typeof node === 'string') return node
   if (!node || typeof node !== 'object') return ''
   const { type, props = {}, children = [] } = node as Node
   // A Button with no children draws its label.
   if (type === 'Button' && children.length === 0) return String(props.label ?? '')
-  return children.map(textOf).join('')
+  if (type === 'Client') return iconOf(props)
+  if (type === 'Box' && children.length === 0) return CLEAR.repeat(Number(props.width ?? 0))
+  return startOf(node as Node) + children.map(textOf).join('')
 }
 function naturalOf(node: unknown): number {
   if (typeof node === 'string') return cells(node)
@@ -120,9 +142,9 @@ function fit(text: string, width: number, ending: string) {
 }
 // The props of a Box that this layout reads. A Box with another prop throws, because the layout cannot draw it as the terminal does.
 // flexShrink is read only as a check: the layout throws when a row is too wide, thus no Box shrinks. A key has no effect on the layout.
-const BOX_PROPS = new Set(['key', 'flexDirection', 'width', 'height', 'flexGrow', 'flexShrink', 'overflow', 'paddingLeft'])
+const BOX_PROPS = new Set(['key', 'flexDirection', 'width', 'height', 'flexGrow', 'flexShrink', 'overflow', 'paddingLeft', 'position', 'top', 'left'])
 // The values that the layout models. Another value throws. flexGrow 1: each growing Box gets an equal part.
-// flexShrink 0: no Box shrinks. overflow "hidden": the text is cut. A width, a height, and a paddingLeft are whole columns or lines.
+// flexShrink 0: no Box shrinks. overflow "hidden": the text is cut. position "absolute": the Box is over the line. A width, a height, and a paddingLeft are whole columns or lines.
 const BOX_VALUES: Record<string, (value: unknown) => boolean> = {
   key: () => true,
   flexDirection: value => value === 'row' || value === 'column',
@@ -132,6 +154,9 @@ const BOX_VALUES: Record<string, (value: unknown) => boolean> = {
   width: value => Number.isInteger(value) && (value as number) >= 0,
   height: value => Number.isInteger(value) && (value as number) >= 0,
   paddingLeft: value => Number.isInteger(value) && (value as number) >= 0,
+  position: value => value === 'absolute',
+  top: value => value === 0,
+  left: value => Number.isInteger(value),
 }
 function checkProps(props: Record<string, unknown>) {
   for (const [name, value] of Object.entries(props)) {
@@ -156,7 +181,9 @@ function lay(node: unknown, width: number, isCut = false): string {
   if (own > width && !isCut) throw new Error(`a Box of ${own} columns is wider than its ${width} columns`)
   const padding = Number(props.paddingLeft ?? 0)
   const inner = own - padding
-  const kids = children.filter(child => child !== null && child !== undefined && child !== false)
+  const all = children.filter(child => child !== null && child !== undefined && child !== false)
+  const isOver = (child: unknown) => (child as Node).props?.position === 'absolute'
+  const kids = all.filter(child => !isOver(child))
   const grows = kids.filter(child => typeof child === 'object' && Number((child as Node).props?.flexGrow ?? 0) > 0)
   // A Text with wrap="truncate" gets at most the columns that the other children leave.
   const isShort = (child: unknown) => typeof child === 'object' && (child as Node).type === 'Text' && (child as Node).props?.wrap === 'truncate'
@@ -182,6 +209,11 @@ function lay(node: unknown, width: number, isCut = false): string {
   }
   let out = ' '.repeat(padding)
   for (const child of kids) out += lay(child, grows.includes(child) ? Math.floor((inner - fixed) / grows.length) : widthOf(child), cut)
+  for (const { props: place = {}, children: parts = [] } of all.filter(isOver) as Node[]) {
+    checkProps(place)
+    out = layOver(out, parts.map(textOf).join(''), padding + Number(place.left ?? 0))
+    if (cells(out.trimEnd()) > width && !cut) throw new Error(`the text "${out}" is wider than its ${width} columns`)
+  }
   return fit(out, width, '')
 }
 
@@ -200,9 +232,10 @@ function paintOf(node: unknown, style: Style = {}): unknown {
   }
   if (!node || typeof node !== 'object') return node
   const { type, props = {}, children = [] } = node as Node
+  if (type === 'Client') return { type: 'Text', props: {}, children: ['x'] }
   if (type === 'Box') return { ...(node as Node), children: children.map(child => paintOf(child, style)) }
   const own: Style = { color: props.color ?? style.color, strikethrough: props.strikethrough ?? style.strikethrough }
-  return { type: 'Text', props: { wrap: props.wrap }, children: [children.map(child => textOf(paintOf(child, own))).join('')] }
+  return { type: 'Text', props: { wrap: props.wrap }, children: [startOf(node as Node) + children.map(child => textOf(paintOf(child, own))).join('')] }
 }
 
 type Band = Mounted<'terminal', 'AbovePrompt'>
@@ -946,7 +979,7 @@ async function linesOf(ui: Dialog) {
 // name of the first list and 9 lines.
 const RESULT_DIALOG = [
   'Tasks',
-  '● Draw the task list an…  in-progress',
+  '✻ Draw the task list an…  in-progress',
   '□ Task 11                 to-do',
   '□ Task 12                 to-do',
   '□ Task 13                 to-do',
@@ -971,7 +1004,7 @@ test('Result: the question dialog and the permission prompt show the frame of th
     const ui = await $.ui.mount(dialog)
     expect(await linesOf(ui)).toEqual(RESULT_DIALOG)
     // The name is bold. The mark and the status have the color of the band. The text of the row in progress has the text color.
-    const [name, mark, text, status] = await propsOf(ui, ['Tasks', '●', 'Draw the task list an…', 'in-progress'])
+    const [name, mark, text, status] = await propsOf(ui, ['Tasks', '✻', 'Draw the task list an…', 'in-progress'])
     expect(name).toMatchObject({ bold: true })
     for (const props of [mark, status]) expect(props?.color).toBe('#ca80ff')
     expect([text !== undefined, text?.color, text?.bold === true, text?.dimColor === true]).toEqual([true, undefined, false, false])
@@ -984,7 +1017,7 @@ test('Result: the name of a second list has its own bold line in the box', async
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Tasks', boxLine('● Draw'), 'Review notes', boxLine('□ Check the names'), boxLine('□ Check the colors')])
+    expect(await linesOf(ui)).toEqual(['Tasks', boxLine('✻ Draw'), 'Review notes', boxLine('□ Check the names'), boxLine('□ Check the colors')])
     expect((await ui.findAll({ type: 'Text' })).filter(one => one.text === 'Review notes').some(one => one.props.bold === true)).toBe(true)
     await ui.unmount()
   }
@@ -1184,9 +1217,10 @@ test('C6: the selector of the sidecar part refuses at a load: the band step ran 
 // Task T1 of the plan "band and pane changes": the styles of the rows, the columns, and the rows of a plan.
 
 // The Texts of a drawn band or frame whose text is one of `texts`, with their props. A text of the
-// band has blank cells up to the width of its column.
-async function propsOf(ui: { findAll: (query: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }, texts: string[]) {
-  const all = await ui.findAll({ type: 'Text' })
+// band has blank cells up to the width of its column. A moving icon counts as its sign, with the style that it has while it stands still.
+async function propsOf(ui: { findAll: (query: { type: 'Text' | 'Client' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }, texts: string[]) {
+  const icons = (await ui.findAll({ type: 'Client' })).filter(one => String(one.props.key).startsWith('icon ')).map(({ props }) => ({ text: iconOf(props), props: (props.props as { still: { style: Record<string, unknown> } }).still.style }))
+  const all = [...icons, ...(await ui.findAll({ type: 'Text' }))]
   return texts.map(text => all.find(one => one.text.trim() === text)?.props)
 }
 
@@ -1215,8 +1249,8 @@ test('T1 C3: the frame above each dialog has the styles of the band', async ($, 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Styles', boxLine('● T1 Build'), boxLine('□ T3 Wait'), boxLine('▲ T4 Ask')])
-    for (const props of await propsOf(ui, ['●', 'in-progress'])) expect(props?.color).toBe('#ca80ff')
+    expect(await linesOf(ui)).toEqual(['Styles', boxLine('✻ T1 Build'), boxLine('□ T3 Wait'), boxLine('▲ T4 Ask')])
+    for (const props of await propsOf(ui, ['✻', 'in-progress'])) expect(props?.color).toBe('#ca80ff')
     for (const props of await propsOf(ui, ['□', 'T3 Wait', 'to-do'])) expect([props?.color, props?.dimColor]).toEqual([undefined, true])
     for (const props of await propsOf(ui, ['▲', 'T4 Ask', 'needs-you'])) expect([props?.color, props?.bold]).toEqual(['warning', true])
     await ui.unmount()
@@ -1506,13 +1540,13 @@ test('T1 C18: while a question dialog or a permission prompt is open, the frame 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Demo', boxLine('● T2 Pane'), boxLine('□ T3 Table')])
+    expect(await linesOf(ui)).toEqual(['Demo', boxLine('✻ T2 Pane'), boxLine('□ T3 Table')])
     await ui.unmount()
   }
   const ui = await $.ui.mount(QUESTION)
   seen.files[PLAN_PATH] = PLAN_TEXT.replace('- [ ] T3 Table', '- [~] T3 Table')
   await clock.advance(1000)
-  expect((await linesOf(ui))[2]).toBe(boxLine('● T3 Table'))
+  expect((await linesOf(ui))[2]).toBe(boxLine('✻ T3 Table'))
   await ui.unmount()
 })
 
@@ -2301,7 +2335,7 @@ test('Q6 R1: the text after the last comma of the group is the harness, and the 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect((await linesOf(ui)).slice(1)).toEqual(['● T1 The new rules in i…  in-progress', '□ T3 Trials of the new …  to-do'])
+    expect((await linesOf(ui)).slice(1)).toEqual(['✻ T1 The new rules in i…  in-progress', '□ T3 Trials of the new …  to-do'])
     await ui.unmount()
   }
 })
@@ -2545,7 +2579,7 @@ test('Q7 R5: the box above a dialog has one line for a row with two agents, and 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['A', boxLine('● One'), boxLine('□ Two')])
+    expect(await linesOf(ui)).toEqual(['A', boxLine('✻ One'), boxLine('□ Two')])
     await ui.unmount()
   }
   delete seen.files[`${BAND}/a.md`]
@@ -2722,7 +2756,7 @@ test('Q10 R4: a list that names a plan, the box above a dialog and the plan tabl
   await bandUi.unmount()
   for (const dialog of DIALOGS) {
     const box = await $.ui.mount(dialog)
-    expect(await linesOf(box)).toEqual(['Plan list', ...rows.map(boxLine)])
+    expect(await linesOf(box)).toEqual(['Plan list', ...rows.map(row => boxLine(row.replace('●', '✻')))])
     await box.unmount()
   }
 })
@@ -2905,10 +2939,14 @@ test('Highlight: the mark, the name and the status of each row that needs the pe
     '/plans/p.md': '## Tasks\n- [!] Task\n- [~] Other\n',
   })
   await started($)
-  const yellow = async (ui: { findAll: Band['findAll'] }) =>
-    (await ui.findAll({ type: 'Text' })).filter(one => one.props.color === 'warning' || (one.props.bold === true && one.text !== 'L')).map(one => [one.text.trim(), one.props.color, one.props.bold])
+  // The texts of the rows, then the moving icons: each of them has its style in its own tree.
+  const yellow = async (ui: { findAll: Band['findAll'] }) => {
+    const styled = (await ui.findAll({ type: 'Text' })).filter(one => one.props.color === 'warning' || (one.props.bold === true && one.text !== 'L')).map(one => [one.text.trim(), one.props.color, one.props.bold])
+    const icons = (await ui.findAll({ type: 'Client' })).filter(one => iconOf(one.props).trim() === '▲')
+    return [...styled, ...icons.map(one => (one.props.props as { still: { text: string; style: Record<string, unknown> } }).still).map(({ text, style }) => [text, style.color, style.bold])]
+  }
   const of = (...texts: string[]) => texts.map(text => [text, 'warning', true])
-  for (const [columns, texts] of [[200, ['▲', 'Task', 'needs-you', '▲', 'Request', 'needs-you']], [60, ['▲', 'Task', 'needs-you', '▲', 'Request', 'needs-you']], [30, ['▲', 'Task', '▲', 'Request']]] as const) {
+  for (const [columns, texts] of [[200, ['Task', 'needs-you', 'Request', 'needs-you', '▲', '▲']], [60, ['Task', 'needs-you', 'Request', 'needs-you', '▲', '▲']], [30, ['Task', 'Request', '▲', '▲']]] as const) {
     const ui = await $.ui.mount(band(15, columns))
     expect([columns, await yellow(ui)]).toEqual([columns, of(...texts)])
     await ui.unmount()

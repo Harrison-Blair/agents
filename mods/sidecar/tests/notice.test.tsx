@@ -500,10 +500,11 @@ for (const [mark, state] of [['~', 'in progress'], ['!', 'that needs the person'
     }
     await press('completed')
     const rows = (await ui.findAll({ type: 'Button' })).slice(1).map(one => [one.props.key, one.text.trim().split(/ {2,}/)[0], one.text.endsWith(' ›')])
-    const glyph = { '~': '●', '!': '▲', ' ': '□', '-': '–', x: '✓' }[mark]
+    // A moving icon is below its button and not in it (icon.test.tsx).
+    const glyph = { '~': '', '!': '', ' ': '□ ', '-': '– ', x: '✓ ' }[mark]
     // Two rows of one plan have two keys.
     expect(rows).toEqual([
-      ['plan /plans/one.md', `${glyph} T1`, true], ['plan /plans/one.md 1', '□ T2', true], ['plan /plans/q3.md', `${glyph} Q3 Band`, true],
+      ['plan /plans/one.md', `${glyph}T1`, true], ['plan /plans/one.md 1', '□ T2', true], ['plan /plans/q3.md', `${glyph}Q3 Band`, true],
     ])
     await press('plan /plans/q3.md')
     await press('plan /plans/one.md 1')
