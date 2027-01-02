@@ -137,7 +137,8 @@ A loss is a thing that USER has today and that the change removes, hides or make
 - Offer **Drop all**, **Keep all** and **Choose for each line**. A line that the answer does not name stays open. Ask about it again.
 - If the change cannot work when USER keeps all lines, **Keep all** says what gives way, such as sideways scrolling. If nothing can give way, it says that the change does not come.
 - If the change cannot work with the lines that USER keeps, say so and ask which limit can give way.
-- An option of a full card or of a short question names each loss that it brings. If the chosen option brings several losses that USER can decide one by one, ask `What goes away` about them in the next round. Otherwise the choice of the option settles them.
+- If a short question would only ask whether USER accepts a loss, ask `What goes away` in its place. **Keep all** then says what the other way costs.
+- An option of a full card names each loss that it brings. If the chosen option brings several losses that USER can decide one by one, ask `What goes away` about them in the next round. Otherwise the choice of the option settles them.
 - A loss that the request or an earlier answer settles needs no question.
 
 ## Ask in rounds
