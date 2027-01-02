@@ -59,11 +59,12 @@ Give the [risk map](decision-cards.md#the-risk-map) of the plan. Then give each 
 ### `## Assumptions`
 
 Write a numbered list. Give each assumption, its effect, its source and its state: open or settled. For a choice that an agent made for USER, also give the other way. Name joined rows. Say that the list can be incomplete and that USER can overrule each line.
-Before the approval question, each row is settled by USER, by a delegation, or by a file, a log or a test:
+Before the approval question, each row is settled by USER, by a delegation, by a file, a log or a test, or because it changes nothing:
 
 - A file, a log or a test settles only a fact. A row that is [a choice of USER](../SKILL.md#choose-what-to-ask) gets its question, in the form that [the table](../SKILL.md#explain-in-chat) gives.
 - If a fact can be checked before the build, check it.
-- A fact that nobody can check before the build is no row. Write it under `## Risks` as `Not proven: <exact claim>`, with what was tried. A trial of a part of the claim does not remove this line.
+- If nobody can check a fact before the build, but the plan is the same with each realistic value, keep its row, call the fact unknown and give the reason. The row counts as settled. Ask no question about it. It is no risk and does not come into the approval question. Look at it again after each round. This never applies to a choice of USER.
+- Each other fact that nobody can check before the build is no row. Write it under `## Risks` as `Not proven: <exact claim>`, with what was tried. A trial of a part of the claim does not remove this line.
 
 ### `## Changed after your approval`
 

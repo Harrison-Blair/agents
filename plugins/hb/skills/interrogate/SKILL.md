@@ -151,6 +151,8 @@ Ask the questions of a round in this sequence, in chat and in the dialog:
 3. What USER gets, sees and loses. `What goes away` and the list of small choices belong here.
 4. The technology, the structure, the stored data and the tools.
 
+Within each of these groups, ask first the question that changes the plan most.
+
 Finish the fact checks of a round, also those of other agents, before you ask.
 With the questions of a round, show in full in chat each part of `## Behavior` of the plan page that USER did not see yet.
 
@@ -174,7 +176,7 @@ For a change, the agent that talks to USER first adds the words of USER to [the 
 - **Delegation.** If USER says “you decide”, name the kind of choice and when the delegation ends, such as “small test tools, for this plan”. Ask about each choice of a different kind.
 - **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If USER corrected the premise of a question, the owner also writes a note at once by [Unclear questions](references/missed-questions.md#unclear-questions). If the correction changes a choice that is costly to undo in a plan, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
 - **Conflict.** A clear note can change a selection. State the change before dependent work. Ask if an answer could fit two questions or if an approval conflicts with a note.
-- **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent.
+- **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent. Compare the reply with each part of each question. A part without an answer stays open. If it is still open by the other rules here, ask it in the next round.
 - **Decline or dismissal.** If USER declines or the tool says to stop, wait silently for USER. Otherwise, after dismissal or an empty reply, name the open choice once in chat. Wait for a chat reply. Reopen the dialog only if USER asks.
 - **Insufficient evidence.** If USER cannot judge, do not repeat the question. Seek better evidence. Report the supported conclusion and its sources. Do not infer permission.
 
