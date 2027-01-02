@@ -164,37 +164,93 @@ test("Same cells: a row in progress and a row that needs the person have one mov
   }
 });
 
-test("The box above a dialog: at most 9 lines of at most 39 cells, with the name and the status of each open row of the first level", async () => {
-  const names = ["Import limits for a large file", "Page", "Search", "Export", "Test"];
-  const text = names.map((name, at) => request(["~", "!", " ", "-", "x"][at]!, `Q${at}`, name)).join("");
+test("The box above a dialog: 4 of 6 requests in the cells of the band, then the count of the others; 4 requests have no count", async () => {
+  const text = ["~", "!", "~", " ", "!", "-", "x"].map((mark, at) => request(mark, `Q${at}`, at === 1 ? "A name that is longer than the room of its column in a box of 79 cells" : "Name")).join("");
   const one = (await read({ "a.md": `# Requests\n${text}`, "/plans/Q0.md": TASKS })).lists[0]!;
-  const box = list.bandDialogOf([one]);
+  const open = { ...one, rows: one.rows.filter((row) => row.level === 0 && row.mark !== "done") };
+  const box = list.bandDialogOf([one], 116);
   assert.equal(box.name, "Requests");
-  assert.deepEqual(box.body.map((line) => textOf(line).trimEnd()), [
-    "✻ Q0 Import limits for …  in-progress",
-    "▲ Q1 Page                 needs-you",
-    "□ Q2 Search               to-do",
-    "– Q3 Export               on-hold",
-  ]);
-  // The icons stand still: no cell has a motion.
+  assert.equal(box.body.length, 5);
+  assert.equal(textOf(box.body[4]!), "↓ 2 more, 1 needs-you");
+  const width = list.cellsOf(textOf(box.body[0]!));
+  assert.equal(width, 79);
+  const band = linesOf(open, { width, hasMouse: false });
+  // The icons of the box stand still: "✻" for a row in progress, and "▲" for a row that needs the person.
+  const cellsIn = (lines: { cells: list.Cell[] }[]) =>
+    lines.map((line) => line.cells.map(({ motion, ...cell }) => (motion === "work" ? { ...cell, text: "✻" } : cell)));
   assert.ok(box.body.flatMap((line) => line.cells).every((cell) => cell.motion === undefined));
-  const three = list.bandDialogOf([one, { ...one, name: "Second" }, { ...one, name: "Third" }]);
-  assert.equal(three.body.length, 9);
-  assert.equal(textOf(three.body[4]!), "Second");
-  assert.equal(textOf(three.body[8]!), "↓ 5 more, 1 needs-you");
-  for (const line of three.body) assert.ok(list.cellsOf(textOf(line)) <= 39);
+  assert.deepEqual(box.body.map((line) => textOf(line)[0]), ["✻", "▲", "✻", "□", "↓"]);
+  assert.deepEqual(cellsIn(box.body.slice(0, 4)), cellsIn(band.slice(0, 4)));
+  const four = { ...one, rows: open.rows.slice(0, 4) };
+  assert.deepEqual(cellsIn(list.bandDialogOf([four], 116).body), cellsIn(linesOf(four, { width, hasMouse: false })));
+});
+
+test("The box above a dialog counts the line of a second agent, also while no row that shows has an agent", async () => {
+  const rows = "- [ ] Row 1\n- [ ] Row 2\n- [ ] Row 3\n- [ ] Row 4\n";
+  const review = "- [!] Review :: one, two (Opus 5.6, claude)\n";
+  const { lists } = await read({ "a.md": `# Small tasks\n${rows}${review}`, "b.md": `# Alpha\n${rows}`, "c.md": `# Beta\n${review}` });
+  const textsOf = (all: list.BandList[], room: number) => list.bandDialogOf(all, room).body.map((line) => textOf(line).trim().split(/ {2,}/)[0]);
+  // The agents need a room of 31 cells: 24 for the mark and the name, 5 for the agent, and 2 blank cells. With less room, the
+  // row has one line.
+  for (const [room, count] of [[30, 1], [31, 2], [36, 2], [116, 2]] as const) {
+    const expected = ["□ Row 1", "□ Row 2", "□ Row 3", "□ Row 4", `↓ ${count} more, 1 needs-you`];
+    assert.deepEqual(textsOf(lists.slice(0, 1), room), expected);
+    assert.deepEqual(textsOf(lists.slice(1), room), expected);
+  }
+});
+
+test("The box above a dialog: a row that needs the person shows as the last line, and only the line of its second agent is hidden", async () => {
+  const { lists } = await read({ "a.md": "# Alpha\n- [ ] Row 1\n- [ ] Row 2\n- [ ] Row 3\n- [!] Review :: one, two (Opus 5.6, claude)\n" });
+  const texts = list.bandDialogOf(lists, 116).body.map((line) => textOf(line).trim());
+  assert.deepEqual(texts.map((text) => text.split(/ {2,}/)[0]), ["□ Row 1", "□ Row 2", "□ Row 3", "▲ Review", "↓ 1 more"]);
+});
+
+test("The box above a dialog reads each row as many times with short names as with names that fill the box", async () => {
+  const readsFor = async (name: string) => {
+    const text = Array.from({ length: 30 }, () => `- [ ] ${name} :: one (Opus 5.6, claude)\n`).join("");
+    const one = (await read({ "a.md": `# Requests\n${text}` })).lists[0]!;
+    let reads = 0;
+    const rows = one.rows.map((row) => Object.defineProperty({ ...row }, "text", { enumerable: true, get: () => ((reads += 1), name) }));
+    list.bandDialogOf([{ ...one, rows }], 116);
+    return reads;
+  };
+  const filled = await readsFor("x".repeat(79));
+  assert.ok(filled > 0);
+  assert.equal(await readsFor("Row"), filled);
+});
+
+test("The box above a dialog is as wide as its rows, and never wider than its room", async () => {
+  const one = (await read({ "a.md": "# Requests\n- [~] Page :: page (Opus 5.6, claude)\n- [ ] Search :: search (Opus 5.6, claude)\n" })).lists[0]!;
+  const widthsAt = (room: number) => list.bandDialogOf([one], room).body.map((line) => list.cellsOf(textOf(line)));
+  // 24 for the mark and the name, 13 for the status, 8 for the agent, 10 for the model, and 2 blank cells.
+  assert.deepEqual(widthsAt(116), [57, 57]);
+  // The longest name that shows is whole: 8 for its indent, 2 for its mark, 30 for its text, then 13 for the status, and 2 blank cells.
+  const deep = { ...one, rows: [{ ...one.rows[0]!, level: 4, text: "x".repeat(30), agent: "", model: "" }] };
+  assert.deepEqual(list.bandDialogOf([deep], 116).body.map(textOf), [`${" ".repeat(8)}✻ ${"x".repeat(30)}  in-progress  `]);
+  for (let room = 8; room <= 116; room++) assert.ok(widthsAt(room).every((width) => width <= Math.min(room, 79)), `room ${room}`);
+});
+
+test("The box above a dialog: the name of a second list and the line of a second agent each take one of the 4 lines", async () => {
+  const { lists } = await read({
+    "a.md": "# Alpha\n- [~] Build :: one, two (Opus 5.6, claude)\n",
+    "b.md": "# Beta\n- [!] Ask\n- [~] Test :: three, four (Opus 5.6, claude)\n",
+  });
+  const textsOf = (all: list.BandList[]) => list.bandDialogOf(all, 116).body.map((line) => textOf(line).trim());
+  const texts = textsOf(lists);
+  assert.deepEqual(texts.map((text) => text.split(/ {2,}/)[0]), ["✻ Build", "two", "Beta", "▲ Ask", "↓ 2 more"]);
+  // The hidden line of the second agent counts, with no second count of its state.
+  assert.equal(textsOf(lists.slice(1).concat(lists[0]!)).at(-1), "↓ 2 more");
 });
 
 test("The box above a dialog: when only names of lists are hidden, the last line counts these lists", async () => {
-  const backlog = Array.from({ length: 8 }, (_, at) => `- [ ] Row ${at + 1}\n`).join("");
+  const rows = "- [ ] Row 1\n- [ ] Row 2\n- [ ] Row 3\n- [ ] Row 4\n";
   const waits = "- [x] Build\n  - [!] Review\n";
-  const { lists } = await read({ "a.md": `# Alpha\n${backlog}`, "b.md": `# Beta\n${waits}`, "c.md": `# Gamma\n${waits}` });
-  const textsOf = (all: list.BandList[]) => list.bandDialogOf(all).body.map((line) => textOf(line).trimEnd());
-  assert.equal(textsOf(lists).length, 9);
-  assert.equal(textsOf(lists)[7], "□ Row 8                   to-do");
-  assert.equal(textsOf(lists)[8], "↓ 2 more lists");
-  // One name fits.
-  assert.equal(textsOf(lists.slice(0, 2))[8], "Beta");
+  const { lists } = await read({ "a.md": `# Alpha\n${rows}`, "b.md": `# Beta\n${waits}`, "c.md": `# Gamma\n${waits}` });
+  const textsOf = (all: list.BandList[]) => list.bandDialogOf(all, 116).body.map((line) => textOf(line).trimEnd());
+  assert.equal(textsOf(lists)[3], "□ Row 4                   to-do");
+  assert.deepEqual(textsOf(lists).slice(4), ["↓ 2 more lists"]);
+  assert.deepEqual(textsOf(lists.slice(0, 2)).slice(4), ["↓ 1 more list"]);
+  assert.deepEqual(textsOf(lists.slice(0, 1)).slice(4), []);
 });
 
 test("The lines for the hidden rows count the rows among them that need the person", () => {

@@ -29,9 +29,9 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - The band keeps the sequence of the file. Write the rows in the sequence of the work. Do not move a row when its state changes: the band marks the change in its place. The name of a row that needs USER is yellow and bold.
 - The band shows each row in one line, and cuts a long name. So put the important words first. A done row does not show until USER presses “Show completed”. Exception: it shows while a row nested below it, at a deeper level, is not done. A later row at the same level does not keep it.
 - Put 2 spaces before a row for each level below the first level.
-- To show who does a row, add ` :: agent (model, harness)` at the end of its line, for example ` :: reviewer (gpt-6.3-astra, Codex)`. Write the model name without its provider. Write no other text after ` :: `. Put a note about the agent in the text of the row.
+- To show who does a row, add ` :: agent (model, harness)` at the end of its line, for example ` :: reviewer (GPT-6.3 Astra, Codex)`. Write the name of the model as a person reads it, for example `Opus 5.6` or `GPT-6.3 Astra`, without its provider. Write no other text after ` :: `. Put a note about the agent in the text of the row.
 - The band shows the name, the status, the agent, and the model. A narrow band leaves out the model first, then the status, then the agent. The band does not show the harness. The plan table of the pane also shows the harness.
-- When more than one agent does a row, divide their names with a comma and a space, for example ` :: builder-1, builder-2 (opus-5-5, Codex)`. The band and the plan table show one line for each agent. The lines after the first have no mark. They are not tasks. A band with no room for the agents shows one line for the row.
+- When more than one agent does a row, divide their names with a comma and a space, for example ` :: builder-1, builder-2 (Opus 5.6, Claude Code)`. The band and the plan table show one line for each agent. The lines after the first have no mark. They are not tasks. A band with no room for the agents shows one line for the row.
 - A list file can name a plan. Write the line `plan: <path>` below the first line. `<path>` is the absolute path of the plan file and ends with `.md`. Then the band shows the task lines of the section `## Tasks` of the plan. The rule for done rows above also applies to these tasks. It ignores the rows of the list file. The list does not show while a row of a different list names the same plan.
 - A row of a list file can also name a plan. Write the line `plan: <path>` below that row, with 4 spaces before it. While the row is `[~]` or `[!]`, the band shows the tasks of that plan below it, in the sequence of the plan. The rule for done rows above also applies to these tasks. A row with the arrow `›` opens its plan when USER presses it. A `plan:` line at the start of a line has priority over these lines.
 - In a plan, a row has the same form, with the same marks and with ` :: agent (model, harness)` at the end. The plan table keeps the sequence of the plan.
@@ -48,7 +48,7 @@ Sidecar shows task lists in the band above the prompt of USER. Each list is a Ma
 - The lists stand below each other, each with its name. A list with all rows done does not show. The first line has the control “Show completed”. It shows or hides the done rows of all lists, and the choice stays for each session and project.
 - USER hides the band with `/band`. A new list file, or a new document that is not on the screen, shows it again.
 - The band contains each row of a long list. USER scrolls it with the mouse wheel.
-- Question dialogs and permission prompts show the lists in a box above them, with at most 9 lines. A tall question dialog cuts the box top.
+- Question dialogs and permission prompts show the lists in a box above them. The box has the first 4 lines of the band without the done rows and the rows below the first level, then a count of the other rows. While the prompt of USER has text, the band shows and the box does not. A tall dialog cuts the box.
 
 ## Pi
 

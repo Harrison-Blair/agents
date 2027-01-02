@@ -44,7 +44,7 @@ const taskOf = (text: string, columns: number, arrow = ' ') => columnsAt(text, c
 // The line of a row with its status and its agent, in a band with no room for the model. The agent column has `width` cells.
 const agentOf = (text: string, agent: string, width: number, columns: number, arrow = ' ') =>
   columnsAt(text, columns, [wordOf(text), agent + ' '.repeat(Math.max(0, width - cells(agent)))], arrow)
-// The line of a row in the box above a dialog: 24 cells for the mark and the name, then the status.
+// The line of a row with no agent in the box above a dialog: 24 cells for the mark and the name, then the status.
 const boxLine = (text: string) => `${text}${' '.repeat(24 - cells(text))}  ${wordOf(text)}`.trimEnd()
 const bottomOf = (columns: number) => `╰${'─'.repeat(columns - 2)}╯`
 
@@ -947,8 +947,8 @@ test('C57: "## Tasks", "#Tasks", and "# " give the file name; prose before "# Ta
 })
 
 // The frame above a dialog: the question dialog (AskUserQuestion) and the permission prompt (Ask).
-// The kit refuses a tree of more than 12 rows above the question dialog, as Claude Code counts them:
-// 1 row for each Text and 1 more for each 40 cells. So each mount of the question dialog also checks the widths.
+// The real Claude Code refuses a tree of more than 12 rows above a dialog: 1 row for each Text and 1 more for each 40 cells.
+// The kit does not refuse such a tree: it also draws 5 and 6 wide rows. So `linesOf` states the limit.
 const questions = [{
   header: 'Layout', question: 'Which layout should the plan use?', multiSelect: false,
   options: [{ label: 'List', description: 'One item per row' }, { label: 'Table', description: 'Compare columns' }],
@@ -960,7 +960,9 @@ type Dialog = Mounted<'terminal', 'AskUserQuestion'> | Mounted<'terminal', 'Ask'
 
 // The lines in the box above a dialog, or none when the hook drew the dialog alone.
 // The wrapper has two children: the box, then the dialog. The box has a round border in the color "subtle", 1 empty
-// column inside each side border, and no width: Claude Code sizes it. Each child of the box is one Text, one line.
+// column inside each side border, and the width of its lines. Each child of the box is one Text, which never wraps.
+// The box has at most the lines that the real Claude Code 2.1.358 draws: a name, 4 lines of 79 cells, and the line for the
+// hidden rows. The kit accepts more, so this states the limit itself.
 async function linesOf(ui: Dialog) {
   const root = (await ui.drawn()) as Node
   if (root.type === 'engine') return []
@@ -969,25 +971,29 @@ async function linesOf(ui: Dialog) {
   const children = (root.children ?? []) as Node[]
   expect(children.map(child => child.type)).toEqual(['Box', 'engine'])
   const box = children[0] as Node
-  expect(box.props).toEqual({ key: 'box', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, flexDirection: 'column' })
+  expect(box.props).toEqual({ key: 'box', alignSelf: 'flex-start', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, flexDirection: 'column' })
   const lines = (box.children ?? []) as Node[]
-  for (const line of lines) expect(line.type).toBe('Text')
-  return lines.map(line => textOf(line).trimEnd())
+  for (const line of lines) expect([line.type, line.props?.wrap]).toEqual(['Text', 'truncate'])
+  // The icons stand still: a line has only Texts, so no Client and no Button, and no block is behind an icon.
+  const cellsIn = (node: Node): Node[] => ((node.children ?? []) as (Node | string)[]).flatMap(child => (typeof child === 'string' ? [] : [child, ...cellsIn(child)]))
+  for (const cell of lines.flatMap(cellsIn)) expect([cell.type, cell.props?.backgroundColor]).toEqual(['Text', undefined])
+  const [name, ...body] = lines.map(textOf) as [string, ...string[]]
+  const more = body.at(-1)?.startsWith('↓') ? body.splice(-1) : []
+  expect(body.length <= 4).toBe(true)
+  for (const line of body) expect(cellsOf(line) <= 79).toBe(true)
+  for (const line of [name, ...more]) expect(cellsOf(line) <= 39).toBe(true)
+  return [name, ...body, ...more].map(line => line.trimEnd())
 }
 
-// The box of 39 cells above a dialog: list "Tasks", 30 rows, row 10 in progress, and a second list. The box has the
-// name of the first list and 9 lines.
+// The box above a dialog: list "Tasks", 30 rows, row 10 in progress, and a second list. The box has the name of the first
+// list, 4 rows, and the count of the other rows.
 const RESULT_DIALOG = [
   'Tasks',
-  '✻ Draw the task list an…  in-progress',
-  '□ Task 11                 to-do',
-  '□ Task 12                 to-do',
-  '□ Task 13                 to-do',
-  '□ Task 14                 to-do',
-  '□ Task 15                 to-do',
-  '□ Task 16                 to-do',
-  '□ Task 17                 to-do',
-  '↓ 15 more',
+  '✻ Draw the task list and its  in-progress  builder-1  sonnet-5-5',
+  '□ Task 11                     to-do',
+  '□ Task 12                     to-do',
+  '□ Task 13                     to-do',
+  '↓ 19 more',
 ]
 const RESULT_FILE = thirty({ 1: 'x', 2: 'x', 3: 'x', 4: 'x', 5: 'x', 6: 'x', 7: 'x', 8: 'x', 9: 'x', 10: '~' }, { 10: 'builder-1 (sonnet-5-5)' })
   .replace('Task 10 ::', 'Draw the task list and its ::')
@@ -1004,7 +1010,7 @@ test('Result: the question dialog and the permission prompt show the frame of th
     const ui = await $.ui.mount(dialog)
     expect(await linesOf(ui)).toEqual(RESULT_DIALOG)
     // The name is bold. The mark and the status have the color of the band. The text of the row in progress has the text color.
-    const [name, mark, text, status] = await propsOf(ui, ['Tasks', '✻', 'Draw the task list an…', 'in-progress'])
+    const [name, mark, text, status] = await propsOf(ui, ['Tasks', '✻', 'Draw the task list and its', 'in-progress'])
     expect(name).toMatchObject({ bold: true })
     for (const props of [mark, status]) expect(props?.color).toBe('#ca80ff')
     expect([text !== undefined, text?.color, text?.bold === true, text?.dimColor === true]).toEqual([true, undefined, false, false])
@@ -1048,7 +1054,7 @@ test('C1: with or without a viewport, and for a forwarded ask, the frame shows t
   engine(on, { [`${BAND}/tasks.md`]: REVIEW })
   await started($)
   const frame = ['Review notes', boxLine('□ Check the names'), boxLine('□ Check the colors')]
-  const viewport = { columns: 30, rows: 20 }
+  const viewport = { columns: 43, rows: 20 }
   for (const dialog of [
     QUESTION, PERMISSION, { ...QUESTION, viewport }, { ...PERMISSION, viewport },
     { ...PERMISSION, props: { ...PERMISSION.props, reason: 'builder-2 asks to run ls', plugin: 'other' } },
@@ -1057,25 +1063,28 @@ test('C1: with or without a viewport, and for a forwarded ask, the frame shows t
   }
 })
 
-test('C2: 9 body lines of 39 cells show; a text 1 cell longer is cut in its line', async ($, on) => {
-  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array(9).fill('x'.repeat(22))) })
+test('C2: 4 lines of 79 cells show; a text 1 cell longer is cut in its line', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array(4).fill('x'.repeat(62))) })
   await started($)
-  // "□ " (2), 22 cells of text, and the status (13). The last 2 cells are blank: the box has no arrow.
+  // "□ " (2), 62 cells of text, and the status (13). The last 2 cells are blank: the box has no arrow.
   let ui = await $.ui.mount(QUESTION)
-  expect((await linesOf(ui)).slice(1)).toEqual(Array(9).fill(`□ ${'x'.repeat(22)}  to-do`))
+  expect((await linesOf(ui)).slice(1)).toEqual(Array(4).fill(`□ ${'x'.repeat(62)}  to-do`))
   await ui.unmount()
-  seen.files[`${BAND}/tasks.md`] = rowsOf(Array(9).fill('x'.repeat(23)))
+  seen.files[`${BAND}/tasks.md`] = rowsOf(Array(4).fill('x'.repeat(63)))
   await clock.advance(1000)
   ui = await $.ui.mount(QUESTION)
-  expect((await linesOf(ui)).slice(1)).toEqual(Array(9).fill(`□ ${'x'.repeat(21)}…  to-do`))
+  expect((await linesOf(ui)).slice(1)).toEqual(Array(4).fill(`□ ${'x'.repeat(61)}…  to-do`))
   await ui.unmount()
 })
 
-// The lines of the box above the question dialog for a list with one row of the text `text`.
+// The question dialog in a chat column with room for a box row of 39 cells.
+const NARROW = { ...QUESTION, viewport: { columns: 43, rows: 20 } } as const
+
+// The lines of that box for a list with one row of the text `text`.
 async function boxFor($: Engine, { seen, clock }: ReturnType<typeof engine>, text: string) {
   seen.files[`${BAND}/tasks.md`] = rowsOf([text])
   await clock.advance(1000)
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(NARROW)
   const lines = (await linesOf(ui)).slice(1)
   await ui.unmount()
   return lines
@@ -1111,14 +1120,14 @@ test('C3: a watch and a victory hand with the text selector U+FE0E are 2 cells; 
 // and a Hangul vowel or final consonant after its first consonant is 0 cells.
 const FRENCH = 'Vérifier les résultats'.normalize('NFD')
 
-test('C3: decomposed text: 9 rows of 22 cells show whole; one cell more is cut', async ($, on) => {
+test('C3: decomposed text: 4 rows of 22 cells show whole; one cell more is cut', async ($, on) => {
   // A zero width space is 0 cells.
   const space = String.fromCodePoint(0x200b)
   const syllables = [('が'.repeat(10) + 'ab').normalize('NFD'), ('한'.repeat(10) + 'ab').normalize('NFD')]
-  const exact = [...Array(6).fill(FRENCH), `ab${space}`.repeat(11), ...syllables]
+  const exact = [FRENCH, `ab${space}`.repeat(11), ...syllables]
   const kit = engine(on, { [`${BAND}/tasks.md`]: rowsOf(exact) })
   await started($)
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(NARROW)
   expect((await linesOf(ui)).slice(1)).toEqual(exact.map(text => `□ ${text}  to-do`))
   await ui.unmount()
   for (const text of [FRENCH, ...syllables]) expect(await boxFor($, kit, `${text}x`)).toEqual([`□ ${text.slice(0, -1)}…  to-do`])
@@ -1146,12 +1155,12 @@ test('C4: a name that fills the top line exactly is not cut; one cell more cuts 
   await ui.unmount()
 })
 
-test('C6: 30 rows with 10 rows in progress at the end: the first 8 rows, and the count of the other rows', async ($, on) => {
+test('C6: 30 rows with 10 rows in progress at the end: the first 4 rows, and the count of the other rows', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: thirty({ 21: '~', 22: '~', 23: '~', 24: '~', 25: '~', 26: '~', 27: '~', 28: '~', 29: '~', 30: '~' }) })
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Tasks', ...Array.from({ length: 8 }, (_, at) => boxLine(`□ Task ${at + 1}`)), '↓ 22 more'])
+    expect(await linesOf(ui)).toEqual(['Tasks', ...Array.from({ length: 4 }, (_, at) => boxLine(`□ Task ${at + 1}`)), '↓ 26 more'])
     await ui.unmount()
   }
 })
@@ -1161,7 +1170,7 @@ test('C8: a row at level 30 has the indent of 8 levels; its text has the 6 cells
   engine(on, { [`${BAND}/tasks.md`]: ['# Tasks', deep(7), deep(6)].join('\n') })
   await started($)
   // 16 spaces, "□ " (2), text (6), and the status (13).
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(NARROW)
   expect((await linesOf(ui)).slice(1)).toEqual([`${' '.repeat(16)}□ xxxxx…  to-do`, `${' '.repeat(16)}□ xxxxxx  to-do`])
   await ui.unmount()
 })
@@ -1249,7 +1258,7 @@ test('T1 C3: the frame above each dialog has the styles of the band', async ($, 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Styles', boxLine('✻ T1 Build'), boxLine('□ T3 Wait'), boxLine('▲ T4 Ask')])
+    expect(await linesOf(ui)).toEqual(['Styles', `${boxLine('✻ T1 Build')}  builder-1  opus-5-5`, `${boxLine('□ T3 Wait').padEnd(37)}  builder-2  opus-5-5`, boxLine('▲ T4 Ask')])
     for (const props of await propsOf(ui, ['✻', 'in-progress'])) expect(props?.color).toBe('#ca80ff')
     for (const props of await propsOf(ui, ['□', 'T3 Wait', 'to-do'])) expect([props?.color, props?.dimColor]).toEqual([undefined, true])
     for (const props of await propsOf(ui, ['▲', 'T4 Ask', 'needs-you'])) expect([props?.color, props?.bold]).toEqual(['warning', true])
@@ -1540,13 +1549,13 @@ test('T1 C18: while a question dialog or a permission prompt is open, the frame 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Demo', boxLine('✻ T2 Pane'), boxLine('□ T3 Table')])
+    expect(await linesOf(ui)).toEqual(['Demo', `${boxLine('✻ T2 Pane')}  builder-pane  opus-5-5`, `${boxLine('□ T3 Table').padEnd(37)}  builder-pane  opus-5-5`])
     await ui.unmount()
   }
   const ui = await $.ui.mount(QUESTION)
   seen.files[PLAN_PATH] = PLAN_TEXT.replace('- [ ] T3 Table', '- [~] T3 Table')
   await clock.advance(1000)
-  expect((await linesOf(ui))[2]).toBe(boxLine('✻ T3 Table'))
+  expect((await linesOf(ui))[2]).toBe(`${boxLine('✻ T3 Table')}  builder-pane  opus-5-5`)
   await ui.unmount()
 })
 
@@ -2117,12 +2126,12 @@ test('Band plan R5: /band during a read of the folder wins over the hide that th
 
 
 // T3 of the band plan: the closed box above a dialog.
-test('Band plan C17: a dialog and a list of 12 rows with no agent: a closed box with the name, 8 rows, and ↓ 4 more', async ($, on) => {
+test('Band plan C17: a dialog and a list of 12 rows with no agent: a closed box with the name, 4 rows, and ↓ 8 more', async ($, on) => {
   engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array.from({ length: 12 }, (_, at) => `Row ${at + 1}`)) })
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['Tasks', ...Array.from({ length: 8 }, (_, at) => boxLine(`□ Row ${at + 1}`)), '↓ 4 more'])
+    expect(await linesOf(ui)).toEqual(['Tasks', ...Array.from({ length: 4 }, (_, at) => boxLine(`□ Row ${at + 1}`)), '↓ 8 more'])
     await ui.unmount()
   }
 })
@@ -2225,14 +2234,136 @@ test('C25: a question dialog of one line has the whole box with the list above i
   await ui.unmount()
 })
 
-test('C26: a question dialog and a list of 10 rows: the box has 8 rows and ↓ 2 more, 12 lines with its border', async ($, on) => {
-  engine(on, { [`${BAND}/tasks.md`]: rowsOf(Array.from({ length: 10 }, (_, at) => `Row ${at + 1}`)) })
+// 6 requests, as in the band of a session with many agents.
+const REQUESTS = [
+  '# Dispatch',
+  '- [~] Shop cart survives a sign-out :: shop-cart (Opus 5.6, claude)',
+  '- [!] Only search and the invoice page remain in this step :: invoice-trim (Opus 5.6, claude)',
+  '- [~] Plain names for agents and tasks :: plain-names (GPT-6.3 Astra, pi)',
+  '- [ ] Theme with more contrast :: theme-contrast (Sonnet 5.6, claude)',
+  '- [!] Choose the date format :: date-format (Opus 5.6, claude)',
+  '- [-] Export as a spreadsheet :: export (Opus 5.6, claude)',
+]
+const MORE = '↓ 2 more, 1 needs-you'
+
+test('Box rows: a dialog that opens before the band drew has 4 of 6 rows with the agent and the model, then the count; 4 rows have no count', async ($, on) => {
+  const { seen, clock } = engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
   await started($)
+  const rows = [
+    '✻ Shop cart survives a sign-out    in-progress  shop-cart       Opus 5.6',
+    '▲ Only search and the invoice pa…  needs-you    invoice-trim    Opus 5.6',
+    '✻ Plain names for agents and tas…  in-progress  plain-names     GPT-6.3 Astra',
+    '□ Theme with more contrast         to-do        theme-contrast  Sonnet 5.6',
+  ]
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    expect(await linesOf(ui)).toEqual(['Dispatch', ...rows, MORE])
+    await ui.unmount()
+  }
+  seen.files[`${BAND}/l.md`] = REQUESTS.slice(0, 5).join('\n')
+  await clock.advance(1000)
   const ui = await $.ui.mount(QUESTION)
-  const lines = await linesOf(ui)
-  expect(lines).toEqual(['Tasks', ...Array.from({ length: 8 }, (_, at) => boxLine(`□ Row ${at + 1}`)), '↓ 2 more'])
-  expect(lines.length + 2).toBe(12)
+  expect(await linesOf(ui)).toEqual(['Dispatch', ...rows])
   await ui.unmount()
+})
+
+test('Box width: no line is wider than the chat column; a narrow column leaves out the model first, then the status, then the agent', async ($, on) => {
+  engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
+  await started($)
+  for (const [columns, first] of [
+    [120, '✻ Shop cart survives a sign-out    in-progress  shop-cart       Opus 5.6'],
+    [82, '✻ Shop cart survives a sign-out   in-progress  shop-cart       Opus 5.6'],
+    [64, '✻ Shop cart survives a sign-…  in-progress  shop-cart'],
+    [46, '✻ Shop cart survives a …  shop-cart'],
+    [36, '✻ Shop cart survives a sign-o…'],
+  ] as const) {
+    for (const dialog of DIALOGS) {
+      const ui = await $.ui.mount({ ...dialog, viewport: { columns, rows: 50 } })
+      const lines = await linesOf(ui)
+      expect([lines[1], lines.at(-1), lines.length]).toEqual([first, MORE, 6])
+      // The 2 borders and the 2 empty columns inside them take 4 columns. The blank cells at the end of a line count.
+      const box = ((await ui.drawn()) as Node).children?.[0] as Node
+      for (const line of (box.children ?? []) as Node[]) expect(cellsOf(textOf(line)) + 4 <= columns).toBe(true)
+      await ui.unmount()
+    }
+  }
+})
+
+// The edits and the other changes of the prompt, as Claude Code makes them.
+function promptOf($: Engine, on: On, seen: { prompt: string }) {
+  // Claude Code writes the prompt at the end of an edit.
+  on('prompt.edit', (_, e) => {
+    seen.prompt = e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end)
+    return { text: seen.prompt, cursor: e.start + e.inputText.length }
+  })
+  on('prompt.change', (_, e) => ({ text: e.text }))
+  const edit = (start: number, end: number, inputText: string) =>
+    ($.prompt as never as { edit: (e: object) => Promise<unknown> }).edit({ origin: { kind: 'composer' }, text: seen.prompt, cursor: end, start, end, inputText })
+  // A clear, a stash, a send and a text from the history write the prompt first, then tell of the change.
+  const change = (kind: string, text: string) => {
+    seen.prompt = text
+    return ($.prompt as never as { change: (e: object) => Promise<unknown> }).change({ origin: { kind }, text })
+  }
+  return { edit, change }
+}
+
+test('One list: while the prompt has text, a dialog has no box; only spaces are no text, and the box comes back when the text goes', async ($, on) => {
+  const { seen } = engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
+  const { edit, change } = promptOf($, on, seen)
+  await started($)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    const count = async () => (await linesOf(ui)).length
+    expect(await count()).toBe(6)
+    await edit(0, 0, '  ')
+    expect(await count()).toBe(6)
+    // The edit gives the text and the cursor of Claude Code.
+    expect(await edit(2, 2, 'd')).toEqual({ text: '  d', cursor: 3 })
+    expect(await count()).toBe(0)
+    await edit(2, 3, '')
+    expect(await count()).toBe(6)
+    await edit(0, 2, 'd')
+    expect(await count()).toBe(0)
+    await change('clear', '')
+    expect(await count()).toBe(6)
+    await change('history', 'An earlier text')
+    expect(await count()).toBe(0)
+    await change('clear', '')
+    await ui.unmount()
+  }
+  // A dialog that opens over a draft.
+  seen.prompt = 'd'
+  for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+})
+
+test('Draft draws: with no dialog, a draft that starts or ends asks for no new draw; with a dialog, each start and end asks for one', async ($, on) => {
+  const { seen } = engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
+  const { edit, change } = promptOf($, on, seen)
+  let draws = 0
+  on('ui.invalidate', ($, e, next) => {
+    draws += 1
+    return next(e)
+  })
+  await started($)
+  const top = await $.ui.mount(band(15, 120))
+  const drawsOf = async (act: () => Promise<unknown>) => {
+    draws = 0
+    await act()
+    return draws
+  }
+  const steps = [() => edit(0, 0, 'd'), () => edit(0, 1, ''), () => change('history', 'An earlier text'), () => change('clear', '')]
+  for (const step of steps) expect(await drawsOf(step)).toBe(0)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    for (const [at, step] of steps.entries()) {
+      expect(await drawsOf(step)).toBe(1)
+      expect((await linesOf(ui)).length).toBe(at % 2 === 0 ? 0 : 6)
+    }
+    await ui.unmount()
+    // After the dialog closes, at most one draw follows.
+    expect(await drawsOf(async () => { for (const step of steps) await step() })).toBe(1)
+  }
+  await top.unmount()
 })
 
 test('C27: a question dialog after /band, or with a collapsed list, has no box', async ($, on) => {
@@ -2320,7 +2451,7 @@ const Q4_ROWS: Record<number, string[]> = {
 // The rows of the plan as the section `## Tasks` of a plan document.
 const planWith = (lines: string) => lines.replace(/^# .*$/m, '## Tasks')
 
-test('Q6 R1: the text after the last comma of the group is the harness, and the box above a dialog has only the name and the status of the rows of the first level', async ($, on) => {
+test('Q6 R1: the text after the last comma of the group is the harness, and the box above a dialog has the agent and the model, not the harness, of the rows of the first level', async ($, on) => {
   const notes = ['q4-reviewer (gpt-6.3-astra, Codex)', 'q4-builder (claude-opus-5-6)', 'a (b, c, Pi)', 'a, b', '(gpt, Pi)', 'a (gpt, )']
   const rows = parse('/l.md', 'l.md', notes.map(note => `- [ ] t :: ${note}`).join('\n'))?.rows ?? []
   expect(rows.map(row => [row.agent, row.model, row.harness])).toEqual([
@@ -2335,7 +2466,10 @@ test('Q6 R1: the text after the last comma of the group is the harness, and the 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect((await linesOf(ui)).slice(1)).toEqual(['✻ T1 The new rules in i…  in-progress', '□ T3 Trials of the new …  to-do'])
+    expect((await linesOf(ui)).slice(1)).toEqual([
+      '✻ T1 The new rules in interro…  in-progress  q4-builder-plan  claude-opus-5-6',
+      '□ T3 Trials of the new rules …  to-do        q4-trial         deepseek-v4-pro',
+    ])
     await ui.unmount()
   }
 })
@@ -2571,7 +2705,7 @@ test('Tasks: a row to do, on hold or done shows no task of its plan, also with "
   await ui.unmount()
 })
 
-test('Q7 R5: the box above a dialog has one line for a row with two agents, and no tasks of a request; a list that names a plan shows its tasks of the first level', async ($, on) => {
+test('Q7 R5: the box above a dialog has one line for each of the two agents of a row, and no tasks of a request; a list that names a plan shows its tasks of the first level', async ($, on) => {
   const { seen, clock } = engine(on, {
     [`${BAND}/a.md`]: '# A\n- [~] One :: x, y (gpt, Pi)\n    plan: /plans/b.md\n- [ ] Two\n',
     '/plans/b.md': '## Tasks\n- [ ] T1 :: x, y (gpt, Pi)\n  - [ ] Review\n',
@@ -2579,14 +2713,14 @@ test('Q7 R5: the box above a dialog has one line for a row with two agents, and 
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['A', boxLine('✻ One'), boxLine('□ Two')])
+    expect(await linesOf(ui)).toEqual(['A', `${boxLine('✻ One')}  x  gpt`, `${' '.repeat(39)}y  gpt`, boxLine('□ Two')])
     await ui.unmount()
   }
   delete seen.files[`${BAND}/a.md`]
   seen.files[`${BAND}/b.md`] = '# B\nplan: /plans/b.md\n'
   await clock.advance(1000)
   const ui = await $.ui.mount(QUESTION)
-  expect(await linesOf(ui)).toEqual(['B', boxLine('□ T1')])
+  expect(await linesOf(ui)).toEqual(['B', `${boxLine('□ T1').padEnd(37)}  x  gpt`, `${' '.repeat(39)}y  gpt`])
   await ui.unmount()
 })
 
@@ -2619,7 +2753,7 @@ test('Cut: a name that is cut keeps an emoji whole, in the band, in the line wit
   await has(32, '▲ Review the change to 👩🏽‍💻… ')
   await has(30, '├─ The flag of the team … ─')
   await has(31, '├─ The flag of the team 🏳️‍🌈… ─')
-  const ui = await $.ui.mount(QUESTION)
+  const ui = await $.ui.mount(NARROW)
   expect((await linesOf(ui))[1]).toBe('▲ Review the change to …  needs-you')
   await ui.unmount()
   // The names of the lists in the box have at most 39 cells.
@@ -2799,7 +2933,7 @@ test('Q10 R7: the box above a dialog has the rows of the first level in the sequ
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect(await linesOf(ui)).toEqual(['L', ...['– T2', '□ T3', '□ T4'].map(boxLine)])
+    expect(await linesOf(ui)).toEqual(['L', ...['– T2', '□ T3', '□ T4'].map(row => `${boxLine(row).padEnd(37)}  a  gpt`)])
     await ui.unmount()
   }
 })
@@ -2963,7 +3097,7 @@ test('Hidden rows: the line for the hidden rows of the box above a dialog counts
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
-    expect((await linesOf(ui)).at(-1)).toBe('↓ 22 more, 2 needs-you')
+    expect((await linesOf(ui)).at(-1)).toBe('↓ 26 more, 2 needs-you')
     await ui.unmount()
   }
 })
