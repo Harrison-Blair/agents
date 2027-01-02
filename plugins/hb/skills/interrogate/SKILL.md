@@ -62,7 +62,7 @@ Judge behavior for the user first. Judge code and structure for the maintainer f
 
 1. Check facts first, within current permissions. Use the project, logs, tools or a small experiment in a scratch location. Show the result instead of a question USER must answer from memory. If a fact is unavailable, say so. Never base an option on a guess.
 2. Check the premise of each choice, including premises that several questions share. For example, ask whether sessions should resume before you ask which saved tab to open.
-3. Use answers that USER already gave, including notes. If the project already uses a framework, state it and ask nothing. Decide routine details from project conventions. In a plan, list each assumption that affects the result, with its source, under `## Assumptions`.
+3. Use answers that USER already gave, including notes. If the project already uses a framework, state it and ask nothing. Decide routine details from project conventions. In a plan, list each assumption that affects the result, with its source, by the rules of [the plan page](references/plan-page.md#the-page) under `## Assumptions`.
 
 Require evidence for a case: the input or state and why it occurs in real use. Without it, prefer no special handling.
 
@@ -77,7 +77,7 @@ The cost to undo the choice and its risk set the form. Take the first row that f
 | Technology, structure or stored data, costly to undo | [Full card](references/decision-cards.md) in two steps |
 | Another choice that is costly to undo, such as a public default | [Full card](references/decision-cards.md) in one step |
 | A [loss](#what-goes-away) that is cheap to undo | One line in the question [What goes away](#what-goes-away) |
-| Technology, structure or stored data, cheap to undo | Short question: two or three lines, the options and one risk bar |
+| Technology, structure, stored data or a tool, cheap to undo | Short question: two or three lines, the options and one risk bar |
 | Another choice with medium or high risk | Short question |
 | Each other choice: cheap to undo, with low risk | One line in [the list of small choices](#the-list-of-small-choices) |
 
@@ -137,7 +137,7 @@ A loss is a thing that USER has today and that the change removes, hides or make
 - Offer **Drop all**, **Keep all** and **Choose for each line**. A line that the answer does not name stays open. Ask about it again.
 - If the change cannot work when USER keeps all lines, **Keep all** says what gives way, such as sideways scrolling. If nothing can give way, it says that the change does not come.
 - If the change cannot work with the lines that USER keeps, say so and ask which limit can give way.
-- An option of a full card names each loss that it brings. If the chosen option brings several losses that USER can decide one by one, ask `What goes away` about them in the next round. Otherwise the choice of the option settles them.
+- An option of a full card or of a short question names each loss that it brings. If the chosen option brings several losses that USER can decide one by one, ask `What goes away` about them in the next round. Otherwise the choice of the option settles them.
 - A loss that the request or an earlier answer settles needs no question.
 
 ## Ask in rounds

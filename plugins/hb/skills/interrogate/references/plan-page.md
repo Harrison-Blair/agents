@@ -54,7 +54,7 @@ Name each thing that moves, disappears or changes by default, and what USER can 
 
 ### `## Risks`
 
-Give the [risk map](decision-cards.md#the-risk-map) of the plan. Then give each issue from the attack on the sketch and from the critic, ranked by harm. Give its concrete failure, the possible fix and what you did about it. Name each claim without a test and each check that was not done. In a small change, one risk bar is enough.
+Give the [risk map](decision-cards.md#the-risk-map) of the plan. Then give each issue from the attack on the sketch and from the critic, ranked by harm. Give its concrete failure, the possible fix and what you did about it. Name each claim without a test and each check that was not done. In a small change, one risk bar and each line `Not proven` are enough.
 
 ### `## Assumptions`
 
