@@ -38,6 +38,8 @@ Wait for approval before the build starts. Combine the change in the worktree th
 
 When a parallel builder reports, run `git merge BRANCH-TASK` in your worktree. A builder that worked in your worktree has no branch to merge.
 If you start a task again, use a new branch name, such as `fix/menu-focus-keyboard-again`. Hive refuses `--base` for a branch that exists.
+To continue the work of a stopped builder, run `hive agent spawn --directory PATH` with its checkout.
+`hive --json agent list` gives `harness_session_id`: the path of the session file, or an ID in the name of that file. Read it before you stop the agent. Without it, omit the line **Session** of the [failure report](owner.md#failure-report).
 For a CI fix, run `hive agent spawn --directory PATH` with the checkout that `gh-fix-ci` uses for fixes.
 If the front desk starts a builder instead, give it the values for the command. A builder that works alone, also for a CI fix, gets `--directory PATH` with the absolute path of its checkout. A parallel builder gets `--branch BRANCH-TASK` and `--base` with the full commit of your branch.
 
