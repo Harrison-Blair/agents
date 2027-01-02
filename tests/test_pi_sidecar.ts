@@ -333,10 +333,10 @@ async function start(options: Options = {}) {
     setFocus(component: object | null) { focus = component; },
     setLayoutRoot(root: unknown) { this.layoutRoot = root; this.renders++; },
     children,
-    // The rows of the screen after the last draw. In regular mode, Pi gives them with the rows above the screen.
-    screen: [] as string[],
-    getScreenLines() { return [...this.screen]; },
-    captureRenderState() { return { previousLines: ["│ ⠋ above", "│ ▲ above", ...this.screen], previousViewportTop: 2 }; },
+    // The rows of the last paint. In regular mode, Pi gives them with the rows above the screen.
+    painted: { rows: [] as string[], top: 0 },
+    getScreenLines() { moves.reads++; return [...this.painted.rows]; },
+    captureRenderState() { moves.reads++; return { previousLines: [...this.painted.rows], previousViewportTop: this.painted.top }; },
   };
   // The full window of /sidecar: Pi shows the component of `custom` over the screen until `done`. `resize` changes its rows.
   const windowTerminal = { rows };
@@ -378,12 +378,15 @@ async function start(options: Options = {}) {
   await reader?.();
   const widget = factory?.(tui, theme);
   // The wait of the band for its next frame. The test holds it, so no frame comes at a time that the test does not choose.
-  // `waits` has each timer that runs, and `wait` is the last one. `rows` is the count of the lines of the band that Pi has room for.
+  // `waits` has each timer that runs, and `wait` is the last one. `rows` is the count of the lines of the band that the terminal
+  // shows: the first lines in fullscreen mode, and the last lines in regular mode. `below` is the text of the prompt. A draw and
+  // its paint take `cost` milliseconds. `reads` counts the reads of the screen.
   type Wait = { callback: () => void; ms: number };
-  const moves: { now: number; rows: number; isHeld: boolean; waits: Wait[]; readonly wait?: Wait } = {
-    now: 600, rows: Number.MAX_SAFE_INTEGER, isHeld: true, waits: [], get wait() { return this.waits.at(-1); },
+  const moves: { now: number; rows: number; below: string[]; cost: number; reads: number; isHeld: boolean; waits: Wait[]; readonly wait?: Wait } = {
+    now: 600, rows: Number.MAX_SAFE_INTEGER, below: [], cost: 0, reads: 0, isHeld: true, waits: [], get wait() { return this.waits.at(-1); },
   };
   const later: (() => void)[] = [];
+  let isMeasure = false;
   const held = <T>(work: () => T): T => {
     if (!moves.isHeld) return work();
     const { setTimeout, clearTimeout, queueMicrotask } = globalThis;
@@ -405,10 +408,16 @@ async function start(options: Options = {}) {
   };
   if (widget) {
     const render = widget.render.bind(widget);
-    // Pi draws the band, puts its lines on the screen, and then runs the microtasks.
+    // Pi draws the band, puts its lines on the screen, and then runs the microtasks. A measure paints nothing.
     widget.render = (width) => {
       const lines = held(() => render(width));
-      tui.screen = lines.slice(0, moves.rows).map((line) => line.replace(/<[^<>]*>/g, ""));
+      if (isMeasure) {
+        held(() => { for (const callback of later.splice(0)) callback(); });
+        return lines;
+      }
+      const hidden = Math.max(0, lines.length - moves.rows);
+      tui.painted = { rows: [...(fullscreen ? lines.slice(0, moves.rows) : ["chat", ...lines]), ...moves.below], top: 1 + hidden };
+      moves.now += moves.cost;
       held(() => { for (const callback of later.splice(0)) callback(); });
       return lines.map((line) => (isMoving ? line : line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, "●")));
     };
@@ -429,6 +438,11 @@ async function start(options: Options = {}) {
     hasWidget: () => widget !== undefined, hasInput: () => input !== undefined, hasReader: () => reader !== undefined,
     tree, transcript, editor, focused: () => focus,
     lines: () => widget?.render(columns) ?? [],
+    measure() {
+      isMeasure = true;
+      widget?.render(columns);
+      isMeasure = false;
+    },
     remove: (name: string) => rmSync(join(folder as string, name)),
     // The read of the band folder of the next second.
     tick: async () => reader?.(),
@@ -4965,9 +4979,13 @@ test("Rest: a moving row that is not in the visible part of the band runs no tim
   assert.equal(band.moves.wait?.ms, 40);
 });
 
+// The tasks of a band with two moving icons. In fullscreen mode, Pi cuts the end of the band, and in regular mode, the start of the
+// band goes above the screen: so the order changes.
+const cutTasks = (fullscreen: boolean, tasks: string[]) => ({ "a.md": `# A\n${(fullscreen ? tasks : tasks.toReversed()).map((task) => `- ${task}\n`).join("")}` });
+
 test("Rest: a moving icon that Pi cuts off for the prompt runs no timer, and it starts again when its row comes back; with a second icon, the time is the time of the icon on the screen", async () => {
   for (const fullscreen of [true, false]) {
-    const band = await start({ files: { "a.md": "# A\n- [ ] One\n- [!] Two\n- [ ] Three\n- [~] Four\n" }, columns: 60, theme: marked, fullscreen, isMoving: true });
+    const band = await start({ files: cutTasks(fullscreen, ["[ ] One", "[!] Two", "[ ] Three", "[~] Four"]), columns: 60, theme: marked, fullscreen, isMoving: true });
     band.moves.now = 8000;
     for (const [rows, ms] of [[6, 80], [5, 80], [4, 400], [3, 400], [2, undefined], [0, undefined], [2, undefined], [3, 400], [5, 80]] as const) {
       band.moves.rows = rows;
@@ -4975,6 +4993,63 @@ test("Rest: a moving icon that Pi cuts off for the prompt runs no timer, and it 
       assert.deepEqual(band.moves.waits.map((wait) => wait.ms), ms === undefined ? [] : [ms], `${fullscreen} ${rows}`);
     }
   }
+});
+
+test("Rest: an icon off the screen stands still in each draw while an icon on the screen moves, and it follows the clock again when its row comes back", async () => {
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: cutTasks(fullscreen, ["[~] Shown", "[ ] Two", "[~] Hidden ำ\ttask"]), columns: 60, fullscreen, isMoving: true });
+    const signs = () => ["Shown", "Hidden"].map((name) => band.lines().find((line) => line.includes(name))?.[2]);
+    band.moves.now = 8000;
+    assert.deepEqual(signs(), ["⠋", "⠋"]);
+    band.moves.rows = 3;
+    for (const shown of "⠙⠹⠸") {
+      band.moves.now += 80;
+      assert.deepEqual(signs(), [shown, "⠙"]);
+      assert.equal(band.moves.wait?.ms, 80);
+    }
+    // The first paint with the row has its old frame, and the next draw comes at once.
+    band.moves.rows = 5;
+    band.lines();
+    assert.equal(band.moves.wait?.ms, 0);
+    assert.deepEqual(signs(), ["⠸", "⠸"]);
+    assert.equal(band.moves.wait?.ms, 80);
+  }
+});
+
+test("Rest: a text in the prompt that looks like a row with a moving icon starts no timer, and a band with no moving icon does not read the screen", async () => {
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: cutTasks(fullscreen, ["[ ] One", "[~] Two"]), columns: 60, theme: marked, fullscreen, isMoving: true });
+    band.moves.rows = 2;
+    band.moves.below = band.lines().map((line) => line.replace(/<[^<>]*>/g, ""));
+    band.lines();
+    assert.deepEqual(band.moves.waits, []);
+    band.moves.rows = 4;
+    band.lines();
+    assert.equal(band.moves.waits.length, 1);
+    band.write("a.md", "# A\n- [ ] One\n- [x] Two\n");
+    await band.tick();
+    const { reads } = band.moves;
+    band.lines();
+    assert.deepEqual([band.moves.waits, band.moves.reads], [[], reads]);
+  }
+});
+
+test("Rest: a draw that Pi does not paint keeps the timer for the frame on the screen", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] One\n" }, columns: 60, isMoving: true });
+  band.moves.now = 8000;
+  band.lines();
+  band.moves.now += 90;
+  band.measure();
+  assert.deepEqual(band.moves.waits.map((wait) => wait.ms), [0]);
+});
+
+test("Block: a draw that starts before the end of a frame and ends after it asks for the next frame at once", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [!] Ask\n" }, columns: 60, theme: marked, isMoving: true });
+  Object.assign(band.moves, { now: 599, cost: 2 });
+  const block = iconOf(band, "Ask");
+  assert.equal(band.moves.wait?.ms, 0);
+  assert.notEqual(iconOf(band, "Ask"), block);
+  assert.equal(band.moves.wait?.ms, 597);
 });
 
 test("Press: a press on the moving icon of a row opens the plan of that row, also after a new frame between the press and the release", async () => {
@@ -4996,57 +5071,79 @@ test("Press: a press on the moving icon of a row opens the plan of that row, als
   }
 });
 
-test("Rest: with the screens of the installed Pi, a moving icon that a long draft hides draws no frame, and a shorter draft starts it again", { skip: installed ? false : "no installed Pi" }, async () => {
-  const real = registerHooks({
-    resolve(specifier, context, next) {
-      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
-      const source = modules.get(specifier);
-      if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
-      return next(specifier, context);
-    },
-  });
-  const { default: withPi } = await import("../pi/sidecar/index.ts?installed-rest");
-  real.deregister();
-  const tuiPackage = await import(pathToFileURL(installed as string).href);
-  const { createChatViewport } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "chat-viewport.js")).href);
-  // In fullscreen mode, Pi cuts the end of the band. In regular mode, the start of the band goes above the screen.
-  for (const fullscreen of [true, false]) {
-    const band = await start({ files: { "a.md": `# A\n${(fullscreen ? [" One", " Two", " Three", "~ Moves"] : ["~ Moves", " One", " Two", " Three"]).map((one) => `- [${one[0]}] ${one.split(" ")[1]}\n`).join("")}` }, columns: 80, rows: 12, fullscreen, extension: withPi, isMoving: true });
-    // The timers and the time of this test are real.
-    band.moves.isHeld = false;
-    let draft = 5;
-    const part = (lines: () => string[]) => ({ render: lines, invalidate() {} });
-    const parts = {
-      document: part(() => Array(20).fill("chat")), pendingMessages: part(() => []), status: part(() => []), widgetsAbove: part(() => ["", ...band.lines()]),
-      editor: part(() => ["─", ...Array(draft).fill("draft"), "─"]), widgetsBelow: part(() => []), footer: part(() => ["footer", "footer"]),
-    };
-    const terminal = new Proxy({ columns: 80, rows: 12 }, { get: (sizes, name) => (name in sizes ? sizes[name as "rows"] : () => {}) });
-    const screen = new tuiPackage[fullscreen ? "TuiAltScreen" : "TuiMainScreen"](terminal, false, AGENT);
-    if (fullscreen) screen.setLayoutRoot(createChatViewport(parts).root);
-    else for (const one of Object.values(parts)) screen.addChild(one);
-    Object.assign(band.tui, {
-      getScreenLines: () => screen.getScreenLines(),
-      captureRenderState: () => screen.captureRenderState(),
-      requestRender() { this.renders++; screen.requestRender(); },
+// What Pi writes with its own screens: a terminal of 80x12, 200 rows of transcript, a footer of 2 rows, and a draft of 5 rows that
+// leaves 3 rows for the band. Pi paints the tab and the Thai letter of a task in its own form. The timers and the time of these tests are real.
+for (const fullscreen of [true, false]) {
+  const mode = fullscreen ? "fullscreen" : "regular";
+  test(`Rest: with the ${mode} screen of the installed Pi, an icon off the screen writes nothing, clears no scrollback and writes no transcript again, with a visible icon, with pasted text and while a person types`, { skip: installed ? false : "no installed Pi" }, async () => {
+    const real = registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
+        const source = modules.get(specifier);
+        if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+        return next(specifier, context);
+      },
     });
-    const rows = () => (fullscreen ? screen.getScreenLines() : screen.captureRenderState().previousLines.slice(screen.captureRenderState().previousViewportTop)) as string[];
-    const framesIn = async (ms: number) => {
-      const before = band.tui.renders;
-      await new Promise((resolve) => setTimeout(resolve, ms));
-      return band.tui.renders - before;
-    };
-    screen.start();
-    try {
-      for (const [count, isShown] of [[1, true], [5, false], [1, true]] as const) {
-        draft = count;
-        screen.renderNow();
-        assert.equal(rows().some((line) => line.includes("Moves")), isShown, `${fullscreen} ${count}`);
-        const frames = await framesIn(400);
-        assert.ok(isShown ? frames >= 2 : frames === 0, `${fullscreen} ${count}: ${frames} frames`);
+    const { default: withPi } = await import(`../pi/sidecar/index.ts?installed-rest-${mode}`);
+    real.deregister();
+    const tuiPackage = await import(pathToFileURL(installed as string).href);
+    const { createChatViewport } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "chat-viewport.js")).href);
+    const scenes = { both: ["[~] Shown ำ\ttask", "[ ] Two", "[ ] Three", "[~] Hidden"], hidden: ["[ ] One", "[ ] Two", "[ ] Three", "[~] Hidden"] };
+    for (const [scene, tasks] of Object.entries(scenes)) {
+      const band = await start({ files: cutTasks(fullscreen, tasks), columns: 80, rows: 12, fullscreen, extension: withPi, isMoving: true });
+      band.moves.isHeld = false;
+      const sizes = { columns: 80, rows: 12 };
+      const draft = ["draft", "│ ⠋ Pasted task    in-progress │", "draft", "draft", "draft"];
+      const part = (lines: () => string[]) => ({ render: lines, invalidate() {} });
+      const parts = {
+        document: part(() => Array(200).fill("transcript")), pendingMessages: part(() => []), status: part(() => []), widgetsAbove: part(() => ["", ...band.lines()]),
+        editor: part(() => ["─", ...draft, "─"]), widgetsBelow: part(() => []), footer: part(() => ["footer", "footer"]),
+      };
+      let written = "";
+      const terminal = new Proxy(sizes, { get: (target, name) => (name in target ? target[name as "rows"] : name === "write" ? (text: string) => { written += text; } : () => {}) });
+      const screen = new tuiPackage[fullscreen ? "TuiAltScreen" : "TuiMainScreen"](terminal, false, AGENT);
+      if (fullscreen) screen.setLayoutRoot(createChatViewport(parts).root);
+      else for (const one of Object.values(parts)) screen.addChild(one);
+      Object.assign(band.tui, {
+        terminal: sizes,
+        getScreenLines: () => screen.getScreenLines(),
+        captureRenderState: () => screen.captureRenderState(),
+        requestRender() { this.renders++; screen.requestRender(); },
+      });
+      // What Pi writes in `ms` milliseconds: the clears of the scrollback and the rows of the transcript, the frames that the band asks
+      // for, and whether the text of `name` is there.
+      const look = async (ms: number, work: () => void = () => {}) => {
+        written = "";
+        const before = band.tui.renders;
+        work();
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        return { clears: written.split("\x1b[3J").length - 1, transcript: written.split("transcript").length - 1, frames: band.tui.renders - before, isWritten: (name: string) => written.includes(name) };
+      };
+      screen.start();
+      try {
+        await look(50, () => screen.renderNow());
+        const still = await look(500);
+        assert.deepEqual([still.clears, still.transcript, still.isWritten("Hidden")], [0, 0, false], scene);
+        assert.deepEqual([still.frames > 2, still.isWritten("Shown")], scene === "both" ? [true, true] : [false, false], scene);
+        if (scene === "hidden") assert.equal(still.frames, 0);
+        for (const letter of "abcde") {
+          const typed = await look(85, () => {
+            draft[4] += letter;
+            screen.requestRender();
+          });
+          assert.deepEqual([typed.clears, typed.transcript, typed.isWritten(draft[4]!)], [0, 0, true], scene);
+        }
+        // With more rows the line comes back, and its icon moves.
+        await look(150, () => {
+          sizes.rows = 20;
+          screen.requestRender();
+        });
+        const back = await look(500);
+        assert.deepEqual([back.clears, back.transcript, back.frames > 2, back.isWritten("Hidden")], [0, 0, true, true], scene);
+      } finally {
+        await band.stop();
+        screen.stop();
       }
-    } finally {
-      await band.stop();
-      screen.stop();
     }
-  }
-});
+  });
+}

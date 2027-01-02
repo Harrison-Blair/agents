@@ -152,11 +152,12 @@ function otherRowsOf(tui: TuiMainScreen | TuiAltScreen, band: Component, width: 
   return Math.max(0, lines - 1);
 }
 
-// The rows that the terminal shows after the last draw of Pi.
-function screenRowsOf(tui: TuiMainScreen | TuiAltScreen) {
-  if (tui.mode === "fullscreen") return tui.getScreenLines();
+// The rows of the last paint of Pi, and the first of them that the terminal shows. In regular mode, the rows before it are in
+// the scrollback.
+function screenOf(tui: TuiMainScreen | TuiAltScreen) {
+  if (tui.mode === "fullscreen") return { rows: tui.getScreenLines(), top: 0 };
   const { previousLines, previousViewportTop } = tui.captureRenderState();
-  return previousLines.slice(previousViewportTop);
+  return { rows: previousLines, top: previousViewportTop };
 }
 
 // The text of a file, or undefined when it cannot be read.
@@ -914,10 +915,11 @@ export default function (pi: ExtensionAPI) {
           if (!isSplit()) giveBackKeys();
           startWaitingVisit();
           const lines = band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog(), otherRows(width), band.isSplit()), bandStyle, hasMouse);
+          const { drawn } = band;
           // Pi puts the lines on the screen in the same step after this draw.
           queueMicrotask(() => {
             clearTimeout(frameTimer);
-            const wait = band.life.isEnded ? undefined : band.nextFrame(screenRowsOf(screen));
+            const wait = band.life.isEnded ? undefined : band.nextFrame(drawn, () => screenOf(screen));
             frameTimer = wait === undefined ? undefined : setTimeout(redraw, wait);
           });
           return lines;

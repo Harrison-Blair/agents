@@ -200,12 +200,16 @@ The box above a question dialog and the plan table draw no moving icon.
 In Claude Code, `band.tsx` draws each moving icon as a `Client` with the module `icon.tsx`, below the button of the row.
 A `Button` refuses a `Client` inside it. So the button has a gap that shows the icon, and it takes each press on the icon.
 With reduced motion, `icon.tsx` runs no timer.
-Each row that a press opens has the same form of button: a `Button` that holds a `Box`.
+In the terminal and the desktop app, each row that a press opens has the same form of button: a `Button` that holds a `Box`.
+In VS Code and the mobile app, the button of such a row is plain text with no `Box`.
 Under the pointer and with the keyboard focus, the terminal draws a bar before such a button. It draws no reverse video.
 "Show completed" and "New to read" are buttons with no `Box`, so they turn to reverse video.
 Do not open a document from a post of a `Client` in the band. Claude Code does not count a post as a press, and then refuses the full window.
 In Pi, each draw of the band starts one timer for the next frame. A draw with no moving icon on the screen starts no timer.
-Pi can hide a part of the band behind a long prompt. So `pi/sidecar/index.ts` reads the rows of the screen after each draw.
+Pi can have no room for some rows of the band when the prompt is long. In regular mode, these rows go above the screen into the scrollback.
+When a row above the screen changes, Pi clears the scrollback and writes the whole transcript again. So the icon of a hidden row stands still in each draw.
+After each draw with a moving icon, `nextFrame` of `pi/sidecar/band.ts` finds the rows of the band in the last paint of Pi.
+It compares the complete rows with their colors, not the signs of the icons.
 `list.ts` also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains these layouts, as cells with style names: the band (`bandLinesOf`), the line "New to read", the tab row, and the plan table.
 It also contains the decisions of the band: the hide and the answer of /band.
