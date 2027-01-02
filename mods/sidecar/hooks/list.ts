@@ -371,9 +371,49 @@ export type TopCell =
 
 // A line of the plan table: the indent, the mark and the task, then the cells of the columns
 // of `Widths`. Each cell has its own style. A cell with a gradient has its text in groups, each with its color.
-export type CellStyle = { color?: Color; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
-export type Cell = { text: string; style: CellStyle; groups?: { text: string; color: Color }[] }
+// `motion` is the motion of an icon of the band: then `framesOf` gives its frames, and `text` is the icon where nothing moves.
+export type CellStyle = { color?: Color; backgroundColor?: Color; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
+export type Cell = { text: string; style: CellStyle; groups?: { text: string; color: Color }[]; motion?: Motion }
 export type TableLine = { indent: string; mark: Cell; task: Cell; columns: [status: Cell, agent: Cell, model: Cell, harness: Cell] }
+
+// The motions of the icons of the band: a row in progress has the working icon of the harness, and the icon of a row that waits
+// for the person flashes.
+type Motion = 'work' | 'flash'
+const MOTIONS: Partial<Record<Mark, Motion>> = { doing: 'work', needs: 'flash' }
+
+// The working icon of each harness: its frames, the time of one frame, and the icon that stands still. It is a copy of `SPINNER`
+// of mods/quiet/hooks/rules.ts, because Claude Code installs the two mods apart. A Node test compares the two.
+export const WORK_ICON = {
+  claude: { frames: ['·', '✢', '✶', '✻', '✽', '✻', '✶', '✢'], ms: 120, still: '✻' },
+  pi: { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], ms: 80 },
+}
+
+// The time of the block and of the icon without it, and the color of the icon on the block. That color is fixed: the
+// background of a light terminal would not show on the block.
+const FLASH_MS = 600
+const ON_BLOCK: Hex = '#1a1a1a'
+
+// The frames of a moving icon, and the time of one frame in milliseconds.
+type Frames = { frames: Cell[]; ms: number }
+
+// The frames of the cell of an icon, or undefined for a cell that does not move.
+export function framesOf({ text, style, motion }: Cell, harness: keyof typeof WORK_ICON): Frames | undefined {
+  if (motion === undefined) return undefined
+  if (motion === 'flash') return { frames: [{ text, style: { ...style, color: ON_BLOCK, backgroundColor: style.color } }, { text, style }], ms: FLASH_MS }
+  const { frames, ms } = WORK_ICON[harness]
+  return { frames: frames.map(frame => ({ text: frame, style })), ms }
+}
+
+// The frame at the time `now` in milliseconds. The time alone gives it, so all icons are in step.
+export function frameAt({ frames, ms }: Frames, now: number) {
+  return frames[Math.floor(now / ms) % frames.length] as Cell
+}
+
+// The cell of an icon that stands still in Claude Code where the other icons move. Each other cell stays.
+export function stillOf(cell: Cell): Cell {
+  const { motion, ...still } = cell
+  return motion === 'work' ? { ...still, text: WORK_ICON.claude.still } : still
+}
 
 // The count of the groups of letters of a gradient.
 const GROUPS = 4
@@ -626,27 +666,35 @@ const ARROW = ' ›'
 // The indent stops at 8 levels.
 const BAND_LEVELS = 8
 
+// The cells of the indent of a row, where the name column has room for it.
+const indentCells = (row: BandRow) => 2 * Math.min(row.level, BAND_LEVELS)
+
+// The columns of the rows `rows` in a line of `width` cells: the cells of the name, with its indent and its mark, the cells of
+// each column after it, and the row of each line. A column with no text takes no cells.
+function bandColumnsOf(rows: BandRow[], width: number, widthOf: (text: string) => number) {
+  const split = rows.flatMap(agentLinesOf)
+  const longest = (values: string[]) => Math.max(0, ...values.map(widthOf))
+  const sizes = { status: widthOf(MARKS.doing.status), agent: longest(split.map(row => row.agent)), model: longest(split.map(row => row.model)) }
+  const nameCells = () => Object.values(sizes).reduce((rest, size) => rest - (size > 0 ? size + COLUMN_GAP : 0), width - widthOf(ARROW))
+  // The sequence in which the columns go. A wider band never has less columns.
+  for (const column of ['model', 'status', 'agent'] as const) if (nameCells() < TASK_CELLS) sizes[column] = 0
+  // With no column for the agents, a row with more than one agent has one line.
+  return { name: nameCells(), sizes, lines: sizes.agent > 0 ? split : rows }
+}
+
 // The lines of a list in the band, `width` cells wide between the borders: one line for each row, and one line more for each
 // other agent of the row. `isCompletedShown` says whether the finished rows show. `tabs` are the open tabs. Without a mouse
 // (`hasMouse` false), no press works, so no row has the arrow. `widthOf` is the measure of the harness.
 export function bandLinesOf(list: BandList, { width, isCompletedShown, tabs, hasMouse = true, widthOf = cellsOf }: { width: number; isCompletedShown: boolean; tabs: ReadTab[]; hasMouse?: boolean; widthOf?: (text: string) => number }): BandLine[] {
   const rows = list.rows.filter(row => isCompletedShown || !row.isFinished)
-  const split = rows.flatMap(agentLinesOf)
-  const longest = (values: string[]) => Math.max(0, ...values.map(widthOf))
-  const sizes = { status: widthOf(MARKS.doing.status), agent: longest(split.map(row => row.agent)), model: longest(split.map(row => row.model)) }
-  // The cells of the name, with its indent and its mark: a column with no text takes no cells.
-  const nameCells = () => Object.values(sizes).reduce((rest, size) => rest - (size > 0 ? size + COLUMN_GAP : 0), width - widthOf(ARROW))
-  // The sequence in which the columns go. A wider band never has less columns.
-  for (const column of ['model', 'status', 'agent'] as const) if (nameCells() < TASK_CELLS) sizes[column] = 0
-  const name = nameCells()
-  // With no column for the agents, a row with more than one agent has one line.
-  return (sizes.agent > 0 ? split : rows).map(row => {
+  const { name, sizes, lines } = bandColumnsOf(rows, width, widthOf)
+  return lines.map(row => {
     const { glyph, status, color, strikethrough } = MARKS[row.mark]
     const isNeeds = row.mark === 'needs'
     const isQuiet = !isNeeds && row.mark !== 'doing'
     const state: CellStyle = { color, bold: isNeeds, dimColor: MARKS[row.mark].dimColor }
     const other: CellStyle = { dimColor: isQuiet }
-    const indent = ' '.repeat(Math.max(0, Math.min(2 * Math.min(row.level, BAND_LEVELS), name - 3)))
+    const indent = ' '.repeat(Math.max(0, Math.min(indentCells(row), name - 3)))
     const cells: Cell[] = []
     // A cell of `size` cells. The blank cells after the text have their own cell, so that they have no strikethrough.
     const put = (cell: Cell, size: number) => {
@@ -654,9 +702,11 @@ export function bandLinesOf(list: BandList, { width, isCompletedShown, tabs, has
       const room = size - widthOf(cell.text)
       cells.push(...(cell.text === '' ? [] : groups ?? [cell]), ...(room > 0 ? [{ text: ' '.repeat(room), style: {} }] : []))
     }
-    const mark = `${indent}${row.isAgentLine ? ' ' : glyph} `
-    const room = Math.max(0, name - widthOf(mark))
-    put({ text: mark, style: state }, widthOf(mark))
+    const icon: Cell = row.isAgentLine ? { text: ' ', style: {} } : { text: glyph, style: state, motion: MOTIONS[row.mark] }
+    const room = Math.max(0, name - widthOf(`${indent}${icon.text} `))
+    put({ text: indent, style: {} }, widthOf(indent))
+    put(icon, widthOf(icon.text))
+    put({ text: '', style: {} }, 1)
     put({ text: row.isAgentLine ? '' : cutTo(row.text, room, widthOf, graphemesOf), style: { ...other, strikethrough, ...(isNeeds ? state : {}) } }, room)
     const columns: [Cell, number][] = [
       [{ text: row.isAgentLine ? '' : status, style: state }, sizes.status],
@@ -702,33 +752,30 @@ export function bandTitleOf(name: string, columns: number, isFirst: boolean, isC
 // The box above a dialog, in at most `room` cells: the name of the first list for the first line, then at most 4 lines and the
 // line for the hidden rows. The name of each other list has its own line. The box has the rows of the first level that are not
 // done, as the band draws them. A done row does not show, also while a row below it is not done. No press works there, so a row
-// has no arrow. The rows are only as wide as their texts need.
+// has no arrow. The icons stand still there. The rows are only as wide as their texts need.
 export function bandDialogOf(lists: BandList[], room: number) {
   const widest = Math.min(DIALOG_CELLS, room)
   const nameOf = (list: BandList) => cutTo(list.name, Math.min(LINE_CELLS, widest), cellsOf, graphemesOf)
   const open = lists.map(list => ({ ...list, rows: list.rows.filter(row => row.level <= (list.rows[0]?.level ?? 0) && row.mark !== 'done') }))
-  const rowsAt = (list: BandList, width: number) => bandLinesOf(list, { width, isCompletedShown: false, tabs: [], hasMouse: false })
-  const linesAt = (width: number) => open.flatMap((list, at): (BandLine & { list?: BandList })[] => [
-    ...(at > 0 ? [{ cells: [{ text: nameOf(list), style: { bold: true } }] }] : []),
-    ...rowsAt(list, width).map(line => ({ ...line, list })),
-  ])
-  // The widest box gives the lines that show and the count.
-  const lines = linesAt(widest)
+  // The widest box gives the lines that show and the count. A line with no row has the name of a list.
+  const lines = open.flatMap((list, at) => {
+    const { name, lines } = bandColumnsOf(list.rows, widest, cellsOf)
+    return [...(at > 0 ? [{ name, row: undefined }] : []), ...lines.map(row => ({ name, row }))]
+  })
   const rest = lines.slice(DIALOG_LINES)
-  // The blank cells after the longest name that shows in a list. They can go with no change of a column, because the name column
-  // keeps its least width. A first name that is too long gives the width of the name column.
-  const nameCells = (line: BandLine) => cellsOf(line.cells.slice(0, 2).map(cell => cell.text).join(''))
-  const spareOf = (list: BandList) => {
-    const names = lines.slice(0, DIALOG_LINES).filter(line => line.list === list && line.mark).map(nameCells)
-    const [ruler] = rowsAt({ ...list, rows: list.rows.map((row, at) => ({ ...row, text: at === 0 ? 'x'.repeat(widest) : '' })) }, widest)
-    return names.length > 0 && ruler ? [nameCells(ruler) - Math.max(TASK_CELLS, ...names)] : []
-  }
-  const width = widest - Math.max(0, Math.min(widest, ...open.flatMap(spareOf)))
-  const hidden = rest.filter(line => line.list)
+  // The blank cells after the longest name that shows, with its indent and its mark. They can go with no change of a column,
+  // because the name column keeps its least width.
+  const spares = lines.slice(0, DIALOG_LINES).flatMap(({ name, row }) =>
+    row && !row.isAgentLine ? [name - Math.max(TASK_CELLS, indentCells(row) + cellsOf(`${MARKS[row.mark].glyph} ${row.text}`))] : [])
+  const width = widest - Math.max(0, Math.min(widest, ...spares))
+  const body = open.flatMap((list, at): { cells: Cell[] }[] => [
+    ...(at > 0 ? [{ cells: [{ text: nameOf(list), style: { bold: true } }] }] : []),
+    ...bandLinesOf(list, { width, isCompletedShown: false, tabs: [], hasMouse: false }).map(({ cells }) => ({ cells: cells.map(stillOf) })),
+  ]).slice(0, DIALOG_LINES)
+  const hidden = rest.flatMap(({ row }) => row ?? [])
   const more = hidden.length > 0
-    ? moreOf('↓', hidden.length, needsIn(hidden.flatMap(line => line.mark ?? [])))
+    ? moreOf('↓', hidden.length, needsIn(hidden.filter(row => !row.isAgentLine).map(row => row.mark)))
     : `↓ ${rest.length} more ${rest.length === 1 ? 'list' : 'lists'}`
-  const body: { cells: Cell[] }[] = linesAt(width).slice(0, DIALOG_LINES).map(({ cells }) => ({ cells }))
   if (rest.length > 0) body.push({ cells: [{ text: more, style: { dimColor: true } }] })
   return { name: lists[0] ? nameOf(lists[0]) : '', body }
 }

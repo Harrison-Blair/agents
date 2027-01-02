@@ -15,4 +15,6 @@ For a [full card in two steps](decision-cards.md#two-steps):
 
 For [the list of small choices](../SKILL.md#the-list-of-small-choices), put each line in the text of the question. Say there that USER can type the numbers of the lines to change in the free-text field.
 
+For [What goes away](../SKILL.md#what-goes-away), put each line in the text of the question too. The options are “Drop all”, “Keep all” and “Choose for each line”. Say in the question that USER can type the answer for each line in the free-text field, such as “1 keep, 2 drop”.
+
 The dialog takes the keyboard and mouse wheel from the pane. A narrow terminal can hide the document. Check that USER can answer without the pane or earlier chat.

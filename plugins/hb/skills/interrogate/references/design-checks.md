@@ -24,7 +24,7 @@ Then clean the two lists yourself:
 - Join two rows only when one answer settles both. Name each joined row. For example, “Do drafts count as recipes?” and “Does a copy count as a new recipe?” stay two rows. Both concern the number of recipes, but they need two answers.
 - Settle a row from the project when you can, and keep the row with its source.
 - Ask USER about each other row that [is a choice of USER](../SKILL.md#choose-what-to-ask).
-- Put every row under `## Assumptions` of the page. Never drop a row in silence.
+- Put every row under `## Assumptions` of the page. Exception: a fact that nobody can check before the build goes under `## Risks` as `Not proven`, by the rules of [the page](plan-page.md#the-page). Never drop a row in silence.
 
 ## Blind designs
 

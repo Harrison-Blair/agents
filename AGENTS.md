@@ -30,7 +30,7 @@ Never distribute the root file as global instructions.
 ## Development Commands
 
 Use Python 3.11 or later for the statusline. Use Node.js 22.18 or later for the Pi extension tests.
-Use Claude Code 2.1.334 for the mod checks. CI uses the same version.
+Use Claude Code 2.1.337 for the mod checks. CI uses the same version.
 Install the pinned check dependencies:
 
 ```sh
@@ -152,7 +152,7 @@ The document pane of `sidecar` is in these modules of `mods/sidecar/hooks/`:
 - `pane.tsx`: the drawing of the pane, the plan table, one ruler for each heading section, and the posts of its `Client` elements.
 - `table.tsx`: the row of the plan table: the mark, the task, the status, the agent, the model, and the harness.
   It imports only types from `claude-code`. It also imports `./list`. `pane.tsx` draws its rows with it.
-- `bar.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
+- `bar.tsx`, `icon.tsx`, `keys.tsx`, `pick.tsx`, `ruler.tsx`, and `tabs.tsx`: the surface modules. A surface module imports only types from `claude-code`.
   After `/reload-plugins`, Claude Code first draws a new surface module with the props of the old drawing. If the module throws, it does not draw again until the pane closes.
   When you change the props of a surface module, let the module draw nothing for the old props. Add a test with the old props.
 
@@ -191,6 +191,26 @@ It also contains the mark, the status text, and the style of each row state.
 A done row with no open row below it shows only after a press on "Show completed".
 Each row of the band is one line at each width. `bandLinesOf` cuts the name and leaves out the model, then the status, then the agent.
 A row has the arrow only while a press on it opens its plan.
+The icon of a row in progress moves. The icon of a row that needs the person flashes. Each other icon of the band stands still.
+`list.ts` contains the frames of these icons and their times (`framesOf`). The clock alone gives the frame.
+The timer of an icon ends at the next frame of the clock, so all icons are in step.
+`WORK_ICON` of `list.ts` is a copy of `SPINNER` of `mods/quiet/hooks/rules.ts`, because Claude Code installs the two mods apart.
+Change the two together. `tests/test_sidecar_rules.ts` compares them.
+The box above a question dialog and the plan table draw no moving icon.
+In Claude Code, `band.tsx` draws each moving icon as a `Client` with the module `icon.tsx`, below the button of the row.
+A `Button` refuses a `Client` inside it. So the button has a gap that shows the icon, and it takes each press on the icon.
+With reduced motion, `icon.tsx` runs no timer.
+In the terminal and the desktop app, each row that a press opens has the same form of button: a `Button` that holds a `Box`.
+In VS Code and the mobile app, the button of such a row is plain text with no `Box`.
+Under the pointer and with the keyboard focus, the terminal draws a bar before such a button. It draws no reverse video.
+"Show completed" and "New to read" are buttons with no `Box`, so they turn to reverse video.
+Do not open a document from a post of a `Client` in the band. Claude Code does not count a post as a press, and then refuses the full window.
+In Pi, each draw of the band starts one timer for the next frame. A draw with no moving icon on the screen starts no timer.
+Pi can have no room for some rows of the band when the prompt is long. In regular mode, these rows go above the screen into the scrollback.
+When a row above the screen changes, Pi clears the scrollback and writes the whole transcript again. So the icon of a hidden row stands still in each draw.
+After each draw with a moving icon, `nextFrame` of `pi/sidecar/band.ts` finds the place of the band in the last paint of Pi.
+A dialog or a selection of text can change a part of a row. So the place is where the most complete rows and icons of the band are.
+An icon shows when its sign, with its color, is in its row at that place. Without the colors, pasted text can look like a row of the band.
 `list.ts` also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains these layouts, as cells with style names: the band (`bandLinesOf`), the line "New to read", the tab row, and the plan table.
 It also contains the decisions of the band: the hide and the answer of /band.

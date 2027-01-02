@@ -8,6 +8,7 @@ import * as list from "../mods/sidecar/hooks/list.ts";
 import type { BandList, TabCell } from "../mods/sidecar/hooks/list.ts";
 import * as replies from "../mods/sidecar/hooks/replies.ts";
 import { BAND_EXAMPLE, READ_CASES } from "../mods/sidecar/tests/cases.ts";
+import { SPINNER } from "../mods/quiet/hooks/rules.ts";
 
 // The band.
 
@@ -146,6 +147,23 @@ test("The line with the name of a list: the first line has the control, which is
   assert.equal(titleOf("Requests", 33, true, false), `╭─ Requests ${"─".repeat(16)} ▸ ─╮`);
 });
 
+test("Frames: the working icon of the band has the frames, the times and the still icon of quiet mode in each harness", () => {
+  assert.deepEqual(list.WORK_ICON, { claude: { ...SPINNER.claude, frames: [...SPINNER.claude.frames] }, pi: { ...SPINNER.pi, frames: [...SPINNER.pi.frames] } });
+});
+
+test("Same cells: a row in progress and a row that needs the person have one moving cell, its icon, and each of its frames has the width of the still icon", async () => {
+  const { lists } = await read({ "a.md": "# A\n- [~] One :: a-one, a-two (opus)\n  - [!] Two\n- [ ] Open\n- [-] Hold\n- [x] Done\n", "/plans/none.md": "" });
+  const lines = linesOf(lists[0]!, { isCompletedShown: true });
+  // The second line has the second agent of the first row, with no icon.
+  assert.deepEqual(lines.map((line) => line.cells.flatMap((cell) => (cell.motion ? [cell.motion, cell.text] : []))), [["work", "●"], [], ["flash", "▲"], [], [], []]);
+  for (const cell of lines.flatMap((line) => line.cells).filter((one) => one.motion)) {
+    for (const harness of ["claude", "pi"] as const) {
+      const { frames } = list.framesOf(cell, harness)!;
+      assert.deepEqual(frames.map((frame) => list.cellsOf(frame.text)), frames.map(() => 1));
+    }
+  }
+});
+
 test("The box above a dialog: 4 of 6 requests in the cells of the band, then the count of the others; 4 requests have no count", async () => {
   const text = ["~", "!", "~", " ", "!", "-", "x"].map((mark, at) => request(mark, `Q${at}`, at === 1 ? "A name that is longer than the room of its column in a box of 79 cells" : "Name")).join("");
   const one = (await read({ "a.md": `# Requests\n${text}`, "/plans/Q0.md": TASKS })).lists[0]!;
@@ -157,7 +175,11 @@ test("The box above a dialog: 4 of 6 requests in the cells of the band, then the
   const width = list.cellsOf(textOf(box.body[0]!));
   assert.equal(width, 79);
   const band = linesOf(open, { width, hasMouse: false });
-  const cellsIn = (lines: { cells: unknown }[]) => lines.map((line) => line.cells);
+  // The icons of the box stand still: "✻" for a row in progress, and "▲" for a row that needs the person.
+  const cellsIn = (lines: { cells: list.Cell[] }[]) =>
+    lines.map((line) => line.cells.map(({ motion, ...cell }) => (motion === "work" ? { ...cell, text: "✻" } : cell)));
+  assert.ok(box.body.flatMap((line) => line.cells).every((cell) => cell.motion === undefined));
+  assert.deepEqual(box.body.map((line) => textOf(line)[0]), ["✻", "▲", "✻", "□", "↓"]);
   assert.deepEqual(cellsIn(box.body.slice(0, 4)), cellsIn(band.slice(0, 4)));
   const four = { ...one, rows: open.rows.slice(0, 4) };
   assert.deepEqual(cellsIn(list.bandDialogOf([four], 116).body), cellsIn(linesOf(four, { width, hasMouse: false })));
@@ -194,6 +216,9 @@ test("The box above a dialog is as wide as its rows, and never wider than its ro
   const widthsAt = (room: number) => list.bandDialogOf([one], room).body.map((line) => list.cellsOf(textOf(line)));
   // 24 for the mark and the name, 13 for the status, 8 for the agent, 10 for the model, and 2 blank cells.
   assert.deepEqual(widthsAt(116), [57, 57]);
+  // The longest name that shows is whole: 8 for its indent, 2 for its mark, 30 for its text, then 13 for the status, and 2 blank cells.
+  const deep = { ...one, rows: [{ ...one.rows[0]!, level: 4, text: "x".repeat(30), agent: "", model: "" }] };
+  assert.deepEqual(list.bandDialogOf([deep], 116).body.map(textOf), [`${" ".repeat(8)}✻ ${"x".repeat(30)}  in-progress  `]);
   for (let room = 8; room <= 116; room++) assert.ok(widthsAt(room).every((width) => width <= Math.min(room, 79)), `room ${room}`);
 });
 
@@ -204,7 +229,7 @@ test("The box above a dialog: the name of a second list and the line of a second
   });
   const textsOf = (all: list.BandList[]) => list.bandDialogOf(all, 116).body.map((line) => textOf(line).trim());
   const texts = textsOf(lists);
-  assert.deepEqual(texts.map((text) => text.split(/ {2,}/)[0]), ["● Build", "two", "Beta", "▲ Ask", "↓ 2 more"]);
+  assert.deepEqual(texts.map((text) => text.split(/ {2,}/)[0]), ["✻ Build", "two", "Beta", "▲ Ask", "↓ 2 more"]);
   // The hidden line of the second agent counts, with no second count of its state.
   assert.equal(textsOf(lists.slice(1).concat(lists[0]!)).at(-1), "↓ 2 more");
 });

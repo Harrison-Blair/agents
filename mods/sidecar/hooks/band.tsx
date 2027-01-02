@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Next, On, RenderChildren, RenderInput } from 'claude-code'
 import {
-  BAND_COMMAND, bandCommandOf, bandDialogOf, bandLinesOf, bandTitleOf, completedNotice, hideAfterRead, hideLineOf, newToReadLine, NOTICE_BAND_LINES, readBand,
-  toggledHide, UNREAD_COLOR,
+  BAND_COMMAND, bandCommandOf, bandDialogOf, bandLinesOf, bandTitleOf, completedNotice, framesOf, hideAfterRead, hideLineOf, newToReadLine, NOTICE_BAND_LINES, readBand,
+  stillOf, toggledHide, UNREAD_COLOR,
 } from './list'
 import type { BandLine, BandList, Cell } from './list'
 import type { Tab } from '../types/index.d.ts'
@@ -178,19 +178,42 @@ export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>
   }
   const parts = $.ui.resolve(e)
   const { Box, Button, Text } = parts
+  // VS Code and the mobile app have no Client: there each icon stands still, and the button has the whole row.
+  const Client = e.surface === 'terminal' || e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
   const columns = e.props.bodyColumns
   // A line that a press works on is a Button. Its key has the thing that the press opens and not the place of the line: a read
   // can change the order before the press. A plan can have more than one line.
   const counts = new Map<string, number>()
+  const keyOf = (name: string) => {
+    const count = counts.get(name) ?? 0
+    counts.set(name, count + 1)
+    return count === 0 ? name : `${name} ${count}`
+  }
   const buttonOf = (press: string, onPress: () => Promise<unknown>, children: RenderChildren) => {
     if (docs.isBare) return <Text key={press}>{children}</Text>
-    const count = counts.get(press) ?? 0
-    counts.set(press, count + 1)
-    return <Button key={count === 0 ? press : `${press} ${count}`} plain onPress={onPress}>{children}</Button>
+    return <Button key={keyOf(press)} plain onPress={onPress}>{children}</Button>
   }
   const lineOf = ({ cells, press }: BandLine) => {
-    const texts = textsOf(parts, cells)
-    return press ? buttonOf(`plan ${press.path}`, () => docs.open(press), texts) : <Text>{texts}</Text>
+    const rowOf = (children: RenderChildren) => (press ? buttonOf(`plan ${press.path}`, () => docs.open(press), children) : <Text key="row">{children}</Text>)
+    if (!Client) return rowOf(textsOf(parts, cells))
+    const at = cells.findIndex(cell => cell.motion !== undefined)
+    const icon = cells[at]
+    const moving = icon && framesOf(icon, 'claude')
+    const left = cells.slice(0, Math.max(0, at)).reduce((sum, cell) => sum + cell.text.length, 0)
+    // The key has the motion: a changed mark starts a new icon.
+    const client = moving && (
+      <Box key="icon" paddingLeft={left}>
+        <Client key={keyOf(`icon ${icon.motion} ${press?.path ?? ''}`)} module="./icon.tsx" props={{ ...moving, still: stillOf(icon) }} width={1} height={1} />
+      </Box>
+    )
+    const rest = textsOf(parts, cells.slice(at + 1))
+    if (!press || docs.isBare) return [client, rowOf(rest)]
+    // Each button of a row holds a Box: under the pointer, the terminal then draws a bar before the row and no reverse video. The
+    // terminal keeps one column for the bar: that column is the blank cell after the border.
+    // A Button refuses a Client inside it, and a post of a Client is no press of the person: it cannot open the full window. So
+    // the button of the whole row is over the icon, with a gap that shows it.
+    const card = <Box key="card">{moving && <Box key="gap" width={left + 1} height={1} />}<Text key="rest">{rest}</Text></Box>
+    return [client, <Box key="press" position="absolute" top={0} left={e.surface === 'terminal' ? -1 : 0}>{rowOf([card])}</Box>]
   }
   const controlOf = (label: string) => buttonOf('completed', () => toggleCompleted($, docs), [<Text key="label" dimColor>{label}</Text>])
   const noticeOf = (doc: Tab, width: number) => {

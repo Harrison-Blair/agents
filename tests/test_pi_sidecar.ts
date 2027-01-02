@@ -232,13 +232,18 @@ const named = (color: string) => {
   if (color.startsWith("#")) throw new Error(`Unknown theme color: ${color}`);
   return color;
 };
-const plain = { fg: (color: string, text: string) => (named(color), text), bg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
+const colors = { success: { hex: "success" }, warning: { hex: "warning" } };
+const plain = { colors, fg: (color: string, text: string) => (named(color), text), bg: (_color: string, text: string) => text, bold: (text: string) => text, strikethrough: (text: string) => text, style: (text: string) => text };
 const marked = {
+  colors,
   fg: (color: string, text: string) => `<${named(color)}>${text}</>`,
   bold: (text: string) => `<b>${text}</>`,
   strikethrough: (text: string) => `<s>${text}</>`,
   bg: (color: string, text: string) => `<bg ${color}>${text}</>`,
-  style: (text: string, { fg }: { fg?: { hex?: string } } = {}) => (fg?.hex ? `<${fg.hex}>${text}</>` : text),
+  style: (text: string, { fg, bg }: { fg?: { hex?: string }; bg?: { hex?: string } } = {}) => {
+    const out = fg?.hex ? `<${fg.hex}>${text}</>` : text;
+    return bg?.hex ? `<bg ${bg.hex}>${out}</>` : out;
+  },
 };
 
 type Options = {
@@ -256,6 +261,8 @@ type Options = {
   extension?: typeof register;
   // The session starts with the choice of "Show completed" of a session before it. By default, no session made a choice.
   keepsChoice?: boolean;
+  // The band shows the frames of its moving icons at the time `now`. By default, each moving icon shows as the sign of its state.
+  isMoving?: boolean;
   // The entries of the session before the start: a resume.
   entries?: unknown[];
   // Pi in fullscreen mode: the screen draws the layout tree of Pi, with the rows of the footer.
@@ -278,7 +285,7 @@ type Widget = { render(width: number): string[]; handleMouse(event: object): unk
 // A Pi session with the extension. The test gets the band folder from the system prompt, as the agent does, and writes
 // `files` there. The test runs the read of each second itself: it awaits the callback of the interval.
 async function start(options: Options = {}) {
-  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub, keepsChoice = false } = options;
+  const { rows = 30, columns = 88, files = {}, session = true, mode = "tui", theme = plain, cwd = CWD, id = `session-${++sessions}`, others = [], extension = register, entries = [], fullscreen = false, footer = 4, classes = stub, keepsChoice = false, isMoving = false } = options;
   if (!keepsChoice) rmSync(COMPLETED, { recursive: true, force: true });
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { description: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
@@ -326,6 +333,10 @@ async function start(options: Options = {}) {
     setFocus(component: object | null) { focus = component; },
     setLayoutRoot(root: unknown) { this.layoutRoot = root; this.renders++; },
     children,
+    // The rows of the last paint. In regular mode, Pi gives them with the rows above the screen.
+    painted: { rows: [] as string[], top: 0 },
+    getScreenLines() { moves.reads++; return [...this.painted.rows]; },
+    captureRenderState() { moves.reads++; return { previousLines: [...this.painted.rows], previousViewportTop: this.painted.top }; },
   };
   // The full window of /sidecar: Pi shows the component of `custom` over the screen until `done`. `resize` changes its rows.
   const windowTerminal = { rows };
@@ -366,21 +377,72 @@ async function start(options: Options = {}) {
   for (const [name, text] of Object.entries(files)) write(name, text);
   await reader?.();
   const widget = factory?.(tui, theme);
+  // The wait of the band for its next frame. The test holds it, so no frame comes at a time that the test does not choose.
+  // `waits` has each timer that runs, and `wait` is the last one. `rows` is the count of the lines of the band that the terminal
+  // shows: the first lines in fullscreen mode, and the last lines in regular mode. `below` is the text of the prompt. A draw and
+  // its paint take `cost` milliseconds. `reads` counts the reads of the screen.
+  type Wait = { callback: () => void; ms: number };
+  const moves: { now: number; rows: number; below: string[]; cost: number; reads: number; isHeld: boolean; waits: Wait[]; readonly wait?: Wait } = {
+    now: 600, rows: Number.MAX_SAFE_INTEGER, below: [], cost: 0, reads: 0, isHeld: true, waits: [], get wait() { return this.waits.at(-1); },
+  };
+  const later: (() => void)[] = [];
+  let isMeasure = false;
+  const held = <T>(work: () => T): T => {
+    if (!moves.isHeld) return work();
+    const { setTimeout, clearTimeout, queueMicrotask } = globalThis;
+    const { now } = Date;
+    globalThis.setTimeout = ((callback: () => void, ms: number) => {
+      const wait = { callback, ms };
+      moves.waits.push(wait);
+      return wait;
+    }) as never;
+    globalThis.clearTimeout = ((one: unknown) => { moves.waits = moves.waits.filter((wait) => wait !== one); }) as never;
+    globalThis.queueMicrotask = (callback) => void later.push(callback);
+    Date.now = () => moves.now;
+    try {
+      return work();
+    } finally {
+      Object.assign(globalThis, { setTimeout, clearTimeout, queueMicrotask });
+      Date.now = now;
+    }
+  };
+  if (widget) {
+    const render = widget.render.bind(widget);
+    // Pi draws the band, puts its lines on the screen, and then runs the microtasks. A measure paints nothing.
+    widget.render = (width) => {
+      const lines = held(() => render(width));
+      if (isMeasure) {
+        held(() => { for (const callback of later.splice(0)) callback(); });
+        return lines;
+      }
+      const hidden = Math.max(0, lines.length - moves.rows);
+      tui.painted = { rows: [...Array(5).fill("chat"), ...(fullscreen ? lines.slice(0, moves.rows) : lines), ...moves.below], top: 5 + hidden };
+      moves.now += moves.cost;
+      held(() => { for (const callback of later.splice(0)) callback(); });
+      return lines.map((line) => (isMoving ? line : line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, "●")));
+    };
+  }
   if (widget) above.children.push(widget, ...others.map((count) => ({ render: () => Array(count).fill("other") })));
   const stop = async (reason = "quit") => {
     const realClear = globalThis.clearInterval;
     globalThis.clearInterval = ((one: unknown) => cleared.push(one)) as never;
     try {
-      await emit("session_shutdown", { reason });
+      await held(() => emit("session_shutdown", { reason }));
     } finally {
       globalThis.clearInterval = realClear;
     }
   };
   return {
     folder, prompt, notes, tui, emit, cleared, stop, write, interval, cwd,
+    moves,
     hasWidget: () => widget !== undefined, hasInput: () => input !== undefined, hasReader: () => reader !== undefined,
     tree, transcript, editor, focused: () => focus,
     lines: () => widget?.render(columns) ?? [],
+    measure() {
+      isMeasure = true;
+      widget?.render(columns);
+      isMeasure = false;
+    },
     remove: (name: string) => rmSync(join(folder as string, name)),
     // The read of the band folder of the next second.
     tick: async () => reader?.(),
@@ -500,7 +562,7 @@ test("the band draws the lists below each other, each with its name; in regular 
 test("the name of each list is bold; a press on a name, on the frame or on a row with no plan goes on to Pi", async () => {
   const styled = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, columns: 57, theme: marked });
   assert.match(styled.lines()[0]!, /<b>Tasks<\/>/);
-  assert.match(styled.lines()[1]!, /<#ca80ff>● <\/>Draw the task list/);
+  assert.match(styled.lines()[1]!, /<#ca80ff>●<\/> Draw the task list/);
   assert.match(styled.lines()[4]!, /<b>Review notes<\/>/);
   const band = await start({ files: { "tasks.md": TASKS, "x-review.md": REVIEW }, fullscreen: true });
   for (const [x, y] of [[3, 0], [1, 0], [4, 1], [4, 4]] as const) assert.equal(band.mouse({ type: "press", button: "left", x, y }), undefined);
@@ -3505,8 +3567,8 @@ test("Q6 R5, R6, R7: the style of each cell of a row in progress, a done row and
   assert.deepEqual(drawn.map((line) => line.replaceAll(/<[^>]*>|│/g, "").trim().split(/ {2,}/)), [
     ["● Doing", "in-progress", "agent", "opus-5-5"], ["□ Open", "to-do", "agent", "openai-codex/gpt-6.3-astra"], ["□ Open too", "to-do", "agent", "jev-1.16"], ["● Doing too", "in-progress", "agent", "kimi"],
   ]);
-  for (const line of [drawn[0]!, drawn[3]!]) assert.match(line, /<#ca80ff>● <\/>Doing.*<#ca80ff>in-progress<\/> +agent +<#(d97757|3d97ff)>/);
-  for (const line of drawn.slice(1, 3)) assert.match(line, /<dim>□ <\/><dim>Open.*<dim>to-do<\/> +<dim>agent<\/> +<(#7ad67a|dim)>/);
+  for (const line of [drawn[0]!, drawn[3]!]) assert.match(line, /<#ca80ff>●<\/> Doing.*<#ca80ff>in-progress<\/> +agent +<#(d97757|3d97ff)>/);
+  for (const line of drawn.slice(1, 3)) assert.match(line, /<dim>□<\/> <dim>Open.*<dim>to-do<\/> +<dim>agent<\/> +<(#7ad67a|dim)>/);
   const plan = await windowed({ columns: 108, theme: marked });
   await plan.call("sidecar_show", { path: "/d/s.md", title: "Plan: S" });
   const lines = plan.lines();
@@ -3573,6 +3635,14 @@ test("Q6 R7: with the installed Pi, the model colors draw in a terminal with tru
       for (const [index, group] of groups.entries()) assert.ok(line.includes(`\x1b[${gemini[mode as keyof typeof gemini][index]}m${group}\x1b[`), `${mode} ${columns} ${group}: ${JSON.stringify(line)}`);
       assert.ok(visibleWidth(line) <= columns);
     }
+    // The block of the icon of a row that needs the person: a dark text on the yellow of the theme.
+    const flash = await start({ files: { "a.md": "# A\n- [!] Ask\n" }, columns: 60, theme, extension: withPi, isMoving: true });
+    flash.moves.now = 0;
+    const yellow = tuiPackage.backgroundAnsi(theme.colors.warning, mode);
+    const dark = tuiPackage.foregroundAnsi(tuiPackage.parseColor("#1a1a1a"), mode);
+    const icon = flash.lines()[1]!.split("▲")[0]!;
+    for (const code of [yellow, dark]) assert.ok(icon.includes(code), `${mode}: ${JSON.stringify(icon)}`);
+    assert.equal(visibleWidth(flash.lines()[1]!), 60);
     // The pane beside the chat, drawn by the layout of the installed Pi.
     const split = await start({ fullscreen: true, columns: 200, theme, extension: withPi, classes: tuiPackage });
     const paneFile = join(AGENT, "pane.md");
@@ -3717,7 +3787,7 @@ test("highlight: the mark, the name and the status of a row that needs the perso
   const yellow = (text: string) => `<warning><b>${text}</></>`;
   for (const columns of [200, 60, 30]) {
     const [doing, needs, ...others] = band.redraw(columns).slice(1, -1) as [string, string, ...string[]];
-    for (const text of ["▲ ", "Ask", ...(columns === 30 ? [] : ["needs-you"])]) assert.ok(needs.includes(yellow(text)), needs);
+    for (const text of ["▲", "Ask", ...(columns === 30 ? [] : ["needs-you"])]) assert.ok(needs.includes(yellow(text)), needs);
     for (const line of [doing, ...others]) assert.doesNotMatch(line, /<warning>|<b>/);
   }
 });
@@ -3927,8 +3997,8 @@ test("Q10 R4, R8: the plan table keeps the sequence of the plan and has the stat
 test("Q10 R5: a row on hold and its added agent lines are dim", async () => {
   const styled = await start({ files: { "a.md": "# A\n- [-] Later :: a-one, a-two (jev-1.16, Pi)\n" }, columns: 90, theme: marked });
   const [first, second] = styled.lines().slice(1, 3) as [string, string];
-  assert.match(first, /<dim>– <\/><dim>Later<\/> +<dim>on-hold<\/> +<dim>a-one<\/>/);
-  assert.match(second, /│ <\/><dim> +<\/> +<dim>a-two<\/>/);
+  assert.match(first, /<dim>–<\/> <dim>Later<\/> +<dim>on-hold<\/> +<dim>a-one<\/>/);
+  assert.match(second, /│ <\/> +<dim>a-two<\/>/);
 });
 
 // The redesign of the band and the pane: the band has the requests and the line "New to read", the pane and the full window
@@ -4795,3 +4865,335 @@ test("redesign fix 2 of the third review: a link to a version and a row of + rea
   const three = listed.kept()?.tabs.find((one) => (one as { path: string }).path === "/d/c.md") as { unread?: number };
   assert.notEqual(three.unread, undefined);
 });
+
+// The moving icons of the band.
+
+// The icon of the row `name` with its style.
+const iconOf = (band: Awaited<ReturnType<typeof start>>, name: string) => {
+  const line = band.lines().find((one) => one.includes(name)) ?? "";
+  return line.slice(line.indexOf("│ </>") + "│ </>".length, line.indexOf(name)).replace(/<warning><b>$/, "").trim();
+};
+
+test("Frames: the icon of a row in progress has the frames of quiet mode in Pi, a new one each 80 ms, in purple, and each row is in step", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] One\n- [~] Two\n" }, columns: 60, theme: marked, isMoving: true });
+  const drawn: string[] = [];
+  for (let at = 0; at < 11; at++) {
+    band.moves.now = 8000 + 80 * at;
+    drawn.push(iconOf(band, "One"));
+    assert.equal(band.moves.wait?.ms, 80);
+    band.moves.now += 79;
+    assert.equal(iconOf(band, "One"), drawn.at(-1));
+    assert.equal(iconOf(band, "Two"), drawn.at(-1));
+    // The next draw comes with the next frame.
+    assert.equal(band.moves.wait?.ms, 1);
+  }
+  assert.deepEqual(drawn, [..."⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⠋"].map((text) => `<#ca80ff>${text}</>`));
+});
+
+test("Block: the icon of a row that needs the person is a dark ▲ on a yellow block and a yellow ▲, bold, each for 600 ms; with only such rows the band draws again each 600 ms", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [!] Ask\n- [ ] Open\n" }, columns: 60, theme: marked, isMoving: true });
+  const [block, yellow] = ["<bg warning><#1a1a1a><b>▲</></></>", "<warning><b>▲</></>"];
+  const drawn: [string, number | undefined][] = [];
+  for (const now of [0, 599, 600, 1000, 1199, 1200]) {
+    band.moves.now = now;
+    drawn.push([iconOf(band, "Ask"), band.moves.wait?.ms]);
+    // The name and the status do not flash.
+    const line = band.lines()[1]!;
+    for (const text of ["Ask", "needs-you"]) assert.ok(line.includes(`<warning><b>${text}</></>`), line);
+  }
+  assert.deepEqual(drawn, [[block, 600], [block, 1], [yellow, 600], [yellow, 200], [yellow, 1], [block, 600]]);
+});
+
+test("Same cells: each frame of the band has the same lines except the icons, also above a question, and a frame reads no file", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] One :: a-one\n- [!] Two :: a-two\n- [ ] Three\n" }, columns: 60, isMoving: true });
+  const linesAt = (now: number) => {
+    band.moves.now = now;
+    return band.lines();
+  };
+  const first = linesAt(0);
+  band.write("a.md", "# A\n- [x] One\n");
+  for (const isDialog of [false, true]) {
+    if (isDialog) band.dialog();
+    for (let now = 80; now < 1200; now += 80) {
+      const lines = linesAt(now);
+      assert.notEqual(lines[1], first[1]);
+      assert.deepEqual(lines.map((line) => line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/, "⠋")), first);
+      if (now % 800 === 720) now += 80;
+    }
+  }
+});
+
+test("Rest: a timer of the band runs only while an icon on the screen moves, and it draws one frame", async () => {
+  const files = { "a.md": "# A\n- [~] One\n- [ ] Two\n" };
+  const band = await start({ files, columns: 60, isMoving: true });
+  band.lines();
+  const { renders } = band.tui;
+  // A second draw ends the timer of the first draw: one timer runs.
+  const [before] = band.moves.waits;
+  band.lines();
+  band.lines();
+  assert.equal(band.moves.waits.length, 1);
+  assert.notEqual(band.moves.wait, before);
+  band.moves.wait?.callback();
+  assert.equal(band.tui.renders, renders + 1);
+  // No moving row.
+  band.write("a.md", "# A\n- [ ] One\n- [-] Two\n- [x] Three\n");
+  await band.tick();
+  band.lines();
+  assert.equal(band.moves.wait, undefined);
+  // Back, then a hidden band, then a shown band.
+  band.write("a.md", files["a.md"]);
+  await band.tick();
+  band.lines();
+  assert.equal(band.moves.wait?.ms, 40);
+  await band.command();
+  assert.deepEqual([band.lines(), band.moves.wait], [[], undefined]);
+  await band.command();
+  band.lines();
+  assert.equal(band.moves.wait?.ms, 40);
+  // The full window is open.
+  const closed = band.command("", "sidecar");
+  await settled();
+  assert.equal(band.window.isOpen(), true);
+  assert.deepEqual([band.lines(), band.moves.wait], [[], undefined]);
+  band.window.key("escape");
+  await closed;
+  band.lines();
+  assert.equal(band.moves.wait?.ms, 40);
+  // The end of the session ends the timer, and a late draw starts none.
+  await band.stop();
+  assert.equal(band.moves.wait, undefined);
+  band.lines();
+  assert.equal(band.moves.wait, undefined);
+});
+
+test("Rest: a moving row that is not in the visible part of the band runs no timer; the wheel brings it into view and starts the timer", async () => {
+  const band = await start({ files: { "a.md": inProgress([30]) }, rows: 14, columns: 60, fullscreen: true, isMoving: true });
+  assert.ok(!band.lines().some((line) => line.includes("Task 30")));
+  assert.equal(band.moves.wait, undefined);
+  for (let at = 0; at < 30; at++) {
+    band.wheel(3);
+    band.lines();
+  }
+  assert.ok(band.lines().some((line) => line.includes("Task 30")));
+  assert.equal(band.moves.wait?.ms, 40);
+});
+
+// The tasks of a band with two moving icons. In fullscreen mode, Pi cuts the end of the band, and in regular mode, the start of the
+// band goes above the screen: so the order changes.
+const cutTasks = (fullscreen: boolean, tasks: string[]) => ({ "a.md": `# A\n${(fullscreen ? tasks : tasks.toReversed()).map((task) => `- ${task}\n`).join("")}` });
+
+test("Rest: a moving icon that Pi cuts off for the prompt runs no timer, and it starts again when its row comes back; with a second icon, the time is the time of the icon on the screen", async () => {
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: cutTasks(fullscreen, ["[ ] One", "[!] Two", "[ ] Three", "[~] Four"]), columns: 60, theme: marked, fullscreen, isMoving: true });
+    band.moves.now = 8000;
+    for (const [rows, ms] of [[6, 80], [5, 80], [4, 400], [3, 400], [2, undefined], [0, undefined], [2, undefined], [3, 400], [5, 80]] as const) {
+      band.moves.rows = rows;
+      band.lines();
+      assert.deepEqual(band.moves.waits.map((wait) => wait.ms), ms === undefined ? [] : [ms], `${fullscreen} ${rows}`);
+    }
+  }
+});
+
+test("Rest: an icon off the screen stands still in each draw while an icon on the screen moves, and it follows the clock again when its row comes back", async () => {
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: cutTasks(fullscreen, ["[~] Shown", "[ ] Two", "[~] Hidden ำ\ttask"]), columns: 60, fullscreen, isMoving: true });
+    const signs = () => ["Shown", "Hidden"].map((name) => band.lines().find((line) => line.includes(name))?.[2]);
+    band.moves.now = 8000;
+    assert.deepEqual(signs(), ["⠋", "⠋"]);
+    band.moves.rows = 3;
+    for (const shown of "⠙⠹⠸") {
+      band.moves.now += 80;
+      assert.deepEqual(signs(), [shown, "⠙"]);
+      assert.equal(band.moves.wait?.ms, 80);
+    }
+    // The first paint with the row has its old frame, and the next draw comes at once.
+    band.moves.rows = 5;
+    band.lines();
+    assert.equal(band.moves.wait?.ms, 0);
+    assert.deepEqual(signs(), ["⠸", "⠸"]);
+    assert.equal(band.moves.wait?.ms, 80);
+  }
+});
+
+test("Rest: a text in the prompt that looks like a row with a moving icon starts no timer, and a band with no moving icon does not read the screen", async () => {
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: cutTasks(fullscreen, ["[ ] One", "[~] Two"]), columns: 60, theme: marked, fullscreen, isMoving: true });
+    band.moves.rows = 2;
+    band.moves.below = band.lines().map((line) => line.replace(/<[^<>]*>/g, ""));
+    band.lines();
+    assert.deepEqual(band.moves.waits, []);
+    band.moves.rows = 4;
+    band.lines();
+    assert.equal(band.moves.waits.length, 1);
+    band.write("a.md", "# A\n- [ ] One\n- [x] Two\n");
+    await band.tick();
+    const { reads } = band.moves;
+    band.lines();
+    assert.deepEqual([band.moves.waits, band.moves.reads], [[], reads]);
+  }
+});
+
+test("Rest: a draw that Pi does not paint keeps the timer for the frame on the screen", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [~] One\n" }, columns: 60, isMoving: true });
+  band.moves.now = 8000;
+  band.lines();
+  band.moves.now += 90;
+  band.measure();
+  assert.deepEqual(band.moves.waits.map((wait) => wait.ms), [0]);
+});
+
+test("Block: a draw that starts before the end of a frame and ends after it asks for the next frame at once", async () => {
+  const band = await start({ files: { "a.md": "# A\n- [!] Ask\n" }, columns: 60, theme: marked, isMoving: true });
+  Object.assign(band.moves, { now: 599, cost: 2 });
+  const block = iconOf(band, "Ask");
+  assert.equal(band.moves.wait?.ms, 0);
+  assert.notEqual(iconOf(band, "Ask"), block);
+  assert.equal(band.moves.wait?.ms, 597);
+});
+
+test("Press: a press on the moving icon of a row opens the plan of that row, also after a new frame between the press and the release", async () => {
+  piFiles = { "/d/a.md": "# Plan A", "/d/b.md": "# Plan B", "/d/c.md": "# Plan C" };
+  const row = (name: string, mark: string) => `- [${mark}] Request ${name}\n    plan: /d/${name.toLowerCase()}.md\n`;
+  for (const [name, sign] of [["A", /⠋|⠙/], ["B", /▲/]] as const) {
+    const band = await start({ files: { "0.md": `# Dispatch\n${row("C", " ")}${row("A", "~")}${row("B", "!")}` }, fullscreen: true, columns: 120, isMoving: true });
+    band.moves.now = 8000;
+    const before = band.lines();
+    const y = before.findIndex((line) => line.includes(`Request ${name}`));
+    const x = before[y]!.search(sign);
+    assert.equal(x, 2);
+    assert.deepEqual(band.mouse({ type: "press", button: "left", x, y }), { handled: true, render: false });
+    band.moves.now += 80;
+    assert.notDeepEqual(band.lines(), before);
+    assert.deepEqual(band.mouse({ type: "click", button: "left", x, y }), { handled: true, render: true });
+    await settled();
+    assert.equal(band.kept()?.shown, `/d/${name.toLowerCase()}.md`);
+  }
+});
+
+// The band on the screens of the installed Pi, with the styles as codes of a terminal: 200 rows of transcript, the prompt with
+// `draft`, and a footer of 2 rows. The timers and the time are real.
+const coded = {
+  ...plain,
+  fg: (color: string, text: string) => `\x1b[3${named(color).length % 8}m${text}\x1b[39m`,
+  bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
+  style: (text: string) => `\x1b[38;2;1;2;3m${text}\x1b[39m`,
+};
+
+async function onScreen(fullscreen: boolean, tasks: string[], rows: number, draft: string[]) {
+  const real = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
+      const source = modules.get(specifier);
+      if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+      return next(specifier, context);
+    },
+  });
+  const { default: withPi } = await import("../pi/sidecar/index.ts?installed-rest");
+  real.deregister();
+  const tuiPackage = await import(pathToFileURL(installed as string).href);
+  const { createChatViewport } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "chat-viewport.js")).href);
+  const band = await start({ files: cutTasks(fullscreen, tasks), columns: 80, rows, theme: coded, fullscreen, extension: withPi, isMoving: true });
+  band.moves.isHeld = false;
+  const sizes = { columns: 80, rows };
+  const part = (lines: () => string[]) => ({ render: lines, invalidate() {} });
+  const parts = {
+    document: part(() => Array(200).fill("transcript")), pendingMessages: part(() => []), status: part(() => []), widgetsAbove: part(() => ["", ...band.lines()]),
+    editor: part(() => ["─", ...draft, "─"]), widgetsBelow: part(() => []), footer: part(() => ["footer", "footer"]),
+  };
+  let written = "";
+  let type = (_input: string) => {};
+  const methods: Record<string, unknown> = { write: (text: string) => { written += text; }, start: (onInput: typeof type) => { type = onInput; } };
+  const terminal = new Proxy(sizes, { get: (target, name) => (name in target ? target[name as "rows"] : (methods[String(name)] ?? (() => {}))) });
+  const screen = new tuiPackage[fullscreen ? "TuiAltScreen" : "TuiMainScreen"](terminal, false, AGENT);
+  if (fullscreen) screen.setLayoutRoot(createChatViewport(parts).root);
+  else for (const one of Object.values(parts)) screen.addChild(one);
+  Object.assign(band.tui, {
+    terminal: sizes,
+    getScreenLines: () => screen.getScreenLines(),
+    captureRenderState: () => screen.captureRenderState(),
+    requestRender() { this.renders++; screen.requestRender(); },
+  });
+  // What Pi writes in `ms` milliseconds: the clears of the scrollback and the rows of the transcript, the frames that the band asks
+  // for, and whether the text of `name` is there.
+  const look = async (ms: number, work: () => void = () => {}) => {
+    written = "";
+    const before = band.tui.renders;
+    work();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return { clears: written.split("\x1b[3J").length - 1, transcript: written.split("transcript").length - 1, frames: band.tui.renders - before, isWritten: (name: string) => written.includes(name) };
+  };
+  screen.start();
+  await look(50, () => screen.renderNow());
+  return {
+    screen, sizes, look,
+    type: (input: string) => type(input),
+    async stop() {
+      await band.stop();
+      screen.stop();
+    },
+  };
+}
+
+// A draft of 5 rows leaves 3 rows of 12 for the band. In fullscreen mode, a row of the draft with each frame of the icon is in the
+// place of the hidden row of the band. Pi paints the tab and the Thai letter of a task in its own form.
+for (const fullscreen of [true, false]) {
+  const mode = fullscreen ? "fullscreen" : "regular";
+  test(`Rest: with the ${mode} screen of the installed Pi, an icon off the screen writes nothing, clears no scrollback and writes no transcript again, with a visible icon, with pasted text and while a person types`, { skip: installed ? false : "no installed Pi" }, async () => {
+    const scenes = { both: ["[~] Shown ำ\ttask", "[ ] Two", "[ ] Three", "[~] Hidden"], hidden: ["[ ] One", "[ ] Two", "[ ] Three", "[~] Hidden"] };
+    for (const [scene, tasks] of Object.entries(scenes)) {
+      const draft = [...Array(4).fill("│ ⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ Pasted task │"), "draft"];
+      const { screen, sizes, look, stop } = await onScreen(fullscreen, tasks, 12, draft);
+      try {
+        const still = await look(500);
+        assert.deepEqual([still.clears, still.transcript, still.isWritten("Hidden")], [0, 0, false], scene);
+        assert.deepEqual([still.frames > 2, still.isWritten("Shown")], scene === "both" ? [true, true] : [false, false], scene);
+        if (scene === "hidden") assert.equal(still.frames, 0);
+        for (const letter of "abcde") {
+          const typed = await look(85, () => {
+            draft[4] += letter;
+            screen.requestRender();
+          });
+          assert.deepEqual([typed.clears, typed.transcript, typed.isWritten(draft[4]!)], [0, 0, true], scene);
+        }
+        // With more rows the line comes back, and its icon moves.
+        await look(150, () => {
+          sizes.rows = 20;
+          screen.requestRender();
+        });
+        const back = await look(500);
+        assert.deepEqual([back.clears, back.transcript, back.frames > 2, back.isWritten("Hidden")], [0, 0, true, true], scene);
+      } finally {
+        await stop();
+      }
+    }
+  });
+}
+
+// The band has the rows 13 to 18 of 24, and its title is the first of them. The selections are [first column, row, last column, row].
+for (const [name, fullscreen, selection] of [
+  ["a dialog over a part of the title, fullscreen", true, undefined],
+  ["a dialog over a part of the title, regular", false, undefined],
+  ["a selection over the title", true, [5, 14, 12, 14]],
+  ["a selection over the name of the moving row", true, [5, 15, 10, 15]],
+  ["a selection from before the icon of the moving row", true, [2, 15, 10, 15]],
+  ["a selection over the whole band", true, [1, 14, 80, 19]],
+] as const) {
+  test(`Rest: with the screen of the installed Pi, a moving icon that shows goes on under ${name}`, { skip: installed ? false : "no installed Pi" }, async () => {
+    const { screen, look, type, stop } = await onScreen(fullscreen, ["[~] Moving", "[ ] Two", "[ ] Three", "[ ] Four"], 24, [""]);
+    try {
+      const change = await look(150, () => {
+        if (selection) {
+          const [x, y, toX, toY] = selection;
+          type(`\x1b[<0;${x};${y}M`);
+          type(`\x1b[<32;${toX};${toY}M`);
+        } else screen.showOverlay({ render: () => Array(4).fill("dialog".padEnd(20)), invalidate() {} }, { width: 20, anchor: "center" });
+      });
+      assert.ok(change.isWritten(selection ? "\x1b[7m" : "dialog"));
+      const { frames, clears, isWritten } = await look(500);
+      assert.deepEqual([frames > 2, clears, isWritten("Moving")], [true, 0, true]);
+    } finally {
+      await stop();
+    }
+  });
+}
