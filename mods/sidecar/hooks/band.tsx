@@ -183,23 +183,24 @@ export async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>
   }
   const lineOf = ({ cells, press }: BandLine) => {
     const rowOf = (children: RenderChildren) => (press ? buttonOf(`plan ${press.path}`, () => docs.open(press), children) : <Text key="row">{children}</Text>)
+    if (!Client) return rowOf(textsOf(parts, cells))
     const at = cells.findIndex(cell => cell.motion !== undefined)
     const icon = cells[at]
     const moving = icon && framesOf(icon, 'claude')
-    if (!Client || !moving) return rowOf(textsOf(parts, cells))
+    const left = cells.slice(0, Math.max(0, at)).reduce((sum, cell) => sum + cell.text.length, 0)
     // The key has the motion: a changed mark starts a new icon.
-    const left = cells.slice(0, at).reduce((sum, cell) => sum + cell.text.length, 0)
-    const client = (
+    const client = moving && (
       <Box key="icon" paddingLeft={left}>
         <Client key={keyOf(`icon ${icon.motion} ${press?.path ?? ''}`)} module="./icon.tsx" props={{ ...moving, still: stillOf(icon) }} width={1} height={1} />
       </Box>
     )
     const rest = textsOf(parts, cells.slice(at + 1))
     if (!press || docs.isBare) return [client, rowOf(rest)]
+    // Each button of a row holds a Box: under the pointer, the terminal then draws a bar before the row and no reverse video. The
+    // terminal keeps one column for the bar: that column is the blank cell after the border.
     // A Button refuses a Client inside it, and a post of a Client is no press of the person: it cannot open the full window. So
-    // the button of the whole row is over the icon, with a gap that shows it. The terminal keeps one column before a button that
-    // holds a Box: that column is the blank cell after the border.
-    const card = <Box key="card"><Box key="gap" width={left + 1} height={1} /><Text key="rest">{rest}</Text></Box>
+    // the button of the whole row is over the icon, with a gap that shows it.
+    const card = <Box key="card">{moving && <Box key="gap" width={left + 1} height={1} />}<Text key="rest">{rest}</Text></Box>
     return [client, <Box key="press" position="absolute" top={0} left={e.surface === 'terminal' ? -1 : 0}>{rowOf([card])}</Box>]
   }
   const controlOf = (label: string) => buttonOf('completed', () => toggleCompleted($, docs), [<Text key="label" dimColor>{label}</Text>])

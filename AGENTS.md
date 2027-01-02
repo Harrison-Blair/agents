@@ -192,14 +192,20 @@ A done row with no open row below it shows only after a press on "Show completed
 Each row of the band is one line at each width. `bandLinesOf` cuts the name and leaves out the model, then the status, then the agent.
 A row has the arrow only while a press on it opens its plan.
 The icon of a row in progress moves. The icon of a row that needs the person flashes. Each other icon of the band stands still.
-`list.ts` contains the frames of these icons and their times (`framesOf`). The clock alone gives the frame, so all icons are in step.
+`list.ts` contains the frames of these icons and their times (`framesOf`). The clock alone gives the frame.
+The timer of an icon ends at the next frame of the clock, so all icons are in step.
 `WORK_ICON` of `list.ts` is a copy of `SPINNER` of `mods/quiet/hooks/rules.ts`, because Claude Code installs the two mods apart.
 Change the two together. `tests/test_sidecar_rules.ts` compares them.
 The box above a question dialog and the plan table draw no moving icon.
 In Claude Code, `band.tsx` draws each moving icon as a `Client` with the module `icon.tsx`, below the button of the row.
 A `Button` refuses a `Client` inside it. So the button has a gap that shows the icon, and it takes each press on the icon.
+With reduced motion, `icon.tsx` runs no timer.
+Each row that a press opens has the same form of button: a `Button` that holds a `Box`.
+Under the pointer and with the keyboard focus, the terminal draws a bar before such a button. It draws no reverse video.
+"Show completed" and "New to read" are buttons with no `Box`, so they turn to reverse video.
 Do not open a document from a post of a `Client` in the band. Claude Code does not count a post as a press, and then refuses the full window.
 In Pi, each draw of the band starts one timer for the next frame. A draw with no moving icon on the screen starts no timer.
+Pi can hide a part of the band behind a long prompt. So `pi/sidecar/index.ts` reads the rows of the screen after each draw.
 `list.ts` also contains the color of each model family (`FAMILIES`). Do not write these colors in a different module.
 It also contains these layouts, as cells with style names: the band (`bandLinesOf`), the line "New to read", the tab row, and the plan table.
 It also contains the decisions of the band: the hide and the answer of /band.

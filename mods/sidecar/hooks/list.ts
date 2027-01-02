@@ -377,7 +377,7 @@ export type TableLine = { indent: string; mark: Cell; task: Cell; columns: [stat
 
 // The motions of the icons of the band: a row in progress has the working icon of the harness, and the icon of a row that waits
 // for the person flashes.
-export type Motion = 'work' | 'flash'
+type Motion = 'work' | 'flash'
 const MOTIONS: Partial<Record<Mark, Motion>> = { doing: 'work', needs: 'flash' }
 
 // The working icon of each harness: its frames, the time of one frame, and the icon that stands still. It is a copy of `SPINNER`
@@ -393,7 +393,7 @@ const FLASH_MS = 600
 const ON_BLOCK: Hex = '#1a1a1a'
 
 // The frames of a moving icon, and the time of one frame in milliseconds.
-export type Frames = { frames: Cell[]; ms: number }
+type Frames = { frames: Cell[]; ms: number }
 
 // The frames of the cell of an icon, or undefined for a cell that does not move.
 export function framesOf({ text, style, motion }: Cell, harness: keyof typeof WORK_ICON): Frames | undefined {

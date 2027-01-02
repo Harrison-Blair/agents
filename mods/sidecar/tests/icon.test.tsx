@@ -37,30 +37,51 @@ function atClock(work: () => void) {
   }
 }
 function surfaceOf(props: unknown, isMotionReduced = false) {
-  const timers: { ms: number; tick: () => void }[] = []
-  const seen = { changes: 0, timers }
+  const timers: { at: number; ms: number; tick: () => void }[] = []
+  let shown: unknown
+  let changes = 0
+  let isChanged = false
   const surface = {
-    state: undefined as number | undefined,
+    state: undefined as { stop?: () => void } | undefined,
     isMotionReduced,
     elements: { Box: 'Box', Text: 'Text' },
-    setState(next: number) {
+    setState(next: { stop?: () => void }) {
       surface.state = next
-      seen.changes += 1
+      changes += 1
+      isChanged = true
     },
-    every: (ms: number, tick: () => void) => void timers.push({ ms, tick }),
+    every(ms: number, tick: () => void) {
+      const timer = { at: now + ms, ms, tick }
+      timers.push(timer)
+      return () => {
+        if (timers.includes(timer)) timers.splice(timers.indexOf(timer), 1)
+      }
+    },
   }
   const draw = () => {
+    isChanged = false
     const { type, props: style, children = [] } = Icon(props as never, surface as never) as unknown as { type: string; props?: object; children?: string[] }
-    return { type, text: children.join(''), style }
+    shown = { type, text: children.join(''), style }
   }
-  // The time goes on by `ms`, and each timer runs.
-  const wait = (ms: number) => {
-    for (let at = 0; at < ms; at += 1) {
-      now += 1
-      for (const timer of timers) if (now % timer.ms === 0) timer.tick()
+  // Each timer that is due runs, and a changed state draws again.
+  const tick = () => {
+    for (const timer of [...timers]) {
+      if (now < timer.at) continue
+      timer.at += timer.ms
+      timer.tick()
     }
+    if (isChanged) draw()
   }
-  return { ...seen, surface, draw, wait, changes: () => seen.changes }
+  draw()
+  return { surface, timers, draw, tick, shown: () => shown, changes: () => changes }
+}
+// The time goes on by `ms`, one millisecond after the other. `look` runs after each.
+function wait(ms: number, icons: ReturnType<typeof surfaceOf>[], look = () => {}) {
+  for (let at = 0; at < ms; at += 1) {
+    now += 1
+    for (const icon of icons) icon.tick()
+    look()
+  }
 }
 
 test('Frames: the icon of a row in progress has a new frame of quiet mode each 120 ms, in purple', () => atClock(() => {
@@ -68,13 +89,13 @@ test('Frames: the icon of a row in progress has a new frame of quiet mode each 1
   const icon = surfaceOf(propsOf('~'))
   const drawn: unknown[] = []
   for (let at = 0; at < 9; at += 1) {
-    drawn.push(icon.draw())
-    icon.wait(119)
-    expect(icon.draw()).toEqual(drawn.at(-1))
-    icon.wait(1)
+    drawn.push(icon.shown())
+    wait(119, [icon])
+    expect(icon.shown()).toEqual(drawn.at(-1))
+    wait(1, [icon])
   }
   expect(drawn).toEqual(['·', '✢', '✶', '✻', '✽', '✻', '✶', '✢', '·'].map(text => ({ type: 'Text', text, style: PURPLE })))
-  // The draws start one timer, and ask for one draw for each frame.
+  // One timer runs, and it asks for one draw for each frame.
   expect([icon.timers.length, icon.changes()]).toEqual([1, 10])
 }))
 
@@ -83,38 +104,54 @@ test('Block: the icon of a row that needs the person is a yellow ▲ and a dark 
   const icon = surfaceOf(propsOf('!'))
   const drawn: unknown[] = []
   for (let at = 0; at < 4; at += 1) {
-    drawn.push(icon.draw())
-    icon.wait(599)
-    expect(icon.draw()).toEqual(drawn.at(-1))
-    icon.wait(1)
+    drawn.push(icon.shown())
+    wait(599, [icon])
+    expect(icon.shown()).toEqual(drawn.at(-1))
+    wait(1, [icon])
   }
   expect(drawn).toEqual([BLOCK, YELLOW, BLOCK, YELLOW].map(style => ({ type: 'Text', text: '▲', style })))
-  expect(icon.changes()).toBe(5)
+  expect([icon.timers.length, icon.changes()]).toEqual([1, 5])
 }))
 
-test('Frames: an icon that comes later is in step with the others', () => atClock(() => {
-  now = 0
-  const first = surfaceOf(propsOf('~'))
-  first.draw()
-  first.wait(290)
-  const second = surfaceOf(propsOf('~'))
-  second.draw()
-  for (let at = 0; at < 20; at += 1) {
-    now += 40 - (now % 40)
-    for (const { timers } of [first, second]) for (const timer of timers) timer.tick()
-    expect(second.draw()).toEqual(first.draw())
+test('Frames: icons that came at different times have their own timers, and change at the same millisecond', () => atClock(() => {
+  for (const mark of ['~', '!']) {
+    now = 1000
+    const icons = [surfaceOf(propsOf(mark))]
+    for (const later of [20, 133, 290]) {
+      wait(later, icons)
+      icons.push(surfaceOf(propsOf(mark)))
+    }
+    const seen = new Set<string>()
+    wait(1300, icons, () => {
+      for (const icon of icons) expect(icon.shown()).toEqual(icons[0]?.shown())
+      seen.add(JSON.stringify(icons[0]?.shown()))
+    })
+    expect(seen.size).toBe(mark === '~' ? 5 : 2)
   }
 }))
 
-test('Less motion: with reduced motion each icon is one still icon, ✻ or ▲, and asks for no draw', () => atClock(() => {
+test('Less motion: with reduced motion each icon is one still icon, ✻ or ▲, and no timer runs; the motion starts again when the setting goes off', () => atClock(() => {
   for (const [mark, text, style] of [['~', '✻', PURPLE], ['!', '▲', YELLOW]] as const) {
     now = 0
     const icon = surfaceOf(propsOf(mark), true)
-    for (let at = 0; at < 12; at += 1) {
-      expect(icon.draw()).toEqual({ type: 'Text', text, style })
-      icon.wait(120)
+    const isStill = () => expect([icon.shown(), icon.timers.length]).toEqual([{ type: 'Text', text, style }, 0])
+    isStill()
+    wait(1300, [icon], isStill)
+    expect(icon.changes()).toBe(0)
+    // Claude Code draws the icon again when the setting changes.
+    for (const isReduced of [false, true, false]) {
+      icon.surface.isMotionReduced = isReduced
+      icon.draw()
+      wait(1, [icon])
+      const seen = new Set<string>()
+      const before = icon.changes()
+      wait(1300, [icon], () => {
+        seen.add(JSON.stringify(icon.shown()))
+        if (isReduced) isStill()
+      })
+      if (!isReduced) expect([seen.size, icon.timers.length]).toEqual([mark === '~' ? 5 : 2, 1])
+      else expect(icon.changes()).toBe(before)
     }
-    expect(icon.changes()).toBe(1)
   }
 }))
 
@@ -122,12 +159,13 @@ test('Less motion: with reduced motion each icon is one still icon, ✻ or ▲, 
 test('with no props or with the props of a different version, the module draws an empty box and starts no timer', () => {
   for (const props of [undefined, null, {}, { glyph: '●' }, { frames: 8, ms: 120 }]) {
     const icon = surfaceOf(props)
-    expect([icon.draw().type, icon.draw().text, icon.timers.length]).toEqual(['Box', '', 0])
+    expect([icon.shown(), icon.timers.length]).toEqual([{ type: 'Box', text: '', style: undefined }, 0])
   }
 })
 
-function engine(on: On, files: Record<string, string>) {
-  const seen = standIn(on, files, { scratchpad: DIR })
+// `isPlaced` is whether Claude Code places an open of the pane.
+function engine(on: On, files: Record<string, string>, isPlaced = true) {
+  const seen = standIn(on, files, { scratchpad: DIR, isPlaced })
   on('fs.read', (_, e) => {
     const text = seen.files[normal(e.path)]
     return typeof text === 'string' ? { value: text } : { deny: `ENOENT: ${e.path}` }
@@ -152,31 +190,41 @@ const row = (mark: string, name: string, plan = name) => `- [${mark}] ${name}\n 
 const PLANS = { '/plans/A.md': '# Plan A', '/plans/B.md': '# Plan B' }
 
 type Node = { type: string; props?: Record<string, unknown>; children?: unknown[] }
-// Each row with a moving icon: the row Box whose children are the Box of the icon and the Box with the button of the row.
-function rowsOf(node: unknown): Node[][] {
-  const { children = [] } = (node ?? {}) as Node
-  const nodes = children.flat().filter(one => typeof one === 'object' && one !== null) as Node[]
-  const isIcon = nodes.some(one => (one.children as Node[] | undefined)?.some(child => child?.type === 'Client'))
-  return isIcon ? [nodes] : nodes.flatMap(rowsOf)
+// Each button of the tree with the element that holds it.
+function buttonsOf(node: unknown): { button: Node; holder: Node }[] {
+  const holder = (node ?? {}) as Node
+  const nodes = (holder.children ?? []).flat().filter(one => typeof one === 'object' && one !== null) as Node[]
+  return nodes.flatMap(one => (one.type === 'Button' ? [{ button: one, holder }] : buttonsOf(one)))
 }
 
-// The live check showed the rules of the terminal: a press goes to the element that is drawn last, an empty Box shows what is below
-// it, and a button that holds a Box starts one column later.
+// The live check showed the rules of the terminal: under the pointer, a button that holds a Box gets a bar before it, and each other
+// button turns to reverse video. A press goes to the element that is drawn last, an empty Box shows what is below it, and a button
+// that holds a Box starts one column later.
 for (const [surface, left] of [['terminal', -1], ['desktop', 0]] as const) {
-  test(`Press: on the ${surface}, the button of a row is over its moving icon, with a gap of the indent and the icon`, async ($, on) => {
-    engine(on, { [`${BAND}/l.md`]: '# L\nplan: /plans/P.md\n', '/plans/P.md': '## Tasks\n- [~] One\n  - [!] Two\n' })
+  test(`Bar: on the ${surface}, each row that a press opens has the button with the bar, with a gap only for a moving icon; "Show completed" and "New to read" do not`, async ($, on) => {
+    const list = `# L\n- [~] A :: a-one, a-two\n    plan: /plans/A.md\n  - [!] Below\n      plan: /plans/A.md\n${row(' ', 'B')}- [ ] None\n- [~] Moves\n`
+    engine(on, { [`${BAND}/l.md`]: list, ...PLANS }, false)
     await $.session.start(START)
+    await $.tool.run({ tool: 'mcp__sidecar__show', tool_use_id: 'call', path: '/plans/B.md', title: 'B' } as never)
     const ui = await $.ui.mount(band(surface))
-    const rows = rowsOf(await ui.drawn())
-    expect(rows.length).toBe(2)
-    for (const [at, [icon, press, ...others]] of rows.entries()) {
-      const indent = at * 2
-      expect([icon?.props?.paddingLeft, others]).toEqual([indent, []])
-      expect(press?.props).toMatchObject({ position: 'absolute', top: 0, left })
-      const button = press?.children?.[0] as Node
-      const gap = (button.children?.[0] as Node).children?.[0] as Node
-      expect([button.type, gap.type, gap.props?.width, gap.props?.height, gap.children ?? []]).toEqual(['Button', 'Box', indent + 1, 1, []])
+    const buttons = buttonsOf(await ui.drawn())
+    const controls = buttons.filter(({ button }) => !String(button.props?.key).startsWith('plan '))
+    expect(controls.map(({ button }) => button.props?.key)).toEqual(['completed', 'new to read'])
+    for (const { button, holder } of controls) {
+      expect((button.children as Node[]).filter(child => child.type === 'Box')).toEqual([])
+      expect(holder.props?.position).toBe(undefined)
     }
+    const rows = buttons.filter(one => !controls.includes(one))
+    const gaps = rows.map(({ button, holder }) => {
+      expect(holder.props).toMatchObject({ position: 'absolute', top: 0, left })
+      const [card, ...others] = button.children as Node[]
+      expect([card?.type, others]).toEqual(['Box', []])
+      const parts = ((card?.children ?? []) as Node[]).filter(one => typeof one === 'object' && one !== null)
+      expect(parts.at(-1)?.type).toBe('Text')
+      return parts.slice(0, -1).map(gap => [gap.type, gap.props?.width, gap.props?.height, gap.children ?? []])
+    })
+    // The row A, its second agent, the row below it, and the row B. The rows with no plan have no button.
+    expect(gaps).toEqual([[['Box', 1, 1, []]], [], [['Box', 3, 1, []]], []])
     await ui.unmount()
   })
 }
@@ -230,7 +278,7 @@ test('a changed mark changes the motion of the icon at the next read, and a row 
   await ui.unmount()
 })
 
-test('the desktop app has the moving icons; in VS Code and the mobile app each icon stands still in the button of its row, and a press opens the plan', async ($, on) => {
+test('the desktop app has the moving icons; in VS Code and the mobile app each icon stands still in the button of its row, in plain text, and a press opens the plan', async ($, on) => {
   const { clock } = engine(on, { [`${BAND}/l.md`]: `# L\n${row('~', 'A')}${row('!', 'B')}`, ...PLANS })
   await $.session.start(START)
   const desktop = await $.ui.mount(band('desktop'))
@@ -241,6 +289,7 @@ test('the desktop app has the moving icons; in VS Code and the mobile app each i
     expect(await iconsOf(ui)).toEqual([])
     const texts = (await (ui as unknown as Drawn).findAll({ type: 'Button' })).map(one => one.text.trim().split(/ {2,}/)[0])
     expect(texts.slice(1)).toEqual(['● A', '▲ B'])
+    for (const { button } of buttonsOf(await ui.drawn())) expect((button.children as Node[]).filter(child => child.type === 'Box')).toEqual([])
     const pressed = ui.press({ key: 'plan /plans/A.md' })
     await clock.advance(200)
     await pressed
