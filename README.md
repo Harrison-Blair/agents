@@ -91,10 +91,10 @@ In Pi, quiet mode does not hide images. Pi draws the images of a tool result, su
 
 ## Plan and delegate
 
-Start `interrogate` with your goal, your limits, a rough shape of the design, and one real use: who uses it, when, how often, and what comes out. If only the real use is missing, it is the first question. The agent tells you what it assumed, names a weakness in your sketch if it finds one, and asks its questions. If you have no idea yet, you get several ways to see the problem.
+Start `interrogate` with your goal, your limits, a rough shape of the design, and one real use: who uses it, when, how often, and what comes out. If only the real use is missing, it is the first question. A small change needs no real use. The agent tells you what it assumed, names a weakness in your sketch if it finds one, and asks its questions. If you have no idea yet, you get several ways to see the problem.
 You decide about technology, structure, stored data, tools, defaults, and each thing that moves or disappears. The agent does not ask about what your request, an earlier answer, or the project already settles.
 Choices that are cheap to undo and have low risk come in one list for each round, except technology, structure, and stored data. Each line has the pick of the agent and the other way: you accept all, or you give the numbers of the lines to change.
-A thing that the change removes, hides, or makes worse is never in that list. These losses come in a question of their own: you drop all, keep all, or answer for each line.
+A thing that the change removes, hides, or makes worse is never in that list. These losses come in a question of their own: you drop all, keep all, or answer for each line. When you compare options, each option names what you lose with it.
 In each round, what you get and see comes before the technology and the structure. Only a choice that decides if your goal is possible comes earlier.
 Each other question about the design or the behavior shows its risk. When a technology, structure, or stored-data choice is costly to undo, you first compare the options and say what matters to you. The recommendation comes after that, with the strongest case against it.
 You can stop with findings or advice.

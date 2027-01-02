@@ -101,7 +101,7 @@ Show one list of [small choices](../interrogate/SKILL.md#the-list-of-small-choic
 Ask the [delivery question](references/owner.md#delivery) of the owner once, before the plan approval. It gets no card. A recommendation gives no permission.
 Only an explicit approval of USER in this conversation permits a build. It covers only the steps and places that the plan names. An approval of one plan permits nothing for a different plan.
 
-Before you ask USER to approve a plan, read its current file and show the full plan. Repeat these steps for each revised plan. The plan keeps its path. Name in the approval question each check that no independent agent did. Also give each line `Not proven` of the plan with its exact claim, and say that an approval accepts this risk.
+Before you ask USER to approve a plan, read its current file and show the full plan. Repeat these steps for each revised plan. The plan keeps its path. Name in the approval question each check that no independent agent did. Also give each line `Not proven` under `## Risks` of the plan with its exact claim, and say that an approval accepts this risk.
 
 - If a pane shows the current plan, name the plan in chat.
 - Otherwise, show the full plan in chat with its Markdown path. Keep the sequence of [the page](../interrogate/references/plan-page.md#the-page), with the tasks first. Include also its last part, `## For agents`, with the requirements, checks, exclusions and proposed end. An older plan can have a different form. Keep its sequence. Do not replace the plan with a link or a summary.

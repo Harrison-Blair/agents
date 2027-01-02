@@ -89,7 +89,7 @@ A small change needs no grid. Each other change needs one if it adds, moves or r
    - `keeps`: the change makes a second result possible, and the plan keeps the result of today. Example: the change adds a second place, so a control that removed a thing could now move it there.
    - `changes`: give today and after.
    - `unknown`: the plan does not settle the cell.
-4. Each `unknown` result that USER can see becomes a question with the choices “keep” and “change”. Settle the others from the project, unless they are [a choice of USER](../SKILL.md#choose-what-to-ask). Show each visible `keeps` result in a scene or under “Stays the same”.
+4. Each `unknown` result that USER can see becomes a question with the choices “keep” and “change”. Exception: a [loss](../SKILL.md#what-goes-away) follows the rules for losses. Settle the others from the project, unless they are [a choice of USER](../SKILL.md#choose-what-to-ask). Show each visible `keeps` result in a scene or under “Stays the same”.
 
 ## The answers file
 

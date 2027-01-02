@@ -125,7 +125,7 @@ Put all small choices of a round in one numbered list, also when there is only o
 
 ### What goes away
 
-A loss is a thing that USER has today and that the change removes, hides or makes worse. It never stands in the list of small choices, and **Accept all** of that list never answers it. Put all losses of a round in one question, `What goes away`, also when there is only one. Each line has one loss and what USER can still do after it:
+A loss is a thing that USER has today and that the change removes, hides or makes worse. It never stands in the list of small choices, and **Accept all** of that list never answers it. Put all losses of a round in one question, `What goes away`, also when there is only one. Each numbered line has one loss and what USER can still do after it:
 
 > **What goes away.** The delete button needs space in the row of a recipe.
 >
@@ -135,7 +135,8 @@ A loss is a thing that USER has today and that the change removes, hides or make
 > Drop all, keep all, or answer for each line, such as “1 keep, 2 drop”. If you keep all, each row needs a second line.
 
 - Offer **Drop all**, **Keep all** and **Choose for each line**. A line that the answer does not name stays open. Ask about it again.
-- If the change cannot work when USER keeps all lines, **Keep all** says what gives way, such as sideways scrolling, or that the change does not come. If the change cannot work with the lines that USER keeps, say so and ask which limit can give way.
+- If the change cannot work when USER keeps all lines, **Keep all** says what gives way, such as sideways scrolling. If nothing can give way, it says that the change does not come.
+- If the change cannot work with the lines that USER keeps, say so and ask which limit can give way.
 - An option of a full card names each loss that it brings. If the chosen option brings several losses that USER can decide one by one, ask `What goes away` about them in the next round. Otherwise the choice of the option settles them.
 - A loss that the request or an earlier answer settles needs no question.
 
@@ -145,7 +146,7 @@ A round has every open question that needs no answer from a different open quest
 Ask the questions of a round in this sequence, in chat and in the dialog:
 
 1. A missing [real use](#the-sketch-of-user).
-2. A choice that decides if the goal is possible.
+2. A choice that decides if the goal is possible. If the only way to the goal needs a permission, such as to send private data away, ask for that permission first. A comparison that depends on it waits for the answer.
 3. What USER gets, sees and loses. `What goes away` and the list of small choices belong here.
 4. The technology, the structure, the stored data and the tools.
 
