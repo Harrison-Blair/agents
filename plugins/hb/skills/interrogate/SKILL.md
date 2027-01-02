@@ -41,7 +41,9 @@ For a repository change, ask the [delivery question](../dispatch/references/owne
 
 ### The sketch of USER
 
-USER gives the goal, the limits and a rough shape first. If the request already has them, that is the sketch. Otherwise ask for the missing parts in chat, without the question tool, options or a design of your own. Rough words are fine.
+USER gives the goal, the limits, a rough shape and one real use first. One real use says who uses the result, when, how often and what comes out. When the number can change the design, it also says how many at a time. If nobody uses the change directly, it says which work becomes possible or easier.
+If the request already has these parts, that is the sketch. Otherwise ask for the missing parts in chat, without the question tool, options or a design of your own. Rough words are fine.
+If only the real use is missing, do not wait for it. Ask for it as the first question of the first round, by the [rules of a round](#ask-in-rounds). Ask for each part of it that the request does not give.
 
 - If USER has no idea yet, show several ways to see the problem. Then ask again.
 - Answer the sketch in the first round. Give what you assumed, your questions, and at least one real weakness or “I found none”.
@@ -74,6 +76,7 @@ The cost to undo the choice and its risk set the form. Take the first row that f
 | The sketch, a permission, the delivery question or the plan approval | No card and no risk bar |
 | Technology, structure or stored data, costly to undo | [Full card](references/decision-cards.md) in two steps |
 | Another choice that is costly to undo, such as a public default | [Full card](references/decision-cards.md) in one step |
+| A [loss](#what-goes-away) that is cheap to undo | One line in the question [What goes away](#what-goes-away) |
 | Technology, structure or stored data, cheap to undo | Short question: two or three lines, the options and one risk bar |
 | Another choice with medium or high risk | Short question |
 | Each other choice: cheap to undo, with low risk | One line in [the list of small choices](#the-list-of-small-choices) |
@@ -120,9 +123,32 @@ Put all small choices of a round in one numbered list, also when there is only o
 - A number is always a line, never an option. `2` takes the other way of line 2. `2: a sample recipe` takes the words of USER instead. A reply with a number, also in a note to “Change some”, accepts each line that it does not number.
 - “Change some” without a number, silence or a dismissed dialog accepts nothing. Ask for the numbers in chat only after “Change some” without a number.
 
+### What goes away
+
+A loss is a thing that USER has today and that the change removes, hides or makes worse. It never stands in the list of small choices, and **Accept all** of that list never answers it. Put all losses of a round in one question, `What goes away`, also when there is only one. Each line has one loss and what USER can still do after it:
+
+> **What goes away.** The delete button needs space in the row of a recipe.
+>
+> 1. **Cooking time:** it leaves the row. You still see it in the open recipe.
+> 2. **Hint “Drag to sort”:** it disappears. You can still drag a row.
+>
+> Drop all, keep all, or answer for each line, such as “1 keep, 2 drop”. If you keep all, each row needs a second line.
+
+- Offer **Drop all**, **Keep all** and **Choose for each line**. A line that the answer does not name stays open. Ask about it again.
+- If the change cannot work when USER keeps all lines, **Keep all** says what gives way, such as sideways scrolling, or that the change does not come. If the change cannot work with the lines that USER keeps, say so and ask which limit can give way.
+- An option of a full card names each loss that it brings. If the chosen option brings several losses that USER can decide one by one, ask `What goes away` about them in the next round. Otherwise the choice of the option settles them.
+- A loss that the request or an earlier answer settles needs no question.
+
 ## Ask in rounds
 
 A round has every open question that needs no answer from a different open question. Give each question a short name in plain English that no other question has, such as `Closed pane`. Do not number the questions.
+Ask the questions of a round in this sequence, in chat and in the dialog:
+
+1. A missing [real use](#the-sketch-of-user).
+2. A choice that decides if the goal is possible.
+3. What USER gets, sees and loses. `What goes away` and the list of small choices belong here.
+4. The technology, the structure, the stored data and the tools.
+
 Finish the fact checks of a round, also those of other agents, before you ask.
 With the questions of a round, show in full in chat each part of `## Behavior` of the plan page that USER did not see yet.
 
@@ -134,7 +160,7 @@ In Claude Code, read [the provider rules](references/claude-code.md) first. Safe
 - If the tool takes fewer questions than the round has, open the next dialog immediately after each answer. Keep the names.
 - Without a question tool, wait for an answer to the questions in chat. Do not repeat the list. Accept free text. Example: `Closed pane: 1, Small choices: 2`.
 - Use the same question, option labels, order and recommendation in chat and the dialog. In the dialog, do not repeat numbers or recommendation marks that the tool supplies.
-- Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane. For a card or a short question, include the risk. For the list of small choices, include each line.
+- Keep the dialog short. Include the situation and each effect so USER can answer without chat or the pane. For a card or a short question, include the risk. For the list of small choices and `What goes away`, include each line.
 - Respect the submission rules of the tool. Never require a partial submission. Do not assume that the tool sent any draft answers.
 
 ## Read the answers
@@ -142,9 +168,9 @@ In Claude Code, read [the provider rules](references/claude-code.md) first. Safe
 Read the whole reply and all notes before you act. Accept numbers, labels, free text and explicit acceptance of a recommendation. Record each clear answer, constraint, delegation or deferral.
 For a change, the agent that talks to USER first adds the words of USER to [the answers file](references/plan-page.md#the-answers-file).
 
-- **Question or objection.** Leave that choice open even with a selection. Answer fully in chat before another dialog. Explain what happens with a concrete example. A rephrased question gives no answer.
+- **Question or objection.** Leave that choice open even with a selection. Answer fully in chat before another dialog. Explain what happens with a concrete example. A rephrased question gives no answer. If USER did not understand the question, the owner also writes a note at once by [Unclear questions](references/missed-questions.md#unclear-questions).
 - **Delegation.** If USER says “you decide”, name the kind of choice and when the delegation ends, such as “small test tools, for this plan”. Ask about each choice of a different kind.
-- **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If the correction changes a choice that is costly to undo in a plan, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
+- **Correction.** Apply a clear correction first. Remove a rejected premise and every question or answer that depends on it. Keep unrelated answers. If USER corrected the premise of a question, the owner also writes a note at once by [Unclear questions](references/missed-questions.md#unclear-questions). If the correction changes a choice that is costly to undo in a plan, do the check [After a changed answer](references/plan-page.md#after-a-changed-answer).
 - **Conflict.** A clear note can change a selection. State the change before dependent work. Ask if an answer could fit two questions or if an approval conflicts with a note.
 - **Partial reply.** Keep only the answers USER gave. Silence, missing answers and dismissal give no consent.
 - **Decline or dismissal.** If USER declines or the tool says to stop, wait silently for USER. Otherwise, after dismissal or an empty reply, name the open choice once in chat. Wait for a chat reply. Reopen the dialog only if USER asks.
@@ -155,7 +181,8 @@ The interview ends when no question is open.
 
 ## Approval
 
-Finish the plan page. For a change that is not small, do the critic and then the answer check. Ask USER about each open choice that they find. In the approval question, name each check that [was not done](references/design-checks.md#missing-agents).
+Finish the plan page. For a change that is not small, do the critic and then the answer check. Ask USER about each open choice that they find. Before the approval question, settle each row under `## Assumptions` by the rules of [the plan page](references/plan-page.md#the-page), also in a small change.
+In the approval question, in chat and in the dialog, name each check that [was not done](references/design-checks.md#missing-agents). Also give each line `Not proven` of `## Risks` with its exact claim, and say that an approval accepts this risk.
 
 Show the plan before the approval question. State where the work would stop in chat and the dialog. Do not edit the page while the question is open. Offer these actions in this sequence:
 

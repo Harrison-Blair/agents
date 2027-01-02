@@ -59,6 +59,11 @@ Give the [risk map](decision-cards.md#the-risk-map) of the plan. Then give each 
 ### `## Assumptions`
 
 Write a numbered list. Give each assumption, its effect, its source and its state: open or settled. For a choice that an agent made for USER, also give the other way. Name joined rows. Say that the list can be incomplete and that USER can overrule each line.
+Before the approval question, each row is settled by USER, by a delegation, or by a file, a log or a test:
+
+- A file, a log or a test settles only a fact. A row that is [a choice of USER](../SKILL.md#choose-what-to-ask) gets its question, in the form that [the table](../SKILL.md#explain-in-chat) gives.
+- If a fact can be checked before the build, check it.
+- A fact that nobody can check before the build is no row. Write it under `## Risks` as `Not proven: <exact claim>`, with what was tried. A trial of a part of the claim does not remove this line.
 
 ### `## Changed after your approval`
 
@@ -92,7 +97,7 @@ A small change needs no grid. Each other change needs one if it adds, moves or r
 
 - Start with the request and the sketch. Add each reply before other agents act on it, also corrections, delegations and feedback.
 - For each answer, give the name of the question, the options that USER saw and the selection. Then quote each note and exception in full. Do not summarize or correct the words.
-- For the list of small choices, give each line with its pick, its other way and its result. “Accept all” alone says nothing later.
+- For the list of small choices, give each line with its pick, its other way and its result. “Accept all” alone says nothing later. For `What goes away`, give each line with its result: drop, keep or open.
 - Never change an older entry. A correction is a new entry below it.
 
 ```markdown
