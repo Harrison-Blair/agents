@@ -190,11 +190,19 @@ test("The box above a dialog counts the line of a second agent, also while no ro
   const review = "- [!] Review :: one, two (Opus 5.6, claude)\n";
   const { lists } = await read({ "a.md": `# Small tasks\n${rows}${review}`, "b.md": `# Alpha\n${rows}`, "c.md": `# Beta\n${review}` });
   const textsOf = (all: list.BandList[], room: number) => list.bandDialogOf(all, room).body.map((line) => textOf(line).trim().split(/ {2,}/)[0]);
-  const expected = ["□ Row 1", "□ Row 2", "□ Row 3", "□ Row 4", "↓ 2 more, 1 needs-you"];
-  for (const room of [36, 116]) {
+  // The agents need a room of 31 cells: 24 for the mark and the name, 5 for the agent, and 2 blank cells. With less room, the
+  // row has one line.
+  for (const [room, count] of [[30, 1], [31, 2], [36, 2], [116, 2]] as const) {
+    const expected = ["□ Row 1", "□ Row 2", "□ Row 3", "□ Row 4", `↓ ${count} more, 1 needs-you`];
     assert.deepEqual(textsOf(lists.slice(0, 1), room), expected);
     assert.deepEqual(textsOf(lists.slice(1), room), expected);
   }
+});
+
+test("The box above a dialog: a row that needs the person shows as the last line, and only the line of its second agent is hidden", async () => {
+  const { lists } = await read({ "a.md": "# Alpha\n- [ ] Row 1\n- [ ] Row 2\n- [ ] Row 3\n- [!] Review :: one, two (Opus 5.6, claude)\n" });
+  const texts = list.bandDialogOf(lists, 116).body.map((line) => textOf(line).trim());
+  assert.deepEqual(texts.map((text) => text.split(/ {2,}/)[0]), ["□ Row 1", "□ Row 2", "□ Row 3", "▲ Review", "↓ 1 more"]);
 });
 
 test("The box above a dialog reads each row as many times with short names as with names that fill the box", async () => {

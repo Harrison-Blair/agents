@@ -118,7 +118,7 @@ export const register: Register = on => {
   on('prompt.edit', async ($, e, next) => {
     await see($)
     const after = await next(e)
-    noteDraft($, e.text, after.text)
+    noteDraft($, after.text)
     return after
   }).catch((_, e, next) => next(e))
 

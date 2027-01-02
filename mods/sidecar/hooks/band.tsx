@@ -91,9 +91,16 @@ function isDraft(text: string) {
   return text.trim() !== ''
 }
 
-// An edit of the prompt from `before` to `after` that starts or ends a draft draws the box above a dialog again.
-export function noteDraft($: EngineInterface, before: string, after: string) {
-  if (isDraft(before) !== isDraft(after)) $.ui.invalidate('ui.render')
+// Whether the prompt had a draft at the last draw of the box above a dialog. It is undefined before the first such draw and
+// while a new draw is due.
+let drawnDraft: boolean | undefined
+
+// The prompt has the text `text` now. When a draft starts or ends, the box above a dialog draws again. With no dialog, a new
+// draw would only draw the whole band again. After a dialog closes, one such draw can follow.
+export function noteDraft($: EngineInterface, text: string) {
+  if (drawnDraft === undefined || drawnDraft === isDraft(text)) return
+  drawnDraft = undefined
+  $.ui.invalidate('ui.render')
 }
 
 // The box above a dialog, or undefined with no list, a hidden band, a collapsed band, or a draft in the prompt: then the band
@@ -102,8 +109,10 @@ export function noteDraft($: EngineInterface, before: string, after: string) {
 // docked pane. 4 of its columns are the borders.
 async function dialogFrame($: EngineInterface, e: RenderInput<'AskUserQuestion' | 'Ask'>) {
   const hide = await read($, hidden)
+  if (hide !== null || isCollapsed || lists.length === 0) return undefined
   const { text } = await $.prompt.read()
-  if (hide !== null || isCollapsed || lists.length === 0 || isDraft(text)) return undefined
+  drawnDraft = isDraft(text)
+  if (drawnDraft) return undefined
   const { Box, Text } = $.ui.resolve(e)
   const { name, body } = bandDialogOf(lists, (e.viewport?.columns ?? Infinity) - 4)
   return (
@@ -270,7 +279,7 @@ export function registerBand(on: On) {
   // The prompt changed with no edit, for example by a clear, a stash, a send or the history: the box above a dialog goes or
   // comes back.
   on('prompt.change', async ($, e, next) => {
-    $.ui.invalidate('ui.render')
+    noteDraft($, e.text)
     return next(e)
   })
 

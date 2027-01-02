@@ -2289,8 +2289,8 @@ test('Box width: no line is wider than the chat column; a narrow column leaves o
   }
 })
 
-test('One list: while the prompt has text, a dialog has no box; only spaces are no text, and the box comes back when the text goes', async ($, on) => {
-  const { seen } = engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
+// The edits and the other changes of the prompt, as Claude Code makes them.
+function promptOf($: Engine, on: On, seen: { prompt: string }) {
   // Claude Code writes the prompt at the end of an edit.
   on('prompt.edit', (_, e) => {
     seen.prompt = e.text.slice(0, e.start) + e.inputText + e.text.slice(e.end)
@@ -2304,6 +2304,12 @@ test('One list: while the prompt has text, a dialog has no box; only spaces are 
     seen.prompt = text
     return ($.prompt as never as { change: (e: object) => Promise<unknown> }).change({ origin: { kind }, text })
   }
+  return { edit, change }
+}
+
+test('One list: while the prompt has text, a dialog has no box; only spaces are no text, and the box comes back when the text goes', async ($, on) => {
+  const { seen } = engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
+  const { edit, change } = promptOf($, on, seen)
   await started($)
   for (const dialog of DIALOGS) {
     const ui = await $.ui.mount(dialog)
@@ -2328,6 +2334,36 @@ test('One list: while the prompt has text, a dialog has no box; only spaces are 
   // A dialog that opens over a draft.
   seen.prompt = 'd'
   for (const dialog of DIALOGS) expect(await linesOf(await $.ui.mount(dialog))).toEqual([])
+})
+
+test('Draft draws: with no dialog, a draft that starts or ends asks for no new draw; with a dialog, each start and end asks for one', async ($, on) => {
+  const { seen } = engine(on, { [`${BAND}/l.md`]: REQUESTS.join('\n') })
+  const { edit, change } = promptOf($, on, seen)
+  let draws = 0
+  on('ui.invalidate', ($, e, next) => {
+    draws += 1
+    return next(e)
+  })
+  await started($)
+  const top = await $.ui.mount(band(15, 120))
+  const drawsOf = async (act: () => Promise<unknown>) => {
+    draws = 0
+    await act()
+    return draws
+  }
+  const steps = [() => edit(0, 0, 'd'), () => edit(0, 1, ''), () => change('history', 'An earlier text'), () => change('clear', '')]
+  for (const step of steps) expect(await drawsOf(step)).toBe(0)
+  for (const dialog of DIALOGS) {
+    const ui = await $.ui.mount(dialog)
+    for (const [at, step] of steps.entries()) {
+      expect(await drawsOf(step)).toBe(1)
+      expect((await linesOf(ui)).length).toBe(at % 2 === 0 ? 0 : 6)
+    }
+    await ui.unmount()
+    // After the dialog closes, at most one draw follows.
+    expect(await drawsOf(async () => { for (const step of steps) await step() })).toBe(1)
+  }
+  await top.unmount()
 })
 
 test('C27: a question dialog after /band, or with a collapsed list, has no box', async ($, on) => {
