@@ -333,6 +333,10 @@ async function start(options: Options = {}) {
     setFocus(component: object | null) { focus = component; },
     setLayoutRoot(root: unknown) { this.layoutRoot = root; this.renders++; },
     children,
+    // The rows of the screen after the last draw. In regular mode, Pi gives them with the rows above the screen.
+    screen: [] as string[],
+    getScreenLines() { return [...this.screen]; },
+    captureRenderState() { return { previousLines: ["│ ⠋ above", "│ ▲ above", ...this.screen], previousViewportTop: 2 }; },
   };
   // The full window of /sidecar: Pi shows the component of `custom` over the screen until `done`. `resize` changes its rows.
   const windowTerminal = { rows };
@@ -374,22 +378,40 @@ async function start(options: Options = {}) {
   await reader?.();
   const widget = factory?.(tui, theme);
   // The wait of the band for its next frame. The test holds it, so no frame comes at a time that the test does not choose.
-  const moves: { now: number; wait?: { callback: () => void; ms: number } } = { now: 600 };
+  // `waits` has each timer that runs, and `wait` is the last one. `rows` is the count of the lines of the band that Pi has room for.
+  type Wait = { callback: () => void; ms: number };
+  const moves: { now: number; rows: number; isHeld: boolean; waits: Wait[]; readonly wait?: Wait } = {
+    now: 600, rows: Number.MAX_SAFE_INTEGER, isHeld: true, waits: [], get wait() { return this.waits.at(-1); },
+  };
+  const later: (() => void)[] = [];
   const held = <T>(work: () => T): T => {
-    const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, now: Date.now };
-    globalThis.setTimeout = ((callback: () => void, ms: number) => (moves.wait = { callback, ms })) as never;
-    globalThis.clearTimeout = ((one: unknown) => { if (one !== undefined && one === moves.wait) moves.wait = undefined; }) as never;
+    if (!moves.isHeld) return work();
+    const { setTimeout, clearTimeout, queueMicrotask } = globalThis;
+    const { now } = Date;
+    globalThis.setTimeout = ((callback: () => void, ms: number) => {
+      const wait = { callback, ms };
+      moves.waits.push(wait);
+      return wait;
+    }) as never;
+    globalThis.clearTimeout = ((one: unknown) => { moves.waits = moves.waits.filter((wait) => wait !== one); }) as never;
+    globalThis.queueMicrotask = (callback) => void later.push(callback);
     Date.now = () => moves.now;
     try {
       return work();
     } finally {
-      Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout });
-      Date.now = real.now;
+      Object.assign(globalThis, { setTimeout, clearTimeout, queueMicrotask });
+      Date.now = now;
     }
   };
   if (widget) {
     const render = widget.render.bind(widget);
-    widget.render = (width) => held(() => render(width)).map((line) => (isMoving ? line : line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, "●")));
+    // Pi draws the band, puts its lines on the screen, and then runs the microtasks.
+    widget.render = (width) => {
+      const lines = held(() => render(width));
+      tui.screen = lines.slice(0, moves.rows).map((line) => line.replace(/<[^<>]*>/g, ""));
+      held(() => { for (const callback of later.splice(0)) callback(); });
+      return lines.map((line) => (isMoving ? line : line.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, "●")));
+    };
   }
   if (widget) above.children.push(widget, ...others.map((count) => ({ render: () => Array(count).fill("other") })));
   const stop = async (reason = "quit") => {
@@ -4892,9 +4914,11 @@ test("Rest: a timer of the band runs only while an icon on the screen moves, and
   const band = await start({ files, columns: 60, isMoving: true });
   band.lines();
   const { renders } = band.tui;
-  // A second draw has the timer of the first draw no more: one timer runs.
-  const before = band.moves.wait;
+  // A second draw ends the timer of the first draw: one timer runs.
+  const [before] = band.moves.waits;
   band.lines();
+  band.lines();
+  assert.equal(band.moves.waits.length, 1);
   assert.notEqual(band.moves.wait, before);
   band.moves.wait?.callback();
   assert.equal(band.tui.renders, renders + 1);
@@ -4939,4 +4963,90 @@ test("Rest: a moving row that is not in the visible part of the band runs no tim
   }
   assert.ok(band.lines().some((line) => line.includes("Task 30")));
   assert.equal(band.moves.wait?.ms, 40);
+});
+
+test("Rest: a moving icon that Pi cuts off for the prompt runs no timer, and it starts again when its row comes back; with a second icon, the time is the time of the icon on the screen", async () => {
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: { "a.md": "# A\n- [ ] One\n- [!] Two\n- [ ] Three\n- [~] Four\n" }, columns: 60, theme: marked, fullscreen, isMoving: true });
+    band.moves.now = 8000;
+    for (const [rows, ms] of [[6, 80], [5, 80], [4, 400], [3, 400], [2, undefined], [0, undefined], [2, undefined], [3, 400], [5, 80]] as const) {
+      band.moves.rows = rows;
+      band.lines();
+      assert.deepEqual(band.moves.waits.map((wait) => wait.ms), ms === undefined ? [] : [ms], `${fullscreen} ${rows}`);
+    }
+  }
+});
+
+test("Press: a press on the moving icon of a row opens the plan of that row, also after a new frame between the press and the release", async () => {
+  piFiles = { "/d/a.md": "# Plan A", "/d/b.md": "# Plan B", "/d/c.md": "# Plan C" };
+  const row = (name: string, mark: string) => `- [${mark}] Request ${name}\n    plan: /d/${name.toLowerCase()}.md\n`;
+  for (const [name, sign] of [["A", /⠋|⠙/], ["B", /▲/]] as const) {
+    const band = await start({ files: { "0.md": `# Dispatch\n${row("C", " ")}${row("A", "~")}${row("B", "!")}` }, fullscreen: true, columns: 120, isMoving: true });
+    band.moves.now = 8000;
+    const before = band.lines();
+    const y = before.findIndex((line) => line.includes(`Request ${name}`));
+    const x = before[y]!.search(sign);
+    assert.equal(x, 2);
+    assert.deepEqual(band.mouse({ type: "press", button: "left", x, y }), { handled: true, render: false });
+    band.moves.now += 80;
+    assert.notDeepEqual(band.lines(), before);
+    assert.deepEqual(band.mouse({ type: "click", button: "left", x, y }), { handled: true, render: true });
+    await settled();
+    assert.equal(band.kept()?.shown, `/d/${name.toLowerCase()}.md`);
+  }
+});
+
+test("Rest: with the screens of the installed Pi, a moving icon that a long draft hides draws no frame, and a shorter draft starts it again", { skip: installed ? false : "no installed Pi" }, async () => {
+  const real = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "@earendil-works/pi-tui") return { shortCircuit: true, url: pathToFileURL(installed as string).href };
+      const source = modules.get(specifier);
+      if (source) return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(source)}` };
+      return next(specifier, context);
+    },
+  });
+  const { default: withPi } = await import("../pi/sidecar/index.ts?installed-rest");
+  real.deregister();
+  const tuiPackage = await import(pathToFileURL(installed as string).href);
+  const { createChatViewport } = await import(pathToFileURL(join(packages, "pi-coding-agent", "dist", "modes", "interactive", "chat-viewport.js")).href);
+  // In fullscreen mode, Pi cuts the end of the band. In regular mode, the start of the band goes above the screen.
+  for (const fullscreen of [true, false]) {
+    const band = await start({ files: { "a.md": `# A\n${(fullscreen ? [" One", " Two", " Three", "~ Moves"] : ["~ Moves", " One", " Two", " Three"]).map((one) => `- [${one[0]}] ${one.split(" ")[1]}\n`).join("")}` }, columns: 80, rows: 12, fullscreen, extension: withPi, isMoving: true });
+    // The timers and the time of this test are real.
+    band.moves.isHeld = false;
+    let draft = 5;
+    const part = (lines: () => string[]) => ({ render: lines, invalidate() {} });
+    const parts = {
+      document: part(() => Array(20).fill("chat")), pendingMessages: part(() => []), status: part(() => []), widgetsAbove: part(() => ["", ...band.lines()]),
+      editor: part(() => ["─", ...Array(draft).fill("draft"), "─"]), widgetsBelow: part(() => []), footer: part(() => ["footer", "footer"]),
+    };
+    const terminal = new Proxy({ columns: 80, rows: 12 }, { get: (sizes, name) => (name in sizes ? sizes[name as "rows"] : () => {}) });
+    const screen = new tuiPackage[fullscreen ? "TuiAltScreen" : "TuiMainScreen"](terminal, false, AGENT);
+    if (fullscreen) screen.setLayoutRoot(createChatViewport(parts).root);
+    else for (const one of Object.values(parts)) screen.addChild(one);
+    Object.assign(band.tui, {
+      getScreenLines: () => screen.getScreenLines(),
+      captureRenderState: () => screen.captureRenderState(),
+      requestRender() { this.renders++; screen.requestRender(); },
+    });
+    const rows = () => (fullscreen ? screen.getScreenLines() : screen.captureRenderState().previousLines.slice(screen.captureRenderState().previousViewportTop)) as string[];
+    const framesIn = async (ms: number) => {
+      const before = band.tui.renders;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return band.tui.renders - before;
+    };
+    screen.start();
+    try {
+      for (const [count, isShown] of [[1, true], [5, false], [1, true]] as const) {
+        draft = count;
+        screen.renderNow();
+        assert.equal(rows().some((line) => line.includes("Moves")), isShown, `${fullscreen} ${count}`);
+        const frames = await framesIn(400);
+        assert.ok(isShown ? frames >= 2 : frames === 0, `${fullscreen} ${count}: ${frames} frames`);
+      }
+    } finally {
+      await band.stop();
+      screen.stop();
+    }
+  }
 });

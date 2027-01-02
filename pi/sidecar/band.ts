@@ -267,9 +267,16 @@ export class Band {
   // Whether the terminal had no row for the line "New to read" at the last draw of the band.
   isTooShort = false;
 
-  // The time in milliseconds from the last draw of the band to the next frame of an icon in it, or undefined while no icon on
-  // the screen moves. index.ts then draws the band again.
-  nextFrame: number | undefined;
+  // The moving icons of the last draw of the band: the signs of the frames of each icon, and the time of one frame.
+  private icons: { signs: string[]; ms: number }[] = [];
+
+  // The time in milliseconds to the next frame of a moving icon on the rows `screen` of the terminal, or undefined with no
+  // such icon there. Pi cuts the band when the prompt and the footer need its rows, so an icon of the band can have no row.
+  nextFrame(screen: readonly string[]) {
+    const signs = screen.map((row) => /^│ *(\S)/.exec(plainOf(row))?.[1] ?? "");
+    const waits = this.icons.filter((icon) => icon.signs.some((sign) => signs.includes(sign))).map(({ ms }) => ms - (Date.now() % ms));
+    return waits.length > 0 ? Math.min(...waits) : undefined;
+  }
 
   // Read the lists and the documents. It gives whether the band or a tab changed. While the band is hidden, a new list shows
   // it.
@@ -343,7 +350,7 @@ export class Band {
     this.lineCount = 0;
     this.bodyLines = 0;
     this.isTooShort = rows < 1;
-    this.nextFrame = undefined;
+    this.icons = [];
     if (this.isInWindow || this.hidden !== null || rows < 1) return [];
     const doc = this.newDocument();
     const body = rows - 2 - (doc ? 1 : 0);
@@ -352,8 +359,7 @@ export class Band {
 
     // 4 columns are the borders.
     const inner = width - 4;
-    const now = Date.now();
-    const all = this.listLines(inner, style, hasMouse, now);
+    const all = this.listLines(inner, style, hasMouse, Date.now());
     const part = partFrom(all.map((one) => one.mark ?? "open"), body, this.start);
     this.start = part.start;
     this.lineCount = all.length;
@@ -363,8 +369,7 @@ export class Band {
     const side = (content: Piece[]) => paintOf(sideOf(content, width, style));
     if (more.up !== "") out.push(side([[cutTo(more.up, inner, style.widthOf), style.dim]]));
     const shown = all.slice(part.start, part.end);
-    const waits = shown.flatMap(({ ms }) => (ms === undefined ? [] : [ms - (now % ms)]));
-    if (waits.length > 0) this.nextFrame = Math.min(...waits);
+    this.icons = shown.flatMap(({ icon }) => icon ?? []);
     for (const { title, pieces, press } of shown) {
       if (press) this.targets.band.push({ y: out.length, from: 2, to: width - 2, press: () => this.onOpen(press) });
       out.push(title === undefined ? side(pieces) : paintOf(fit(titlePieces(title, width, false, undefined, style), width, style.widthOf)));
@@ -375,21 +380,21 @@ export class Band {
     return finished(out);
   }
 
-  // The lines of all lists, `inner` columns, with the frame of each icon at the time `now`. `ms` is the time of one frame of the
-  // icon of a line that moves.
+  // The lines of all lists, `inner` columns, with the frame of each icon at the time `now`. `icon` has the signs of the
+  // frames of the icon of a line that moves, and the time of one frame.
   private listLines(inner: number, style: Style, hasMouse: boolean, now: number) {
-    return this.lists.flatMap((list, at): { title?: string; pieces: Piece[]; mark?: Mark; press?: BandPress; ms?: number }[] => [
+    return this.lists.flatMap((list, at): { title?: string; pieces: Piece[]; mark?: Mark; press?: BandPress; icon?: { signs: string[]; ms: number } }[] => [
       ...(at > 0 ? [{ title: list.name, pieces: [] }] : []),
       ...bandLinesOf(list, { width: inner, isCompletedShown: this.isCompletedShown, tabs: this.docs.tabs, hasMouse, widthOf: style.widthOf })
         .map(({ cells, mark, press }) => {
-          let ms: number | undefined;
+          let icon: { signs: string[]; ms: number } | undefined;
           const pieces = cells.map((cell): Piece => {
             const moving = framesOf(cell, "pi");
-            if (moving) ms = moving.ms;
+            if (moving) icon = { signs: moving.frames.map((frame) => frame.text), ms: moving.ms };
             const one = moving ? frameAt(moving, now) : cell;
             return [one.text, paintIn(one, style)];
           });
-          return { pieces, mark, press, ms };
+          return { pieces, mark, press, icon };
         }),
     ]);
   }

@@ -152,6 +152,13 @@ function otherRowsOf(tui: TuiMainScreen | TuiAltScreen, band: Component, width: 
   return Math.max(0, lines - 1);
 }
 
+// The rows that the terminal shows after the last draw of Pi.
+function screenRowsOf(tui: TuiMainScreen | TuiAltScreen) {
+  if (tui.mode === "fullscreen") return tui.getScreenLines();
+  const { previousLines, previousViewportTop } = tui.captureRenderState();
+  return previousLines.slice(previousViewportTop);
+}
+
 // The text of a file, or undefined when it cannot be read.
 function textOf(path: string) {
   try {
@@ -907,8 +914,12 @@ export default function (pi: ExtensionAPI) {
           if (!isSplit()) giveBackKeys();
           startWaitingVisit();
           const lines = band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog(), otherRows(width), band.isSplit()), bandStyle, hasMouse);
-          clearTimeout(frameTimer);
-          frameTimer = band.nextFrame === undefined || band.life.isEnded ? undefined : setTimeout(redraw, band.nextFrame);
+          // Pi puts the lines on the screen in the same step after this draw.
+          queueMicrotask(() => {
+            clearTimeout(frameTimer);
+            const wait = band.life.isEnded ? undefined : band.nextFrame(screenRowsOf(screen));
+            frameTimer = wait === undefined ? undefined : setTimeout(redraw, wait);
+          });
           return lines;
         },
         invalidate() {},
