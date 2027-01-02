@@ -139,7 +139,7 @@ A plan that USER approved before this rule has no copy and can have a different 
 
 ### Fix rounds
 
-A fix round starts when the checks of step 5, a review or CI find defects that the plan covers. An older failure from step 2 and a merge conflict start none.
+A fix round starts when the checks of step 5 or step 8, a review or CI find defects that the plan covers. An older failure from step 2 and a merge conflict start none.
 
 Give all defects of the round to one fresh builder: a new agent that did not work on this request before. Make a tiny fix yourself, but not while a builder works in that checkout.
 
@@ -153,12 +153,13 @@ Give all defects of the round to one fresh builder: a new agent that did not wor
 
 If a builder reports a wrong test in a CI round, ask USER, as [gh-fix-ci](../../gh-fix-ci/SKILL.md#fix-the-cause) says. In each other round, decide it from the approved copy.
 Count the fixes for each defect. After two, it is a [stop](#stops).
+If a failure comes back and nobody made a fix for it, compare the runs first, such as the cache, the data and the sequence of the tests. Describe each run in the next failure report, and tell the builder to find the cause of the difference. Such a round counts as a fix.
 
 ### Failure report
 
 Give these parts for each defect:
 
-- **Done:** the command or the steps, the platform and the commit. Name uncommitted work.
+- **Done:** the command or the steps, the platform, the commit and the state at the start, such as an empty cache. Name uncommitted work.
 - **Expected:** the result, and its source: a line of the approved copy, a later answer of USER or a check of the project.
 - **Seen:** the wrong result in plain words, with the output that shows it. Put repeats of one symptom together. Name a check that passed if it narrows the problem. Mark what came only from reading the code.
 - **Not known:** what nobody tried or what is uncertain.
