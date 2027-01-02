@@ -152,6 +152,14 @@ function otherRowsOf(tui: TuiMainScreen | TuiAltScreen, band: Component, width: 
   return Math.max(0, lines - 1);
 }
 
+// The rows of the last paint of Pi, and the first of them that the terminal shows. In regular mode, the rows before it are in
+// the scrollback.
+function screenOf(tui: TuiMainScreen | TuiAltScreen) {
+  if (tui.mode === "fullscreen") return { rows: tui.getScreenLines(), top: 0 };
+  const { previousLines, previousViewportTop } = tui.captureRenderState();
+  return { rows: previousLines, top: previousViewportTop };
+}
+
 // The text of a file, or undefined when it cannot be read.
 function textOf(path: string) {
   try {
@@ -166,6 +174,8 @@ const homesOf = (): Homes => ({ unix: process.env.HOME, windows: process.env.USE
 
 // The styles of the band and of the full window, from the theme of Pi.
 function styleOf(theme: Theme) {
+  // `theme.fg` and `theme.bg` take only the names of the theme, and each name only in its own place.
+  const colorOf = (color: Color) => (color === "success" || color === "warning" ? theme.colors[color] : parseColor(color));
   return {
     frame: (text: string) => theme.fg("borderMuted", text),
     dim: (text: string) => theme.fg("dim", text),
@@ -173,6 +183,7 @@ function styleOf(theme: Theme) {
     strikethrough: (text: string) => theme.strikethrough(text),
     // `theme.fg` takes only the names of the theme and refuses a hex color.
     color: (color: Color, text: string) => (color === "success" || color === "warning" ? theme.fg(color, text) : theme.style(text, { fg: parseColor(color) })),
+    block: (color: Color, background: Color, text: string) => theme.style(text, { fg: colorOf(color), bg: colorOf(background) }),
     chosen: (text: string) => theme.bg("selectedBg", text),
     widthOf: visibleWidth,
     // Pi exits when a line is wider than the terminal. An overlay goes over the screen with `compositeTuiLine`, which
@@ -216,6 +227,9 @@ export default function (pi: ExtensionAPI) {
   let tui: TuiMainScreen | TuiAltScreen | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopInput: (() => void) | undefined;
+  // The wait for the next frame of a moving icon of the band. Each draw of the band starts it again, and a draw with no moving
+  // icon ends it. So with no moving icon on the screen, no timer runs.
+  let frameTimer: ReturnType<typeof setTimeout> | undefined;
   // The writes of the choice of "Show completed". They follow each other, so the file has the last choice.
   let written = Promise.resolve();
   // A person sees the session: Pi draws the band.
@@ -900,7 +914,15 @@ export default function (pi: ExtensionAPI) {
           notePromptSlot();
           if (!isSplit()) giveBackKeys();
           startWaitingVisit();
-          return band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog(), otherRows(width), band.isSplit()), bandStyle, hasMouse);
+          const lines = band.lines(width, bandRowsOf(widgetTui.terminal.rows, isDialog(), otherRows(width), band.isSplit()), bandStyle, hasMouse);
+          const { drawn } = band;
+          // Pi puts the lines on the screen in the same step after this draw.
+          queueMicrotask(() => {
+            clearTimeout(frameTimer);
+            const wait = band.life.isEnded ? undefined : band.nextFrame(drawn, () => screenOf(screen));
+            frameTimer = wait === undefined ? undefined : setTimeout(redraw, wait);
+          });
+          return lines;
         },
         invalidate() {},
         // The wheel over the band scrolls the band, and the transcript stays. A click on a row opens its plan, on
@@ -967,6 +989,7 @@ export default function (pi: ExtensionAPI) {
     closeSplit();
     if (band.folder !== "") keptBands.set(band.folder, band.keep());
     clearInterval(timer);
+    clearTimeout(frameTimer);
     stopInput?.();
     stopInput = undefined;
     // The next session starts with the last choice.
