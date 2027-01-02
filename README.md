@@ -28,7 +28,7 @@ The command also links [global/AGENTS.md](global/AGENTS.md), the owner's rules f
 Before you run it:
 
 - Start each agent once. Setup skips most steps for an agent that has no settings folder yet.
-- Update Claude Code to 2.1.334 or later. The display area and the task list are tested from that version.
+- Update Claude Code to 2.1.337 or later. The display area and the task list are tested from that version.
 - Install Python 3.11 or later for the statusline. The diagrams and the removal of the Claude Code plugin need Python too.
 
 After setup, restart the agents that are open.
@@ -39,7 +39,7 @@ In Codex, also run `/hooks` and trust the new hooks: `SessionStart` and `Stop`. 
 The plugin `hb` needs no clone. It has the skills and, in Claude Code, the display area, the task list, the diagrams, and the theme.
 The instructions, the statusline, and the Pi extensions need the full setup.
 
-For Claude Code 2.1.334 or later:
+For Claude Code 2.1.337 or later:
 
 ```sh
 claude plugin install hb --marketplace Harrison-Blair/agents
