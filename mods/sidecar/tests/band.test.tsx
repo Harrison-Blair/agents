@@ -914,8 +914,8 @@ test('C57: "## Tasks", "#Tasks", and "# " give the file name; prose before "# Ta
 })
 
 // The frame above a dialog: the question dialog (AskUserQuestion) and the permission prompt (Ask).
-// The kit refuses a tree of more than 12 rows above the question dialog, as Claude Code counts them:
-// 1 row for each Text and 1 more for each 40 cells. So each mount of the question dialog also checks the widths.
+// The real Claude Code refuses a tree of more than 12 rows above a dialog: 1 row for each Text and 1 more for each 40 cells.
+// The kit does not refuse such a tree: it also draws 5 and 6 wide rows. So `linesOf` states the limit.
 const questions = [{
   header: 'Layout', question: 'Which layout should the plan use?', multiSelect: false,
   options: [{ label: 'List', description: 'One item per row' }, { label: 'Table', description: 'Compare columns' }],
@@ -2262,7 +2262,7 @@ test('One list: while the prompt has text, a dialog has no box; only spaces are 
   on('prompt.change', (_, e) => ({ text: e.text }))
   const edit = (start: number, end: number, inputText: string) =>
     ($.prompt as never as { edit: (e: object) => Promise<unknown> }).edit({ origin: { kind: 'composer' }, text: seen.prompt, cursor: end, start, end, inputText })
-  // A clear, a stash and a send write the prompt first, then tell of the change.
+  // A clear, a stash, a send and a text from the history write the prompt first, then tell of the change.
   const change = (kind: string, text: string) => {
     seen.prompt = text
     return ($.prompt as never as { change: (e: object) => Promise<unknown> }).change({ origin: { kind }, text })
@@ -2274,7 +2274,8 @@ test('One list: while the prompt has text, a dialog has no box; only spaces are 
     expect(await count()).toBe(6)
     await edit(0, 0, '  ')
     expect(await count()).toBe(6)
-    await edit(2, 2, 'd')
+    // The edit gives the text and the cursor of Claude Code.
+    expect(await edit(2, 2, 'd')).toEqual({ text: '  d', cursor: 3 })
     expect(await count()).toBe(0)
     await edit(2, 3, '')
     expect(await count()).toBe(6)
@@ -2282,6 +2283,9 @@ test('One list: while the prompt has text, a dialog has no box; only spaces are 
     expect(await count()).toBe(0)
     await change('clear', '')
     expect(await count()).toBe(6)
+    await change('history', 'An earlier text')
+    expect(await count()).toBe(0)
+    await change('clear', '')
     await ui.unmount()
   }
   // A dialog that opens over a draft.

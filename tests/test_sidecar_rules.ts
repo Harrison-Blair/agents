@@ -157,9 +157,36 @@ test("The box above a dialog: 4 of 6 requests in the cells of the band, then the
   const width = list.cellsOf(textOf(box.body[0]!));
   assert.equal(width, 79);
   const band = linesOf(open, { width, hasMouse: false });
-  assert.deepEqual(box.body.slice(0, 4).map((line) => line.cells), band.slice(0, 4).map((line) => line.cells));
+  const cellsIn = (lines: { cells: unknown }[]) => lines.map((line) => line.cells);
+  assert.deepEqual(cellsIn(box.body.slice(0, 4)), cellsIn(band.slice(0, 4)));
   const four = { ...one, rows: open.rows.slice(0, 4) };
-  assert.deepEqual(list.bandDialogOf([four], 116).body, linesOf(four, { width, hasMouse: false }));
+  assert.deepEqual(cellsIn(list.bandDialogOf([four], 116).body), cellsIn(linesOf(four, { width, hasMouse: false })));
+});
+
+test("The box above a dialog counts the line of a second agent, also while no row that shows has an agent", async () => {
+  const rows = "- [ ] Row 1\n- [ ] Row 2\n- [ ] Row 3\n- [ ] Row 4\n";
+  const review = "- [!] Review :: one, two (Opus 5.6, claude)\n";
+  const { lists } = await read({ "a.md": `# Small tasks\n${rows}${review}`, "b.md": `# Alpha\n${rows}`, "c.md": `# Beta\n${review}` });
+  const textsOf = (all: list.BandList[], room: number) => list.bandDialogOf(all, room).body.map((line) => textOf(line).trim().split(/ {2,}/)[0]);
+  const expected = ["□ Row 1", "□ Row 2", "□ Row 3", "□ Row 4", "↓ 2 more, 1 needs-you"];
+  for (const room of [36, 116]) {
+    assert.deepEqual(textsOf(lists.slice(0, 1), room), expected);
+    assert.deepEqual(textsOf(lists.slice(1), room), expected);
+  }
+});
+
+test("The box above a dialog reads each row as many times with short names as with names that fill the box", async () => {
+  const readsFor = async (name: string) => {
+    const text = Array.from({ length: 30 }, () => `- [ ] ${name} :: one (Opus 5.6, claude)\n`).join("");
+    const one = (await read({ "a.md": `# Requests\n${text}` })).lists[0]!;
+    let reads = 0;
+    const rows = one.rows.map((row) => Object.defineProperty({ ...row }, "text", { enumerable: true, get: () => ((reads += 1), name) }));
+    list.bandDialogOf([{ ...one, rows }], 116);
+    return reads;
+  };
+  const filled = await readsFor("x".repeat(79));
+  assert.ok(filled > 0);
+  assert.equal(await readsFor("Row"), filled);
 });
 
 test("The box above a dialog is as wide as its rows, and never wider than its room", async () => {

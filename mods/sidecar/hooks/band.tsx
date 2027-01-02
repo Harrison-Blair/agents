@@ -243,9 +243,10 @@ export function registerBand(on: On) {
   on('ui.render', { component: 'AskUserQuestion' }, withFrame)
   on('ui.render', { component: 'Ask' }, withFrame)
 
-  // The person cleared, stashed or sent the draft: the box above a dialog comes back.
+  // The prompt changed with no edit, for example by a clear, a stash, a send or the history: the box above a dialog goes or
+  // comes back.
   on('prompt.change', async ($, e, next) => {
-    if (!isDraft(e.text)) $.ui.invalidate('ui.render')
+    $.ui.invalidate('ui.render')
     return next(e)
   })
 

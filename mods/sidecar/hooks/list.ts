@@ -707,22 +707,29 @@ export function bandDialogOf(lists: BandList[], room: number) {
   const widest = Math.min(DIALOG_CELLS, room)
   const nameOf = (list: BandList) => cutTo(list.name, Math.min(LINE_CELLS, widest), cellsOf, graphemesOf)
   const open = lists.map(list => ({ ...list, rows: list.rows.filter(row => row.level <= (list.rows[0]?.level ?? 0) && row.mark !== 'done') }))
-  const linesAt = (width: number) => open.flatMap((list, at): (BandLine & { isName?: true })[] => [
-    ...(at > 0 ? [{ isName: true as const, cells: [{ text: nameOf(list), style: { bold: true } }] }] : []),
-    ...bandLinesOf(list, { width, isCompletedShown: false, tabs: [], hasMouse: false }),
+  const rowsAt = (list: BandList, width: number) => bandLinesOf(list, { width, isCompletedShown: false, tabs: [], hasMouse: false })
+  const linesAt = (width: number) => open.flatMap((list, at): (BandLine & { list?: BandList })[] => [
+    ...(at > 0 ? [{ cells: [{ text: nameOf(list), style: { bold: true } }] }] : []),
+    ...rowsAt(list, width).map(line => ({ ...line, list })),
   ])
-  // The narrowest width that changes no text of the lines that show.
-  const textsAt = (width: number) => JSON.stringify(linesAt(width).slice(0, DIALOG_LINES).map(line => line.cells.filter(cell => cell.text.trim() !== '')))
-  const texts = textsAt(widest)
-  let width = widest
-  while (width > 1 && textsAt(width - 1) === texts) width--
-  const lines = linesAt(width)
+  // The widest box gives the lines that show and the count.
+  const lines = linesAt(widest)
   const rest = lines.slice(DIALOG_LINES)
-  const hidden = rest.filter(line => !line.isName)
+  // The blank cells after the longest name that shows in a list. They can go with no change of a column, because the name column
+  // keeps its least width. A first name that is too long gives the width of the name column.
+  const nameCells = (line: BandLine) => cellsOf(line.cells.slice(0, 2).map(cell => cell.text).join(''))
+  const spareOf = (list: BandList) => {
+    const names = lines.slice(0, DIALOG_LINES).filter(line => line.list === list && line.mark).map(nameCells)
+    const [ruler] = rowsAt({ ...list, rows: list.rows.map((row, at) => ({ ...row, text: at === 0 ? 'x'.repeat(widest) : '' })) }, widest)
+    return names.length > 0 && ruler ? [nameCells(ruler) - Math.max(TASK_CELLS, ...names)] : []
+  }
+  const width = widest - Math.max(0, Math.min(widest, ...open.flatMap(spareOf)))
+  const hidden = rest.filter(line => line.list)
   const more = hidden.length > 0
     ? moreOf('↓', hidden.length, needsIn(hidden.flatMap(line => line.mark ?? [])))
     : `↓ ${rest.length} more ${rest.length === 1 ? 'list' : 'lists'}`
-  const body: { cells: Cell[] }[] = rest.length === 0 ? lines : [...lines.slice(0, DIALOG_LINES), { cells: [{ text: more, style: { dimColor: true } }] }]
+  const body: { cells: Cell[] }[] = linesAt(width).slice(0, DIALOG_LINES).map(({ cells }) => ({ cells }))
+  if (rest.length > 0) body.push({ cells: [{ text: more, style: { dimColor: true } }] })
   return { name: lists[0] ? nameOf(lists[0]) : '', body }
 }
 
