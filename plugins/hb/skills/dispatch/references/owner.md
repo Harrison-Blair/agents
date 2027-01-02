@@ -153,7 +153,7 @@ Give all defects of the round to one fresh builder: a new agent that did not wor
 
 If a builder reports a wrong test in a CI round, ask USER, as [gh-fix-ci](../../gh-fix-ci/SKILL.md#fix-the-cause) says. In each other round, decide it from the approved copy.
 Count the fixes for each defect. After two, it is a [stop](#stops).
-If a failure comes back and nobody made a fix for it, compare the runs first, such as the cache, the data and the sequence of the tests. Describe each run in the next failure report, and tell the builder to find the cause of the difference. Such a round counts as a fix.
+If a failure comes back after a round that made no fix for it, that round also counts as a fix. Before the next round, compare the runs, such as the cache, the data and the sequence of the tests. Describe each run in the next failure report, and tell the builder to find the cause of the difference.
 
 ### Failure report
 
