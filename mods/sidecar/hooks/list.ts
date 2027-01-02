@@ -370,9 +370,49 @@ export type TopCell =
 
 // A line of the plan table: the indent, the mark and the task, then the cells of the columns
 // of `Widths`. Each cell has its own style. A cell with a gradient has its text in groups, each with its color.
-export type CellStyle = { color?: Color; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
-export type Cell = { text: string; style: CellStyle; groups?: { text: string; color: Color }[] }
+// `motion` is the motion of an icon of the band: then `framesOf` gives its frames, and `text` is the icon where nothing moves.
+export type CellStyle = { color?: Color; backgroundColor?: Color; bold?: boolean; strikethrough?: boolean; dimColor?: boolean }
+export type Cell = { text: string; style: CellStyle; groups?: { text: string; color: Color }[]; motion?: Motion }
 export type TableLine = { indent: string; mark: Cell; task: Cell; columns: [status: Cell, agent: Cell, model: Cell, harness: Cell] }
+
+// The motions of the icons of the band: a row in progress has the working icon of the harness, and the icon of a row that waits
+// for the person flashes.
+type Motion = 'work' | 'flash'
+const MOTIONS: Partial<Record<Mark, Motion>> = { doing: 'work', needs: 'flash' }
+
+// The working icon of each harness: its frames, the time of one frame, and the icon that stands still. It is a copy of `SPINNER`
+// of mods/quiet/hooks/rules.ts, because Claude Code installs the two mods apart. A Node test compares the two.
+export const WORK_ICON = {
+  claude: { frames: ['·', '✢', '✶', '✻', '✽', '✻', '✶', '✢'], ms: 120, still: '✻' },
+  pi: { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], ms: 80 },
+}
+
+// The time of the block and of the icon without it, and the color of the icon on the block. That color is fixed: the
+// background of a light terminal would not show on the block.
+const FLASH_MS = 600
+const ON_BLOCK: Hex = '#1a1a1a'
+
+// The frames of a moving icon, and the time of one frame in milliseconds.
+type Frames = { frames: Cell[]; ms: number }
+
+// The frames of the cell of an icon, or undefined for a cell that does not move.
+export function framesOf({ text, style, motion }: Cell, harness: keyof typeof WORK_ICON): Frames | undefined {
+  if (motion === undefined) return undefined
+  if (motion === 'flash') return { frames: [{ text, style: { ...style, color: ON_BLOCK, backgroundColor: style.color } }, { text, style }], ms: FLASH_MS }
+  const { frames, ms } = WORK_ICON[harness]
+  return { frames: frames.map(frame => ({ text: frame, style })), ms }
+}
+
+// The frame at the time `now` in milliseconds. The time alone gives it, so all icons are in step.
+export function frameAt({ frames, ms }: Frames, now: number) {
+  return frames[Math.floor(now / ms) % frames.length] as Cell
+}
+
+// The cell of an icon that stands still in Claude Code where the other icons move. Each other cell stays.
+export function stillOf(cell: Cell): Cell {
+  const { motion, ...still } = cell
+  return motion === 'work' ? { ...still, text: WORK_ICON.claude.still } : still
+}
 
 // The count of the groups of letters of a gradient.
 const GROUPS = 4
@@ -653,9 +693,11 @@ export function bandLinesOf(list: BandList, { width, isCompletedShown, tabs, has
       const room = size - widthOf(cell.text)
       cells.push(...(cell.text === '' ? [] : groups ?? [cell]), ...(room > 0 ? [{ text: ' '.repeat(room), style: {} }] : []))
     }
-    const mark = `${indent}${row.isAgentLine ? ' ' : glyph} `
-    const room = Math.max(0, name - widthOf(mark))
-    put({ text: mark, style: state }, widthOf(mark))
+    const icon: Cell = row.isAgentLine ? { text: ' ', style: {} } : { text: glyph, style: state, motion: MOTIONS[row.mark] }
+    const room = Math.max(0, name - widthOf(`${indent}${icon.text} `))
+    put({ text: indent, style: {} }, widthOf(indent))
+    put(icon, widthOf(icon.text))
+    put({ text: '', style: {} }, 1)
     put({ text: row.isAgentLine ? '' : cutTo(row.text, room, widthOf, graphemesOf), style: { ...other, strikethrough, ...(isNeeds ? state : {}) } }, room)
     const columns: [Cell, number][] = [
       [{ text: row.isAgentLine ? '' : status, style: state }, sizes.status],
@@ -700,14 +742,16 @@ export function bandTitleOf(name: string, columns: number, isFirst: boolean, isC
 
 // The box above a dialog: the name of the first list for the first line, and at most 9 lines of at most 39 cells. The name of
 // each other list has its own line. The box has the rows of the first level that are not done, with their name and their
-// status. A done row does not show, also while a row below it is not done. No press works there, so a row has no arrow.
+// status. A done row does not show, also while a row below it is not done. No press works there, so a row has no arrow. The
+// icons stand still there.
 export function bandDialogOf(lists: BandList[]) {
   const lines = lists.flatMap((list, at): BandLine[] => {
     const first = list.rows[0]?.level ?? 0
     const rows = list.rows.filter(row => row.level <= first && row.mark !== 'done').map(row => ({ ...row, agent: '', model: '' }))
     return [
       ...(at > 0 ? [{ cells: [{ text: cutTo(list.name, LINE_CELLS, cellsOf, graphemesOf), style: { bold: true } }] }] : []),
-      ...bandLinesOf({ ...list, rows }, { width: LINE_CELLS, isCompletedShown: false, tabs: [], hasMouse: false }),
+      ...bandLinesOf({ ...list, rows }, { width: LINE_CELLS, isCompletedShown: false, tabs: [], hasMouse: false })
+        .map(line => ({ ...line, cells: line.cells.map(stillOf) })),
     ]
   })
   const rest = lines.slice(DIALOG_LINES - 1)

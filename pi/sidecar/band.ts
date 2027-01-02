@@ -19,11 +19,12 @@ import {
   type Color,
   COLUMN_GAP,
   cutTo,
+  frameAt,
+  framesOf,
   GRAPHEMES,
   hideAfterRead,
   hideLineOf,
   indentIn,
-  type Mark,
   markAfter,
   moreTexts,
   newToRead,
@@ -51,6 +52,8 @@ export type Style = {
   strikethrough(text: string): string;
   // A color of the theme, or the hex color of a company.
   color(color: Color, text: string): string;
+  // A text in the color `color` on a block of the color `background`.
+  block(color: Color, background: Color, text: string): string;
   // The columns of a text with no style on the terminal. Pi gives visibleWidth: it can differ from cellsOf of the
   // library, so the band cuts each value to its column, and cuts and pads each line, with the measure of Pi.
   widthOf(text: string): number;
@@ -142,6 +145,26 @@ type Where = "band" | "window";
 
 // The state of the band that Pi keeps over /reload (see index.ts).
 export type Kept = { hidden: string[] | null };
+
+// A draw of the band: its lines, and each moving icon with the row of the draw, the line of the lists, its sign as painted, the
+// time of the frame that it shows, and the time of one frame.
+type Draw = { lines: string[]; icons: { row: number; line: number; sign: string; at: number; ms: number }[] };
+
+// The moving icons of `draw` that the terminal shows from the row `top` in the rows `rows` of the last paint of Pi, and the count
+// of the lines and the icons that tell where the band is. A dialog or a selection of text can change each line, so the band is
+// where the most of them are. Each has its colors: so a text that looks like a row of the band does not count. Pi paints a
+// selection in reverse video.
+function shownOf({ lines, icons }: Draw, rows: readonly string[], top: number) {
+  const start = Math.max(0, top - lines.length);
+  const screen = rows.slice(start).map((row) => row.replaceAll("\x1b[7m", ""));
+  let shown = { count: 0, icons: [] as Draw["icons"] };
+  for (const first of screen.keys()) {
+    const seen = icons.filter(({ row, sign }) => screen[first + row]?.includes(sign));
+    const count = seen.length + lines.filter((line, row) => screen[first + row]?.startsWith(line)).length;
+    if (count > shown.count) shown = { count, icons: seen.filter(({ row }) => start + first + row >= top) };
+  }
+  return shown;
+}
 
 // Escape codes for a style or a link.
 const CODES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
@@ -263,6 +286,32 @@ export class Band {
   // Whether the terminal had no row for the line "New to read" at the last draw of the band.
   isTooShort = false;
 
+  // The last draw of the band, and the last draw that Pi painted: Pi also draws the band only to count its rows.
+  drawn: Draw = { lines: [], icons: [] };
+  private painted = this.drawn;
+
+  // The lines of the lists with a moving icon that the terminal does not show, each with the time of its last frame. Such an
+  // icon stands still: when a row above the screen changes in regular mode, Pi clears the scrollback and writes the whole
+  // transcript again.
+  private still = new Map<number, number>();
+
+  // The time in milliseconds to the end of the first frame that ends on the screen, or undefined with no moving icon there. Pi
+  // can have no room for some rows of the band. `draw` is the draw before this call. `screenOf` gives the rows of the last
+  // paint of Pi, and the first of them that the terminal shows.
+  nextFrame(draw: Draw, screenOf: () => { rows: readonly string[]; top: number }) {
+    this.still.clear();
+    if (draw.icons.length === 0) {
+      this.painted = draw;
+      return undefined;
+    }
+    const { rows, top } = screenOf();
+    const [now, before] = [shownOf(draw, rows, top), shownOf(this.painted, rows, top)];
+    if (now.count >= before.count) this.painted = draw;
+    const { icons } = now.count >= before.count ? now : before;
+    for (const icon of this.painted.icons) if (!icons.includes(icon)) this.still.set(icon.line, icon.at);
+    return icons.length > 0 ? Math.max(0, Math.min(...icons.map(({ at, ms }) => at - (at % ms) + ms)) - Date.now()) : undefined;
+  }
+
   // Read the lists and the documents. It gives whether the band or a tab changed. While the band is hidden, a new list shows
   // it.
   async read() {
@@ -335,6 +384,7 @@ export class Band {
     this.lineCount = 0;
     this.bodyLines = 0;
     this.isTooShort = rows < 1;
+    this.drawn = { lines: [], icons: [] };
     if (this.isInWindow || this.hidden !== null || rows < 1) return [];
     const doc = this.newDocument();
     const body = rows - 2 - (doc ? 1 : 0);
@@ -343,8 +393,9 @@ export class Band {
 
     // 4 columns are the borders.
     const inner = width - 4;
+    const now = Date.now();
     const all = this.listLines(inner, style, hasMouse);
-    const part = partFrom(all.map((one) => one.mark ?? "open"), body, this.start);
+    const part = partFrom(all.map((one) => (typeof one === "string" ? "open" : (one.mark ?? "open"))), body, this.start);
     this.start = part.start;
     this.lineCount = all.length;
     this.bodyLines = body;
@@ -352,22 +403,37 @@ export class Band {
     const out = [this.topLine(this.lists[0]!.name, width, style, hasMouse)];
     const side = (content: Piece[]) => paintOf(sideOf(content, width, style));
     if (more.up !== "") out.push(side([[cutTo(more.up, inner, style.widthOf), style.dim]]));
-    for (const { title, pieces, press } of all.slice(part.start, part.end)) {
+    const icons: Draw["icons"] = [];
+    for (const [index, one] of all.slice(part.start, part.end).entries()) {
+      if (typeof one === "string") {
+        out.push(paintOf(fit(titlePieces(one, width, false, undefined, style), width, style.widthOf)));
+        continue;
+      }
+      const line = part.start + index;
+      const at = this.still.get(line) ?? now;
+      const pieces = one.cells.map((cell): Piece => {
+        const moving = framesOf(cell, "pi");
+        const drawn = moving ? frameAt(moving, at) : cell;
+        const paint = paintIn(drawn, style);
+        if (moving) icons.push({ row: out.length, line, sign: paint(drawn.text).split(drawn.text)[0] + drawn.text, at, ms: moving.ms });
+        return [drawn.text, paint];
+      });
+      const { press } = one;
       if (press) this.targets.band.push({ y: out.length, from: 2, to: width - 2, press: () => this.onOpen(press) });
-      out.push(title === undefined ? side(pieces) : paintOf(fit(titlePieces(title, width, false, undefined, style), width, style.widthOf)));
+      out.push(side(pieces));
     }
     if (more.down !== "") out.push(side([[cutTo(more.down, inner, style.widthOf), style.dim]]));
     if (doc) out.push(side(this.noticeOf(doc, inner, out.length, 2, style)));
     out.push(paintOf(fit([[`╰${"─".repeat(Math.max(0, width - 2))}╯`, style.frame]], width, style.widthOf)));
-    return finished(out);
+    this.drawn = { lines: finished(out), icons };
+    return this.drawn.lines;
   }
 
-  // The lines of all lists, `inner` columns.
+  // The lines of all lists, `inner` columns: the name of each list after the first, and the lines of its rows.
   private listLines(inner: number, style: Style, hasMouse: boolean) {
-    return this.lists.flatMap((list, at): { title?: string; pieces: Piece[]; mark?: Mark; press?: BandPress }[] => [
-      ...(at > 0 ? [{ title: list.name, pieces: [] }] : []),
-      ...bandLinesOf(list, { width: inner, isCompletedShown: this.isCompletedShown, tabs: this.docs.tabs, hasMouse, widthOf: style.widthOf })
-        .map(({ cells, mark, press }) => ({ pieces: cells.map((cell): Piece => [cell.text, paintIn(cell, style)]), mark, press })),
+    return this.lists.flatMap((list, at) => [
+      ...(at > 0 ? [list.name] : []),
+      ...bandLinesOf(list, { width: inner, isCompletedShown: this.isCompletedShown, tabs: this.docs.tabs, hasMouse, widthOf: style.widthOf }),
     ]);
   }
 
@@ -626,11 +692,12 @@ function sideOf(content: Piece[], width: number, { widthOf, frame }: Style) {
 }
 
 // The style of a cell of the library.
-function paintIn({ style: { color, bold, strikethrough, dimColor } }: Cell, style: Style) {
+function paintIn({ style: { color, backgroundColor, bold, strikethrough, dimColor } }: Cell, style: Style) {
   return (one: string) => {
     let out = dimColor ? style.dim(one) : one;
     if (strikethrough) out = style.strikethrough(out);
     if (bold) out = style.bold(out);
+    if (color && backgroundColor) return style.block(color, backgroundColor, out);
     return color ? style.color(color, out) : out;
   };
 }
