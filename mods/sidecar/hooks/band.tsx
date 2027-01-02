@@ -86,6 +86,7 @@ async function toggleCompleted($: EngineInterface, docs: BandDocuments) {
 }
 
 // Whether a text of the prompt is more than spaces. While it is, Claude Code keeps the prompt and the band below a dialog.
+// Claude Code 2.1.337 and 2.1.338 hide them: there, no list shows with a draft until the dialog closes.
 function isDraft(text: string) {
   return text.trim() !== ''
 }
